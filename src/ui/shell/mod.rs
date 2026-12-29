@@ -1,5 +1,13 @@
 //! The window: what is open, and how input reaches it.
 
+mod ambient;
+mod git_gutter;
+mod rulers;
+mod save_steps;
+mod offers;
+mod hover;
+mod pick;
+mod text_links;
 mod app_commands;
 mod code_commands;
 mod commands;
@@ -49,6 +57,7 @@ mod replace_all;
 mod search_panel;
 mod sticky;
 mod outline;
+mod card_text;
 mod carry;
 mod surfaces;
 mod terminal;
@@ -116,6 +125,9 @@ pub(crate) enum Focus {
     Commit,
     /// The field that filters the log.
     LogFilter,
+    /// The messages of the Output panel, for selecting and copying.
+    Output,
+    OutputFilter,
     /// A text input of a view an extension shows.
     Widget,
     /// A field of a card of the Settings page.
@@ -144,6 +156,8 @@ pub(crate) enum Sync {
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Command {
     Do(Action),
+    /// Takes back the change being looked at.
+    DiscardHunk,
     /// A row of an extension's bar menu, by its words.
     ExtensionMenu(crate::features::extensions::ui::Origin, String),
     /// Takes the caret to a byte of the document in front.
@@ -203,6 +217,8 @@ pub(crate) enum Command {
     Paste,
     SnippetChoice(String),
     CopyText(String),
+    /// Everything the card over the code says.
+    SelectCard,
     TerminalAt(PathBuf),
     Terminal(terminal::TerminalAct),
     /// Open a file as its preview.
@@ -218,6 +234,21 @@ pub(crate) enum Hit {
     Menu,
     /// The title bar's update button.
     Update,
+    /// The title bar's note about folders nothing runs in.
+    Restricted,
+    /// The bulb beside a line that has something to fix.
+    Lightbulb,
+    /// A button of the card of a change.
+    GitPeek(git_gutter::PeekHit),
+    /// The card over the code, and a fix it offers.
+    Hover,
+    HoverAct(hover::HoverAct),
+    /// A row of a list over the code.
+    PickRow(usize),
+    PickClose,
+    QuickFix(usize),
+    /// Keeps a side of the conflict that opens on this line.
+    Conflict(PaneId, usize, crate::features::git::conflict::Resolution),
     /// The gear at the left of the status bar.
     Manage,
     Problems,
@@ -356,6 +387,10 @@ pub(crate) enum Hit {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Drag {
     Text(PaneId),
+    /// Selecting among the words of the card over the code.
+    CardText,
+    /// Selecting among the messages of the Output panel.
+    Output,
     Sash(usize),
     Sidebar,
     GitSash,
@@ -450,6 +485,8 @@ pub(crate) struct Shell {
     pub(crate) git_width: f32,
     /// Ctrl was held at the last press.
     pub(crate) ctrl_held: bool,
+    link: Option<text_links::Link>,
+    git_gutter: git_gutter::GitGutter,
     /// What is pressed and may be dragged to a pane.
     pub(super) carry: Option<carry::Carry>,
     /// Each pane's tab strip as it was last drawn.
@@ -522,6 +559,8 @@ pub(crate) struct Shell {
     typed_keys: String,
     /// Files the save participants are working on, and what follows the save.
     saving: std::collections::HashMap<FileId, commands::Saving>,
+    /// Saves waiting for the servers.
+    save_runs: Vec<save_steps::SaveRun>,
     /// Files extensions want chosen, one dialog at a time.
     file_picks: std::collections::VecDeque<crate::app::palette::FilePick>,
     picking: Option<crate::app::palette::FilePick>,
@@ -599,6 +638,8 @@ impl Shell {
             git_open: false,
             git_width: 300.0,
             ctrl_held: false,
+            link: None,
+            git_gutter: Default::default(),
             carry: None,
             strips: Default::default(),
             panels: Panels::default(),
@@ -639,6 +680,7 @@ impl Shell {
             copied: None,
             typed_keys: String::new(),
             saving: Default::default(),
+            save_runs: Vec::new(),
             file_picks: Default::default(),
             picking: None,
             popup: None,
@@ -803,9 +845,16 @@ impl Shell {
         } else {
             worker.query(pane, stamp, Source::new(buffer), document.meta.lang.clone(), windows)
         };
+        // What the servers know of the names is drawn over the tree's classes.
+        let semantic = (self.settings.language_features.semantic_highlighting == "combined")
+            .then(|| self.language.services.as_ref()?.semantic_colours(document, id))
+            .flatten();
         tokens
             .into_iter()
-            .flat_map(|tokens| tokens.spans.to_vec())
+            .flat_map(|tokens| match &semantic {
+                Some(semantic) => crate::features::language_service::semantic::compose(&tokens.spans, semantic, tokens.range.clone()),
+                None => tokens.spans.to_vec(),
+            })
             .collect()
     }
 
@@ -835,6 +884,8 @@ impl Shell {
         self.edit(|editor| normal::type_text(editor, typed, &language));
         if let Some(last) = typed.chars().last() {
             self.typed_for_completion(last);
+            self.typed_for_formatting(last);
+            self.typed_for_signature(last);
         }
     }
 
@@ -1010,11 +1061,18 @@ impl App for Shell {
     }
 
     fn copy(&mut self, cut: bool) -> Option<String> {
+        // The card that was pressed on has the chord.
+        if let Some(text) = self.card_selection() {
+            return (!cut).then_some(text);
+        }
         if self.component_focused() {
             return self.controls.ui.copy(cut);
         }
         if self.focus == Focus::Text && self.diff_shown().is_some() && !cut {
             return self.copy_diff();
+        }
+        if !self.covered() && self.focus == Focus::Output {
+            return if cut { None } else { self.copy_output() };
         }
         // What a preview has selected comes back with its next reply.
         if self.surface_copy() {
@@ -1171,6 +1229,7 @@ impl App for Shell {
         }
         canvas.keep_words(self.reach.asked.get());
         self.controls.begin(info);
+        self.preview.begin_frame();
         // Words that do not fit fade out, unless nothing may be hard to read.
         canvas.fade_overflow(!self.controls.ui.high_contrast);
         for request in self.requests.drain(..) {
@@ -1207,7 +1266,7 @@ impl App for Shell {
 
     fn wake(&self) -> Wake {
         let keys = self.pending_keys.map(|(at, _)| at.saturating_duration_since(Instant::now()));
-        match keys.into_iter().chain(self.language.due().into_iter().chain(self.code_waiting().then(|| std::time::Duration::from_millis(16)))).chain(self.terminal_due()).chain(self.outline.due()).min() {
+        match keys.into_iter().chain(self.language.due().into_iter().chain((self.code_waiting() || self.save_steps_waiting()).then(|| std::time::Duration::from_millis(16)))).chain(self.terminal_due()).chain(self.outline.due()).chain(self.preview.animation_due()).min() {
             Some(after) => Wake::After(after),
             None => Wake::Idle,
         }
@@ -1239,12 +1298,16 @@ impl Shell {
             Event::PointerDown { x, y, button, mods, clicks } => {
                 self.reach.at = None;
                 self.close_completion();
-                self.language.info = None;
+                if !matches!(self.hits.at(x, y), Some(Hit::Hover)) {
+                    self.language.info = None;
+                }
                 self.ctrl_held = mods.ctrl;
                 let changed = self.pressed(x, y, button, mods.shift, clicks);
                 if button == Button::Primary && mods.ctrl {
-                    if let Some(Hit::Code(_)) = self.hits.at(x, y) {
-                        self.go_to_definition();
+                    if let Some(Hit::Code(pane)) = self.hits.at(x, y) {
+                        if let Some(offset) = self.offset_under(pane, x, y) {
+                            self.follow_link(pane, offset);
+                        }
                     }
                 }
                 changed
@@ -1258,13 +1321,32 @@ impl Shell {
                     _ => None,
                 };
                 // The box itself is a panel: resting on it keeps it.
-                let kept = self.hits.at(x, y) == Some(Hit::Panel);
-                (!kept && self.rest(over)) || moved
+                let kept = matches!(self.hits.at(x, y), Some(Hit::Panel | Hit::PickRow(_) | Hit::Hover | Hit::HoverAct(_) | Hit::QuickFix(_))) || self.over_card(x, y)
+                    // Nor does selecting in it, or its own menu.
+                    || self.drag == Some(Drag::CardText) || self.popup.is_some();
+                let linked = self.watch_link(over);
+                let picked = match self.hits.at(x, y) {
+                    Some(Hit::PickRow(row)) if self.drag.is_none() => self.hover_pick(row),
+                    _ => false,
+                };
+                (!kept && self.rest(over)) || linked || picked || moved
             }
             Event::PointerUp { x, y, button: Button::Primary } => self.released(x, y),
             Event::PointerUp { .. } => false,
             Event::PointerLeave => {
                 self.pointer = (-1.0, -1.0);
+                true
+            }
+            Event::Wheel { x, y, delta } if matches!(self.hits.at(x, y), Some(Hit::Hover | Hit::HoverAct(_) | Hit::QuickFix(_))) => {
+                self.scroll_hover(delta);
+                true
+            }
+            Event::Wheel { x, y, delta } if matches!(self.hits.at(x, y), Some(Hit::PickRow(_))) => {
+                if self.picker_open() {
+                    self.scroll_picker(delta);
+                } else {
+                    self.scroll_completion(delta);
+                }
                 true
             }
             Event::Wheel { x, y, delta } => self.wheel(x, y, 0.0, delta),
@@ -1289,6 +1371,7 @@ impl Shell {
                 self.apply_loads();
                 self.take_updates();
                 self.take_links();
+                self.poll_git_gutter();
                 self.poll_terminals();
                 true
             }
@@ -1306,7 +1389,7 @@ impl Shell {
                 let answered = self.poll_language();
                 let ticked = self.terminal_tick();
                 let outlined = self.poll_outline();
-                self.expire_keys() || answered || ticked || outlined
+                self.expire_keys() || answered || ticked || outlined || self.preview.animation_ready()
             }
         };
         changed || std::mem::take(&mut self.controls.stirred)

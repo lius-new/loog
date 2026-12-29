@@ -3,6 +3,7 @@
 
 use crate::domain::notification_center::Severity;
 use crate::features::localization::{tr, tr_with};
+use super::card_text::Said;
 use super::*;
 use super::menus::MenuItem;
 use crate::domain::media::{Background, Position};
@@ -11,6 +12,8 @@ use crate::features::markdown::model::{
 };
 use crate::ui::kit::text_top;
 use loog_render::{Fit, Image, ImageStyle};
+use std::sync::mpsc::{sync_channel, Receiver};
+use std::time::{Duration, Instant};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -21,7 +24,16 @@ const HEADING_BASE: f32 = 14.0;
 const LINE: f32 = 22.0;
 const HEADINGS: [f32; 6] = [26.0, 21.0, 17.0, 15.0, 14.0, 13.0];
 
-type Picture = Result<(Image, f32, f32), String>;
+struct Loaded {
+    image: Image,
+    width: f32,
+    height: f32,
+    /// How long the first frame of a GIF stays.
+    lasts: Duration,
+    animation: Option<Arc<[u8]>>,
+}
+
+type Picture = Result<Loaded, String>;
 
 /// What the status bar says about a picture.
 pub(super) struct PictureWords {
@@ -66,6 +78,8 @@ pub(crate) struct Preview {
     /// The height of each document as it was last laid out.
     heights: HashMap<FileId, f32>,
     pictures: HashMap<PathBuf, (Option<SystemTime>, Rc<Picture>)>,
+    /// The moving pictures on screen.
+    playing: HashMap<PathBuf, Playing>,
     /// How each picture is looked at: its zoom, where it was moved to, and
     /// what lies behind it.
     positions: HashMap<FileId, Position>,
@@ -76,11 +90,72 @@ pub(crate) struct Preview {
 fn picture(path: &Path) -> Picture {
     let (decoded, _) = crate::infrastructure::image_filesystem::load(path)?;
     let frame = decoded.frames.first().ok_or(tr("Image has no frames"))?;
-    Ok((
-        Image::encoded(frame.bytes.to_vec()),
-        decoded.width as f32,
-        decoded.height as f32,
-    ))
+    Ok(Loaded {
+        image: Image::encoded(frame.bytes.to_vec()),
+        width: decoded.width as f32,
+        height: decoded.height as f32,
+        lasts: Duration::from_millis(frame.duration_ms),
+        animation: decoded.animation.clone(),
+    })
+}
+
+/// A GIF on screen: the frame shown and the decoder that readies the next,
+/// which stops once this is dropped.
+struct Playing {
+    frames: Receiver<(Vec<u8>, u64)>,
+    shown: Image,
+    until: Instant,
+    drawn: bool,
+}
+
+impl Playing {
+    fn new(source: Arc<[u8]>, first: Image, lasts: Duration) -> Self {
+        let (send, frames) = sync_channel(1);
+        std::thread::spawn(move || {
+            let Ok(mut stream) = crate::infrastructure::gif_stream::Stream::new(source) else { return };
+            // The first frame is already on screen.
+            let _ = stream.next_frame();
+            while let Ok(frame) = stream.next_frame() {
+                if send.send((frame.bytes.to_vec(), frame.duration_ms)).is_err() {
+                    break;
+                }
+            }
+        });
+        Playing { frames, shown: first, until: Instant::now() + lasts, drawn: true }
+    }
+
+    /// The frame to show now.
+    fn frame(&mut self) -> Image {
+        self.drawn = true;
+        let now = Instant::now();
+        if now >= self.until {
+            match self.frames.try_recv() {
+                Ok((bytes, lasts)) => {
+                    self.shown = Image::encoded(bytes);
+                    self.until = now + Duration::from_millis(lasts);
+                }
+                Err(_) => self.until = now + Duration::from_millis(10),
+            }
+        }
+        self.shown.clone()
+    }
+}
+
+impl Preview {
+    /// Call as a frame begins: a picture the last one did not show stops.
+    pub(super) fn begin_frame(&mut self) {
+        self.playing.retain(|_, playing| std::mem::take(&mut playing.drawn));
+    }
+
+    /// How long until a moving picture has another frame.
+    pub(super) fn animation_due(&self) -> Option<Duration> {
+        let now = Instant::now();
+        self.playing.values().map(|p| p.until.saturating_duration_since(now)).min()
+    }
+
+    pub(super) fn animation_ready(&self) -> bool {
+        self.animation_due().is_some_and(|wait| wait.is_zero())
+    }
 }
 
 fn is_markdown(path: &Path) -> bool {
@@ -95,10 +170,13 @@ struct Run {
     color: Color,
     /// A line break comes before it.
     broken: bool,
+    /// Where it leads.
+    url: Option<std::rc::Rc<str>>,
 }
 
 fn inline(document: &MarkdownDocument, node: NodeId, color: Color, out: &mut Vec<Run>) {
     let Some(found) = document.node(node) else { return };
+    let first = out.len();
     let color = match &found.kind {
         NodeKind::Code => c().warning,
         NodeKind::Link { .. } | NodeKind::Image { .. } => c().accent,
@@ -107,11 +185,11 @@ fn inline(document: &MarkdownDocument, node: NodeId, color: Color, out: &mut Vec
         _ => color,
     };
     let text = |out: &mut Vec<Run>, text: &str| {
-        out.push(Run { text: text.to_owned(), color, broken: false })
+        out.push(Run { text: text.to_owned(), color, broken: false, url: None })
     };
     match found.kind {
         NodeKind::SoftBreak => text(out, " "),
-        NodeKind::HardBreak => out.push(Run { text: String::new(), color, broken: true }),
+        NodeKind::HardBreak => out.push(Run { text: String::new(), color, broken: true, url: None }),
         _ if found.first_child.is_none() => {
             if let Some(shown) = document.text(found.display.clone()) {
                 text(out, shown);
@@ -122,6 +200,10 @@ fn inline(document: &MarkdownDocument, node: NodeId, color: Color, out: &mut Vec
                 inline(document, child, color, out);
             }
         }
+    }
+    if let NodeKind::Link { destination, .. } = &found.kind {
+        let url: std::rc::Rc<str> = destination.as_str().into();
+        out[first..].iter_mut().for_each(|run| run.url = Some(url.clone()));
     }
 }
 
@@ -155,6 +237,12 @@ struct Page<'a, 'b> {
     /// The size of running text and the height of its lines.
     body: f32,
     leading: f32,
+    /// Where the words of a link were drawn, and where they lead.
+    links: Vec<(Rect, String)>,
+    /// A card over the code is set closer, its code in quiet wells.
+    card: bool,
+    /// Where the words are noted, for them to be selected.
+    said: Option<&'a mut Said>,
 }
 
 impl Page<'_, '_> {
@@ -166,6 +254,9 @@ impl Page<'_, '_> {
             if run.broken {
                 x = left;
                 self.y += height;
+                if let Some(said) = self.said.as_deref_mut() {
+                    said.line();
+                }
             }
             for piece in pieces(&run.text) {
                 let wide = self.canvas.text_width(size, piece);
@@ -174,19 +265,38 @@ impl Page<'_, '_> {
                     self.y += height;
                 }
                 let row = Rect::new(x, self.y, wide, height);
-                if self.canvas.visible(row) {
+                let shown = self.canvas.visible(row);
+                if shown {
                     self.canvas.text(x, text_top(row, size), size, run.color, piece);
+                }
+                if let Some(said) = self.said.as_deref_mut() {
+                    let canvas = &mut *self.canvas;
+                    let mut measure = |start: &str| canvas.text_width(size, start);
+                    said.push(row, piece, shown.then_some(&mut measure as &mut dyn FnMut(&str) -> f32));
+                }
+                if let Some(url) = &run.url {
+                    self.links.push((row, url.to_string()));
                 }
                 x += wide;
             }
         }
         self.y += height;
+        if let Some(said) = self.said.as_deref_mut() {
+            said.line();
+        }
     }
 
     fn runs(&self, node: NodeId, color: Color) -> Vec<Run> {
         let mut runs = Vec::new();
         for child in self.document.children(node) {
+            let first = runs.len();
             inline(self.document, child, color, &mut runs);
+            // Inline code in a card is tinted like a value in the lists.
+            if self.card && self.document.node(child).is_some_and(|found| matches!(found.kind, NodeKind::Code)) {
+                for run in &mut runs[first..] {
+                    run.color = Color::rgb(0xa78bfa);
+                }
+            }
         }
         runs
     }
@@ -215,6 +325,16 @@ impl Page<'_, '_> {
         let document = self.document;
         let Some(found) = document.node(node) else { return };
         match &found.kind {
+            NodeKind::Heading { .. } if self.card => {
+                // Headings stay the size of the words, with a little air above.
+                self.y += 4.0;
+                let runs = self.runs(node, c().text_muted);
+                self.canvas.font(loog_render::Font::SANS_BOLD, |canvas| {
+                    let mut page = Page { canvas, document: self.document, code: &mut *self.code, y: self.y, body: self.body, leading: self.leading, links: Vec::new(), card: true, said: self.said.as_deref_mut() };
+                    page.flow(&runs, left, width, page.body);
+                    self.y = page.y + 6.0;
+                });
+            }
             NodeKind::Heading { level } => {
                 let level = (*level).clamp(1, 6);
                 self.y += 8.0;
@@ -229,7 +349,7 @@ impl Page<'_, '_> {
             NodeKind::Paragraph => {
                 let runs = self.runs(node, color);
                 self.flow(&runs, left, width, self.body);
-                self.y += 10.0;
+                self.y += if self.card { 8.0 } else { 10.0 };
             }
             NodeKind::Quote => {
                 let top = self.y;
@@ -276,6 +396,10 @@ impl Page<'_, '_> {
                 }
                 self.y += 12.0;
             }
+            NodeKind::ThematicBreak if self.card => {
+                loog_ui::display::rule(self.canvas, Rect::new(left, self.y + 2.0, width, 1.0), c().border);
+                self.y += 13.0;
+            }
             NodeKind::ThematicBreak => {
                 loog_ui::display::rule(self.canvas, Rect::new(left, self.y + 6.0, width, 1.0), c().border);
                 self.y += 18.0;
@@ -308,22 +432,53 @@ impl Page<'_, '_> {
             }
         }
         let text = text.trim_end_matches('\n');
-        let line = self.code.line_height;
-        let height = text.split('\n').count() as f32 * line + 16.0;
+        // Where the symbol lives, above its signature, is said quietly with no well.
+        let mut top = document.children(NodeId(0));
+        let path = self.card
+            && top.next() == Some(node)
+            && top.next().and_then(|next| document.node(next)).is_some_and(|next| matches!(next.kind, NodeKind::CodeBlock { .. }))
+            && super::hover::is_container(text);
+        if path {
+            let height = self.leading;
+            self.canvas.text_fit(left, text_top(Rect::new(left, self.y, width, height), self.body), width, self.body, c().text_faint, text);
+            if let Some(said) = self.said.as_deref_mut() {
+                let (canvas, size) = (&mut *self.canvas, self.body);
+                let shown = canvas.visible(Rect::new(left, self.y, width, height));
+                let mut measure = |start: &str| canvas.text_width(size, start);
+                said.push(Rect::new(left, self.y, width, height), text, shown.then_some(&mut measure as &mut dyn FnMut(&str) -> f32));
+                said.line();
+            }
+            self.y += height + 8.0;
+            return;
+        }
+        let line = if self.card { self.leading.max(self.code.font_size + 6.0) } else { self.code.line_height };
+        let (pad, pad_y, gap) = if self.card { (8.0, 6.0, 8.0) } else { (12.0, 8.0, 12.0) };
+        let height = text.split('\n').count() as f32 * line + pad_y * 2.0;
         let area = Rect::new(left, self.y, width, height);
-        self.canvas.round(area, 6.0, c().surface);
+        if self.card {
+            self.canvas.outline(area, 6.0, 1.0, c().bg, c().border);
+        } else {
+            self.canvas.round(area, 6.0, c().surface);
+        }
         let (code, top) = (&mut *self.code, self.y);
-        self.canvas.clip(area, |canvas| {
+        let mut said = self.said.as_deref_mut();
+        self.canvas.clip(area.inset(1.0), |canvas| {
             for (index, row) in text.split('\n').enumerate() {
-                let y = top + 8.0 + index as f32 * line;
-                if canvas.visible(Rect::new(left, y, width, line)) {
+                let y = top + pad_y + index as f32 * line;
+                let shown = canvas.visible(Rect::new(left, y, width, line));
+                if shown {
                     let shaped = code.shape(row);
                     let baseline = y + line * 0.5 + code.font_size * 0.36;
-                    canvas.line_glyphs(left + 12.0, baseline, &shaped, c().text);
+                    canvas.line_glyphs(left + pad, baseline, &shaped, c().text);
+                }
+                if let Some(said) = said.as_deref_mut() {
+                    let mut measure = |start: &str| code.shape(row).x_of(start.len()) / code.scale;
+                    said.push(Rect::new(left + pad, y, width - pad * 2.0, line), row, shown.then_some(&mut measure as &mut dyn FnMut(&str) -> f32));
+                    said.line();
                 }
             }
         });
-        self.y += height + 12.0;
+        self.y += height + gap;
     }
 }
 
@@ -332,6 +487,8 @@ impl Page<'_, '_> {
 pub(super) struct Type {
     pub(super) body: f32,
     pub(super) leading: f32,
+    /// Set for a card over the code.
+    pub(super) card: bool,
 }
 
 /// Lays `document` out from `top` over `width` and returns its height.
@@ -339,12 +496,24 @@ pub(super) fn draw_markdown(
     canvas: &mut Canvas<'_>,
     code: &mut Code,
     document: &MarkdownDocument,
-    (left, top, width): (f32, f32, f32),
+    at: (f32, f32, f32),
     set: Type,
 ) -> f32 {
-    let mut page = Page { canvas, document, code, y: top, body: set.body, leading: set.leading };
+    draw_linked(canvas, code, document, at, set, None).0
+}
+
+/// As [`draw_markdown`], also saying where the links are.
+pub(super) fn draw_linked(
+    canvas: &mut Canvas<'_>,
+    code: &mut Code,
+    document: &MarkdownDocument,
+    (left, top, width): (f32, f32, f32),
+    set: Type,
+    said: Option<&mut Said>,
+) -> (f32, Vec<(Rect, String)>) {
+    let mut page = Page { canvas, document, code, y: top, body: set.body, leading: set.leading, links: Vec::new(), card: set.card, said };
     page.blocks(NodeId(0), left, width, c().text);
-    page.y - top
+    (page.y - top, page.links)
 }
 
 pub(super) fn parse_markdown(text: Arc<String>, format: ContentFormat) -> Result<MarkdownDocument, String> {
@@ -383,7 +552,7 @@ impl Shell {
         let file = self.workspace.pane_document(self.workspace.active_pane())?;
         let path = self.workspace.core.documents.get(&file)?.meta.local_path()?;
         let (_, found) = self.preview.pictures.get(path)?;
-        let (_, width, height) = found.as_ref().as_ref().ok()?;
+        let Loaded { width, height, .. } = found.as_ref().as_ref().ok()?;
         let extension = path.extension()?.to_string_lossy().to_uppercase();
         let format = if extension == "JPG" { "JPEG".to_owned() } else { extension };
         let bytes = std::fs::metadata(path).map(|data| data.len()).unwrap_or(0);
@@ -479,7 +648,7 @@ impl Shell {
         canvas.clip(area, |canvas| match parsed.as_ref() {
             Ok(document) => {
                 let start = area.y + MARGIN * 0.5 - scroll;
-                let mut page = Page { canvas, document, code, y: start, body, leading };
+                let mut page = Page { canvas, document, code, y: start, body, leading, links: Vec::new(), card: false, said: None };
                 page.blocks(NodeId(0), left, width, c().text);
                 height = page.y - start + MARGIN;
             }
@@ -502,12 +671,22 @@ impl Shell {
             Some((of, found)) if *of == modified => found.clone(),
             _ => {
                 let found = Rc::new(picture(&path));
-                self.preview.pictures.insert(path, (modified, found.clone()));
+                self.preview.playing.remove(&path);
+                self.preview.pictures.insert(path.clone(), (modified, found.clone()));
                 found
             }
         };
         match found.as_ref() {
-            Ok((image, width, height)) => {
+            Ok(Loaded { image, width, height, lasts, animation }) => {
+                let image = match animation {
+                    Some(source) => self
+                        .preview
+                        .playing
+                        .entry(path)
+                        .or_insert_with(|| Playing::new(source.clone(), image.clone(), *lasts))
+                        .frame(),
+                    None => image.clone(),
+                };
                 let file = self.workspace.pane_document(pane);
                 let mut at = file.and_then(|file| self.preview.positions.get(&file).copied()).unwrap_or_default();
                 // Shown at its own size, or smaller to fit.
@@ -531,7 +710,7 @@ impl Shell {
                 let style = ImageStyle { fit: Fit::Contain, radius: 0.0, tint: Color::WHITE };
                 canvas.clip(area, |canvas| {
                     lay_backdrop(canvas, r, area, at.background);
-                    canvas.image(r, image, style);
+                    canvas.image(r, &image, style);
                 });
             }
             Err(problem) => {

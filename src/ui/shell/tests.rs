@@ -624,6 +624,7 @@ fn a_change_is_read_as_a_diff_and_committed() {
     std::fs::write(folder.0.join("notes.txt"), "one\nthree\n").unwrap();
 
     let mut shell = shell();
+    shell.git.split = true;
     let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
     shell.open_path(folder.0.clone(), OpenMode::Permanent);
     // `start` is not called here, so there is no waker: look until it arrives.
@@ -906,8 +907,8 @@ impl crate::app::language_services::ExternalAnswers for Fake {
     ) -> Option<crate::features::providers::Cancellation> {
         use crate::features::providers::{Feature, Part, PositionEncoding};
         let value = match spec.feature {
-            Feature::Completion => serde_json::json!([{ "label": "another" }, { "label": "answer" }]),
-            Feature::Hover => serde_json::json!({ "contents": "```rust\nlet answer: i32\n```" }),
+            Feature::Completion => serde_json::json!([{ "label": "another", "kind": 3 }, { "label": "answer", "kind": 6 }]),
+            Feature::Hover => serde_json::json!({ "contents": "```rust\nfake::inner\n```\n\n```rust\nlet answer: i32\n```\n\n---\n\nVim's modes over a text. A key, the text and the caret go in, a `Step` comes out.\nAll offsets are bytes of the text." }),
             Feature::Definition => serde_json::json!({
                 "uri": crate::features::language_service::uri::file_uri(&self.0).unwrap(),
                 "range": {
@@ -938,6 +939,10 @@ impl crate::app::language_services::ExternalAnswers for Fake {
                     "newText": "// noted\n",
                 }]}},
             }]),
+            Feature::References => serde_json::json!([
+                { "uri": crate::features::language_service::uri::file_uri(&self.0).unwrap(), "range": range(2, 8, 14) },
+                { "uri": crate::features::language_service::uri::file_uri(&self.0).unwrap(), "range": range(3, 4, 10) },
+            ]),
             Feature::Declaration => serde_json::json!({
                 "uri": crate::features::language_service::uri::file_uri(&self.0).unwrap(),
                 "range": range(1, 3, 7),
@@ -952,6 +957,11 @@ impl crate::app::language_services::ExternalAnswers for Fake {
                 "uri": crate::features::language_service::uri::file_uri(&self.0).unwrap(),
                 "range": range(1, 3, 7),
             }}]),
+            Feature::PrepareRename => serde_json::json!({ "range": range(1, 3, 7), "placeholder": "main" }),
+            Feature::DocumentHighlight => serde_json::json!([{ "range": range(2, 8, 14) }, { "range": range(3, 15, 21) }]),
+            Feature::FoldingRange => serde_json::json!([{ "startLine": 2, "endLine": 3 }]),
+            Feature::InlayHint => serde_json::json!([{ "position": { "line": 2, "character": 14 }, "label": ": i32" }]),
+            Feature::CompletionResolve => serde_json::json!({ "label": "answer", "kind": 6, "detail": "let answer: i32", "documentation": { "kind": "markdown", "value": "The **answer** to everything.\n\n```rust\nlet answer = 42;\n```" }, "additionalTextEdits": [{ "range": range(0, 0, 0), "newText": "use fake::answer;\n" }] }),
             _ => serde_json::Value::Null,
         };
         sink.deliver(Some(Part {
@@ -992,20 +1002,98 @@ fn a_language_server_marks_completes_describes_and_leads_to_definitions() {
             range: at..at + 6,
             severity: Severity::Warning,
             message: "unused variable: `answer`".into(),
-            source: None,
-            code: None,
+            source: Some("rustc".into()),
+            code: Some("unused_variables".into()),
             documentation_url: None,
         }]),
     );
     assert_eq!(shell.problem_counts(), (0, 1, 0));
+    shell.run(Command::Do(Action::ToggleProblems));
+    frame(&mut view, &mut shell);
+    shot(&view, "problems");
+    assert!(shell.picker_open());
+    chord(&mut shell, Key::Escape, false, false);
     let pane = shell.workspace.active_pane();
     shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(at + 2));
     frame(&mut view, &mut shell);
 
     shell.show_hover();
+    for _ in 0..4 {
+        shell.event(Event::Tick);
+        frame(&mut view, &mut shell);
+    }
     shell.event(Event::Tick);
     frame(&mut view, &mut shell);
     shot(&view, "hover");
+
+    // Its words are dragged over, taken by the word, and all at once.
+    let taken = |shell: &mut Shell| loog_render::App::copy(shell, false).unwrap_or_default();
+    let spot = |shell: &Shell, word: &str| {
+        let said = &shell.language.info.as_ref().unwrap().said;
+        let from = said.text.find(word).unwrap();
+        let mark = said.marks(from..from + word.len())[0];
+        (mark.x + 1.0, mark.y + mark.h * 0.5, mark.x + mark.w - 1.0)
+    };
+    let press = |shell: &mut Shell, x: f32, y: f32, clicks: u8| {
+        shell.event(Event::PointerDown { x, y, button: Button::Primary, mods: Modifiers::default(), clicks });
+    };
+    let (x, y, to) = spot(&shell, "answer: i32");
+    press(&mut shell, x, y, 1);
+    shell.event(Event::PointerMove { x: to, y });
+    shell.event(Event::PointerUp { x: to, y, button: Button::Primary });
+    frame(&mut view, &mut shell);
+    assert_eq!(taken(&mut shell), "answer: i32");
+    shot(&view, "hover-selected");
+    let (x, y, _) = spot(&shell, "caret");
+    press(&mut shell, x + 4.0, y, 2);
+    shell.event(Event::PointerUp { x: x + 4.0, y, button: Button::Primary });
+    assert_eq!(taken(&mut shell), "caret");
+    chord(&mut shell, Key::Char('a'), true, false);
+    assert!(taken(&mut shell).starts_with("unused variable") && taken(&mut shell).ends_with("bytes of the text."));
+
+    // Long documentation scrolls to its end and no further.
+    let long = format!("{}```rust\nassert!(!esc.is_ascii_digit());\n```", "A paragraph of what it does.\n\n".repeat(40));
+    shell.language.info.as_mut().unwrap().say(&long);
+    for _ in 0..3 {
+        frame(&mut view, &mut shell);
+    }
+    for _ in 0..60 {
+        shell.scroll_hover(1.0);
+    }
+    frame(&mut view, &mut shell);
+    shot(&view, "hover-end");
+    let said = &shell.language.info.as_ref().unwrap().said;
+    let last = said.marks(said.text.find("assert!").unwrap()..said.text.len());
+    let (area, last) = (said.area, last.last().copied().unwrap());
+    assert!(last.y + last.h <= area.y + area.h && last.y + last.h > area.y + area.h - 40.0, "{last:?} in {area:?}");
+    chord(&mut shell, Key::Escape, false, false);
+    shell.show_hover();
+    frame(&mut view, &mut shell);
+    shot(&view, "hover-diagnostic");
+    for _ in 0..4 {
+        shell.event(Event::Tick);
+        frame(&mut view, &mut shell);
+    }
+
+    // The card stays while the pointer moves along its word, and crosses to it.
+    let line = shell.code.line_height;
+    let (x, y) = shell.point_of(pane, at).unwrap();
+    let (end, _) = shell.point_of(pane, at + 6).unwrap();
+    for (x, y) in [(x + 1.0, y + 4.0), (end - 2.0, y + 4.0), (x + 4.0, y + line + 2.0), (x + 40.0, y + line + 30.0), (x + 120.0, y + line + 60.0)] {
+        shell.event(Event::PointerMove { x, y });
+        shell.event(Event::Tick);
+        frame(&mut view, &mut shell);
+        assert!(shell.language.info.is_some(), "the card left at {x}, {y}");
+    }
+    // Away from both, it goes.
+    shell.event(Event::PointerMove { x: 4.0, y: y + 4.0 });
+    frame(&mut view, &mut shell);
+    assert!(shell.language.info.is_none());
+    shell.show_hover();
+    for _ in 0..4 {
+        shell.event(Event::Tick);
+        frame(&mut view, &mut shell);
+    }
 
     chord(&mut shell, Key::Escape, false, false);
     chord(&mut shell, Key::F(12), false, false);
@@ -1020,10 +1108,19 @@ fn a_language_server_marks_completes_describes_and_leads_to_definitions() {
     }
     shell.event(Event::Tick);
     frame(&mut view, &mut shell);
+    for _ in 0..4 {
+        shell.event(Event::Tick);
+        frame(&mut view, &mut shell);
+    }
     shot(&view, "completion");
     chord(&mut shell, Key::Enter, false, false);
     let after = shell.workspace.active_editor().unwrap().buffer().text().to_owned();
     assert!(after.contains("42;\n    another\n") || after.contains("42;\n    answer\n"), "{after}");
+    // The list was read about long enough for the item's own edit to arrive;
+    // the positions the server gives below are of the text without it.
+    let import = "use fake::answer;\n";
+    assert!(after.starts_with(import), "{after}");
+    let _ = shell.workspace.active_editor_mut().unwrap().replace(0..import.len(), "", loog_editor_core::text::EditKind::Other);
 
     // The Outline section lists what the server says the file holds.
     shell.run(Command::Do(Action::OpenOutline));
@@ -1053,7 +1150,13 @@ fn a_language_server_marks_completes_describes_and_leads_to_definitions() {
 
     shell.run(Command::Do(Action::Undo));
     shell.run(Command::Do(Action::Rename));
-    assert!(shell.prompt.is_some());
+    shell.event(Event::Tick);
+    frame(&mut view, &mut shell);
+    assert!(shell.picker_open());
+    shot(&view, "rename");
+    for _ in 0..4 {
+        chord(&mut shell, Key::Backspace, false, false);
+    }
     for typed in "start".chars() {
         shell.event(Event::Text(typed));
     }
@@ -1064,12 +1167,15 @@ fn a_language_server_marks_completes_describes_and_leads_to_definitions() {
     shell.run(Command::Do(Action::ToggleCodeActions));
     shell.event(Event::Tick);
     frame(&mut view, &mut shell);
+    shot(&view, "actions");
     chord(&mut shell, Key::Enter, false, false);
     assert!(text(&shell).starts_with("// noted\n"));
 
-    shell.run(Command::Do(Action::ToggleProblems));
+    shell.run(Command::Do(Action::FindAllReferences));
+    shell.event(Event::Tick);
     frame(&mut view, &mut shell);
-    shot(&view, "problems");
+    shot(&view, "references");
+    assert!(shell.picker_open());
 }
 
 /// An entry of the Extensions page, installed or one from the registry.
@@ -3524,27 +3630,31 @@ fn code_commands_go_places_and_back_select_list_and_fill_snippets() {
 
     run(&mut shell, Action::PeekDefinition);
     assert!(shell.peek_shown());
+    frame(&mut view, &mut shell);
+    shot(&view, "peek");
     run(&mut shell, Action::ClosePeek);
     assert!(!shell.peek_shown());
     run(&mut shell, Action::ShowSignatureHelp);
     assert!(shell.signature_shown());
     run(&mut shell, Action::NextSignature);
+    frame(&mut view, &mut shell);
+    shot(&view, "signature");
     chord(&mut shell, Key::Escape, false, false);
 
     run(&mut shell, Action::ShowCallHierarchy);
-    assert!(shell.palette.is_some());
+    assert!(shell.picker_open());
     chord(&mut shell, Key::Escape, false, false);
     run(&mut shell, Action::ShowCodeLenses);
-    assert!(shell.palette.is_some());
+    assert!(shell.picker_open());
     chord(&mut shell, Key::Escape, false, false);
     run(&mut shell, Action::ToggleProjectSymbols);
     for typed in "main".chars() {
         shell.event(Event::Text(typed));
     }
-    chord(&mut shell, Key::Enter, false, false);
     shell.event(Event::Tick);
-    assert!(shell.palette.is_some());
-    chord(&mut shell, Key::Escape, false, false);
+    assert!(shell.picker_open());
+    chord(&mut shell, Key::Enter, false, false);
+    assert!(!shell.picker_open());
 
     run(&mut shell, Action::SelectLargerSyntaxNode);
     run(&mut shell, Action::FormatSelections);
@@ -3636,4 +3746,418 @@ fn line_commands_and_closed_tabs_behave_as_vs_code_has_them() {
     run(&mut shell, Action::ReopenClosedItem);
     frame(&mut view, &mut shell);
     assert_eq!(shell.workspace.active_path(), Some(main.as_path()));
+}
+
+#[test]
+fn what_the_servers_add_unasked_shows_and_follows_the_text() {
+    let folder = Folder::new("ambient");
+    let main = folder.0.join("src/main.rs");
+    let mut shell = shell();
+    shell.settings.language_features.inlay_hints = true;
+    let services = crate::ui::services::Services::offline();
+    let language = services.language();
+    language.set_external(std::sync::Arc::new(Fake(main.clone())));
+    shell.language.services = Some(services);
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.open_path(main, OpenMode::Permanent);
+    let pane = shell.workspace.active_pane();
+    let file = shell.workspace.pane_document(pane).unwrap();
+    let text = shell.workspace.core.documents[&file].buffer.text_snapshot();
+    let at = text.find("answer").unwrap();
+    frame(&mut view, &mut shell);
+    let plain = shell.point_of(pane, at + "answer".len() + 2).unwrap();
+
+    shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(at + 2));
+    let limit = Instant::now() + std::time::Duration::from_secs(10);
+    while shell.bulb_line(pane).is_none() || shell.tinted(pane).len() != 2 || shell.blocks(pane).iter().all(|b| b.0 != 2) {
+        shell.serve();
+        frame(&mut view, &mut shell);
+        shell.event(Event::Tick);
+        assert!(Instant::now() < limit, "nothing was asked: {:?} {:?}", shell.bulb_line(pane), shell.tinted(pane));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    frame(&mut view, &mut shell);
+    shot(&view, "ambient");
+
+    // What stands past a hint is drawn further along, and a click there still
+    // finds it.
+    let hinted = shell.point_of(pane, at + "answer".len() + 2).unwrap();
+    assert!(hinted.0 > plain.0, "{hinted:?} {plain:?}");
+    let area = shell.view_of(pane).unwrap();
+    let map = shell.display_map(pane).unwrap();
+    let buffer = shell.workspace.editor(pane).unwrap().buffer();
+    let found = shell.code.offset_at(buffer, &map, area, hinted.0 + 1.0, hinted.1 + 2.0);
+    assert_eq!(found, at + "answer".len() + 2);
+
+    // The colours of a server are drawn over the syntax tree's.
+    let document = &shell.workspace.core.documents[&file];
+    let class = crate::features::highlighting::HighlightId::FUNCTION;
+    language.publish_highlights(
+        7,
+        document.meta.resource.clone(),
+        document.stamp(file),
+        text.len(),
+        vec![crate::features::syntax::TokenSpan { range: at..at + 6, class: Some(class) }],
+    );
+    shell.highlighter = Some(crate::infrastructure::syntax_worker::Worker::new(|_| {}));
+    let limit = Instant::now() + std::time::Duration::from_secs(10);
+    while !shell.spans(pane, &map, &[], 0.0).iter().any(|span| span.range == (at..at + 6) && span.class == Some(class)) {
+        assert!(Instant::now() < limit, "the server's colour never showed");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    // What an entry brings along is asked for before it is taken.
+    let end = text.find("42;").unwrap() + 3;
+    shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(end));
+    chord(&mut shell, Key::Enter, false, false);
+    shell.event(Event::Text('a'));
+    for _ in 0..3 {
+        shell.event(Event::Tick);
+        frame(&mut view, &mut shell);
+    }
+    chord(&mut shell, Key::Enter, false, false);
+    let after = shell.workspace.active_editor().unwrap().buffer().text().to_owned();
+    assert!(after.starts_with("use fake::answer;\n"), "{after}");
+
+    // Renaming asks the server what there is to rename.
+    shell.run(Command::Do(Action::Rename));
+    shell.event(Event::Tick);
+    frame(&mut view, &mut shell);
+    assert!(shell.picker_open());
+}
+
+#[test]
+fn with_ctrl_held_a_path_or_a_defined_word_is_a_link() {
+    let folder = Folder::new("links");
+    let main = folder.0.join("src/main.rs");
+    let mut shell = shell();
+    let services = crate::ui::services::Services::offline();
+    services.language().set_external(std::sync::Arc::new(Fake(main.clone())));
+    shell.language.services = Some(services);
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.open_path(main.clone(), OpenMode::Permanent);
+    let pane = shell.workspace.active_pane();
+    let note = "// see ./main.rs:1:4\n";
+    shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(0));
+    for c in note.chars() {
+        match c {
+            '\n' => chord(&mut shell, Key::Enter, false, false),
+            c => {
+                shell.event(Event::Text(c));
+            }
+        }
+    }
+    shell.close_completion();
+    frame(&mut view, &mut shell);
+    let file = shell.workspace.pane_document(pane).unwrap();
+    let text = shell.workspace.core.documents[&file].buffer.text_snapshot();
+    let path = text.find("./main.rs").unwrap() + 2;
+    let word = text.find("answer").unwrap();
+    let over = |shell: &mut Shell, at: usize| {
+        let (x, y) = shell.point_of(pane, at).unwrap();
+        shell.event(Event::PointerMove { x: x + 1.0, y: y + 2.0 });
+    };
+    over(&mut shell, path + 1);
+    assert_eq!(shell.link_in(pane), None);
+    shell.ctrl_held = true;
+    over(&mut shell, path + 5);
+    let shown = shell.link_in(pane).unwrap();
+    assert_eq!(&text[shown], "./main.rs:1:4");
+    over(&mut shell, word + 1);
+    let limit = Instant::now() + std::time::Duration::from_secs(10);
+    while shell.link_in(pane).is_none() {
+        shell.serve();
+        shell.event(Event::Tick);
+        assert!(Instant::now() < limit, "no definition");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(&text[shell.link_in(pane).unwrap()], "answer");
+    frame(&mut view, &mut shell);
+    shot(&view, "link");
+    shell.follow_link(pane, path + 5);
+    assert_eq!(shell.workspace.editor(pane).unwrap().cursor(), 3);
+}
+
+#[test]
+fn changed_lines_show_beside_the_text_open_their_change_and_are_blamed() {
+    let folder = Folder::new("gutter");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git").arg("-C").arg(&folder.0).args(args).output().expect("git runs");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    };
+    let notes = folder.0.join("notes.txt");
+    std::fs::write(&notes, "one\ntwo\nthree\nfour\nfive\n").unwrap();
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "no-hooks"]);
+    git(&["config", "core.autocrlf", "false"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first words"]);
+    std::fs::write(&notes, "one\nTWO\nthree\nfour\nfive\n").unwrap();
+
+    let mut shell = shell();
+    shell.settings.git_inline_blame = true;
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(folder.0.clone(), None);
+    shell.open_path(notes.clone(), OpenMode::Permanent);
+    let pane = shell.workspace.active_pane();
+    let wait = |shell: &mut Shell, view: &mut Offscreen, done: &dyn Fn(&Shell) -> bool| {
+        let limit = Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            shell.event(Event::Woken);
+            shell.serve();
+            frame(view, shell);
+            if done(shell) {
+                break;
+            }
+            assert!(Instant::now() < limit, "git did not answer: {:?} {:?} {:?} {:?} {:?}", shell.git.error, shell.workspace.active_path(), shell.git.snapshot.as_ref().map(|s| (&s.line_changes, s.repositories.len())), shell.code.blame, shell.code.changes.is_some());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    wait(&mut shell, &mut view, &|shell| shell.code.changes.is_some() && shell.code.blame.is_some());
+    assert!(shell.code.blame.as_ref().unwrap().1.contains("first words"));
+    // The bar of line two is at the right edge of the gutter.
+    let (x, y) = shell.point_of(pane, 4).unwrap();
+    let editor = shell.workspace.editor(pane).unwrap();
+    let edge = shell.view_of(pane).unwrap().area.x + shell.code.gutter(editor.buffer());
+    assert!(edge < x);
+    shell.event(Event::press(edge - 1.0, y + 4.0));
+    shell.event(Event::release(edge - 1.0, y + 4.0));
+    wait(&mut shell, &mut view, &|shell| shell.hits.rect_of(&Hit::GitPeek(git_gutter::PeekHit::Discard)).is_some());
+    frame(&mut view, &mut shell);
+    shot(&view, "peek");
+    click(&mut shell, Hit::GitPeek(git_gutter::PeekHit::Discard));
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::DialogButton(0));
+    wait(&mut shell, &mut view, &|_| std::fs::read_to_string(&notes).unwrap() == "one\ntwo\nthree\nfour\nfive\n");
+}
+
+#[test]
+fn a_conflict_is_marked_and_a_side_of_it_is_kept() {
+    let folder = Folder::new("conflict");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git").arg("-C").arg(&folder.0).args(args).output().expect("git runs");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let notes = folder.0.join("notes.txt");
+    let write = |middle: &str| std::fs::write(&notes, format!("one\n{middle}\nthree\n")).unwrap();
+    write("two");
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "no-hooks"]);
+    git(&["config", "core.autocrlf", "false"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    git(&["checkout", "-qb", "other"]);
+    write("theirs");
+    git(&["commit", "-qam", "theirs"]);
+    git(&["checkout", "-q", "main"]);
+    write("ours");
+    git(&["commit", "-qam", "ours"]);
+    git(&["merge", "other"]);
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(folder.0.clone(), None);
+    shell.open_path(notes.clone(), OpenMode::Permanent);
+    let pane = shell.workspace.active_pane();
+    let limit = Instant::now() + std::time::Duration::from_secs(20);
+    while shell.code.conflicts.is_empty() {
+        shell.event(Event::Woken);
+        frame(&mut view, &mut shell);
+        assert!(Instant::now() < limit, "no conflict: {:?}", shell.git.error);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    frame(&mut view, &mut shell);
+    shot(&view, "conflict");
+    click(&mut shell, Hit::Conflict(pane, 2, crate::features::git::conflict::Resolution::Incoming));
+    let file = shell.workspace.pane_document(pane).unwrap();
+    assert_eq!(&*shell.workspace.core.documents[&file].buffer.text_snapshot(), "one\ntheirs\nthree\n");
+    frame(&mut view, &mut shell);
+    assert!(shell.code.conflicts.is_empty());
+}
+
+#[test]
+fn words_are_offered_without_a_server_and_a_bracket_brings_the_parameters() {
+    let folder = Folder::new("words");
+    let notes = folder.0.join("notes.txt");
+    std::fs::write(&notes, "alphabet\n").unwrap();
+    let mut shell = shell();
+    shell.settings.language_features.completion.accept_on = "tab".into();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.open_path(notes, OpenMode::Permanent);
+    let pane = shell.workspace.active_pane();
+    shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(9));
+    frame(&mut view, &mut shell);
+    for c in "alp".chars() {
+        shell.event(Event::Text(c));
+    }
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.offered_completion().as_deref(), Some("alphabet"));
+    chord(&mut shell, Key::Tab, false, false);
+    assert_eq!(shell.workspace.editor(pane).unwrap().buffer().text(), "alphabet\nalphabet");
+
+    let main = folder.0.join("src/main.rs");
+    let services = crate::ui::services::Services::offline();
+    services.language().set_external(std::sync::Arc::new(Fake(main.clone())));
+    shell.language.services = Some(services);
+    shell.open_path(main, OpenMode::Permanent);
+    let pane = shell.workspace.active_pane();
+    shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(0));
+    frame(&mut view, &mut shell);
+    shell.event(Event::Text('('));
+    let limit = Instant::now() + std::time::Duration::from_secs(10);
+    while !shell.signature_shown() {
+        shell.serve();
+        shell.event(Event::Tick);
+        assert!(Instant::now() < limit, "no signature");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    shell.event(Event::Text(')'));
+    assert!(!shell.signature_shown());
+}
+
+#[test]
+fn saving_formats_first_when_the_language_asks() {
+    let folder = Folder::new("on-save");
+    let main = folder.0.join("src/main.rs");
+    let mut shell = shell();
+    let language = shell.settings.languages.entry("rust".into()).or_default();
+    language.code_actions_on_save = vec!["source.organizeImports".into()];
+    language.format_on_save = true;
+    let services = crate::ui::services::Services::offline();
+    services.language().set_external(std::sync::Arc::new(Fake(main.clone())));
+    shell.language.services = Some(services);
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.open_path(main.clone(), OpenMode::Permanent);
+    let pane = shell.workspace.active_pane();
+    shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(0));
+    frame(&mut view, &mut shell);
+    shell.event(Event::Text('x'));
+    let file = shell.workspace.pane_document(pane).unwrap();
+    chord(&mut shell, Key::Char('S'), true, false);
+    let limit = Instant::now() + std::time::Duration::from_secs(10);
+    while shell.workspace.core.documents[&file].is_dirty() || shell.save_steps_waiting() {
+        shell.serve();
+        shell.event(Event::Tick);
+        assert!(Instant::now() < limit, "not saved");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let written = std::fs::read_to_string(&main).unwrap();
+    assert_eq!(written, *shell.workspace.core.documents[&file].buffer.text_snapshot());
+    assert!(written.contains("// formatted"), "{written}");
+}
+
+#[test]
+fn the_output_is_filtered_and_what_is_dragged_over_is_copied() {
+    use crate::features::output::{self, ChannelId, Group, Level};
+    let channel = ChannelId::new("test.select");
+    output::hub().declare(&channel, "Select test", Group::Application);
+    for text in ["alpha one", "beta two", "alpha three"] {
+        output::hub().append(&channel, Level::Info, text);
+    }
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.show_dock(super::dock::Dock::Output);
+    shell.dock.show_channel(channel);
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::Dock(super::dock::DockHit::OutputFilter));
+    for c in "alpha".chars() {
+        shell.event(Event::Text(c));
+    }
+    frame(&mut view, &mut shell);
+    let area = shell.hits.rect_of(&Hit::Dock(super::dock::DockHit::OutputArea)).unwrap();
+    // From the start of the first message to past the end of the last.
+    shell.event(Event::press(area.x + 160.0, area.y + 9.0));
+    shell.event(Event::PointerMove { x: area.x + area.w - 20.0, y: area.y + 27.0 });
+    frame(&mut view, &mut shell);
+    shot(&view, "output");
+    assert_eq!(shell.copy_output().as_deref(), Some("alpha one\nalpha three"));
+}
+
+#[test]
+fn a_gif_plays_while_it_is_on_screen() {
+    let folder = Folder::new("gif");
+    let path = folder.0.join("blink.gif");
+    {
+        let file = std::fs::File::create(&path).unwrap();
+        let mut encoder = image::codecs::gif::GifEncoder::new(file);
+        encoder.set_repeat(image::codecs::gif::Repeat::Infinite).unwrap();
+        for color in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+            let pixels = image::RgbaImage::from_pixel(64, 64, image::Rgba(color));
+            let delay = image::Delay::from_numer_denom_ms(30, 1);
+            encoder.encode_frame(image::Frame::from_parts(pixels, 0, 0, delay)).unwrap();
+        }
+    }
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.open_path(path, OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    let first = view.pixels().unwrap();
+    let limit = Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        shell.event(Event::Tick);
+        frame(&mut view, &mut shell);
+        if view.pixels().unwrap() != first {
+            break;
+        }
+        assert!(Instant::now() < limit, "the picture stands still");
+    }
+    assert!(shell.preview.animation_due().is_some());
+    chord(&mut shell, Key::Char('W'), true, false);
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    assert!(shell.preview.animation_due().is_none(), "closed pictures stop");
+}
+
+#[test]
+fn a_definition_outside_the_folders_is_read_without_being_asked_about() {
+    let folder = Folder::new("inside");
+    let library = Folder::new("library-with-a-rather-long-name-as-toolchain-sources-have");
+    let target = library.0.join("src/main.rs");
+    let services = crate::ui::services::Services::offline();
+    services.language().set_external(std::sync::Arc::new(Fake(target.clone())));
+    let mut shell = shell();
+    shell.language.services = Some(services);
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.add_folder(folder.0.clone());
+    shell.jump(target.clone(), |_| 0..2);
+    let limit = Instant::now() + std::time::Duration::from_secs(10);
+    while shell.workspace.file_id_for_path(&target).is_none() {
+        shell.serve();
+        assert!(Instant::now() < limit, "not opened");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    shell.dialog = None;
+    shell.asked.clear();
+    shell.serve();
+    frame(&mut view, &mut shell);
+    assert!(shell.dialog.is_none(), "asked about a file only being read");
+    let file = shell.workspace.file_id_for_path(&target).unwrap();
+    assert!(shell.workspace.core.documents[&file].meta.read_only);
+    let before = shell.workspace.core.documents[&file].buffer.text_snapshot();
+    shell.event(Event::Text('x'));
+    assert_eq!(*shell.workspace.core.documents[&file].buffer.text_snapshot(), *before);
+
+    // The question for a deep folder keeps its words clear of the buttons.
+    shell.ask_about(library.0.join("src/a/very/deep/folder/of/toolchain/library/sources/core/src/ops"));
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(16));
+        frame(&mut view, &mut shell);
+    }
+    shot(&view, "trust");
 }

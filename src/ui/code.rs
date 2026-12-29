@@ -1,6 +1,8 @@
 //! The text of one editor pane: measuring it, drawing it and finding what is
 //! under the pointer.
 
+use crate::domain::line_change::LineChange;
+use crate::features::git::conflict::{ConflictPart, ConflictRegion};
 use loog_ui::kit::disclosure;
 use super::theme::*;
 use crate::features::settings::font::{parse_stack, FontSettings};
@@ -53,7 +55,21 @@ pub(crate) struct Code {
     pub(crate) caret: CaretMotion,
     /// How the carets are drawn, as whatever owns input asks.
     pub(crate) shape: CaretShape,
+    /// Text the servers show inside lines, by the text it belongs to.
+    pub(crate) hints: HashMap<usize, (u64, Rc<Vec<(usize, String)>>)>,
+    /// The changed lines Git reports, and of which file of them.
+    pub(crate) changes: Option<(std::sync::Arc<LineChanges>, std::path::PathBuf)>,
+    /// The conflicts of the pane being drawn.
+    pub(crate) conflicts: Rc<Vec<ConflictRegion>>,
+    /// Who last changed a line, said after it.
+    pub(crate) blame: Option<(usize, String)>,
+    /// The text of the pane being drawn that a Ctrl+click goes from.
+    pub(crate) link: Option<Range<usize>>,
 }
+
+/// The lines of each file that differ from what Git holds, numbered from one.
+pub(crate) type LineChanges =
+    std::collections::BTreeMap<std::path::PathBuf, std::collections::BTreeMap<usize, LineChange>>;
 
 /// Where a pane's text is shown.
 #[derive(Clone, Copy)]
@@ -112,6 +128,11 @@ impl Code {
             whitespace: false,
             caret: CaretMotion::default(),
             shape: CaretShape::default(),
+            hints: HashMap::new(),
+            link: None,
+            changes: None,
+            conflicts: Rc::default(),
+            blame: None,
         };
         code.set_size(size);
         Ok(code)
@@ -207,6 +228,29 @@ impl Code {
         (part, along)
     }
 
+    pub(crate) fn set_hints(&mut self, buffer: &TextBuffer, hints: Rc<Vec<(usize, String)>>) {
+        if self.hints.len() >= 16 {
+            self.hints.clear();
+        }
+        self.hints.insert(buffer.snapshot_identity(), (buffer.version(), hints));
+    }
+
+    /// The hints inside `range` of the text, placed from its start.
+    fn inlays(&self, buffer: &TextBuffer, range: &Range<usize>, ends: bool) -> Inlays {
+        let Some((version, hints)) = self.hints.get(&buffer.snapshot_identity()) else { return Inlays::default() };
+        if *version != buffer.version() {
+            return Inlays::default();
+        }
+        let first = hints.partition_point(|hint| hint.0 < range.start);
+        Inlays(
+            hints[first..]
+                .iter()
+                .take_while(|hint| hint.0 < range.end || (ends && hint.0 == range.end))
+                .map(|(at, text)| (at - range.start, text.clone()))
+                .collect(),
+        )
+    }
+
     /// How far along its row the character at `offset` stands.
     fn along(&mut self, buffer: &TextBuffer, map: &DisplayMap, row: usize, view: View, offset: usize) -> f32 {
         let shown = map.row(buffer, row);
@@ -216,7 +260,9 @@ impl Code {
             // Out of sight: counted in columns, without shaping what lies between.
             return (buffer.display_column(offset) - buffer.display_column(shown.range.start)) as f32 * self.column;
         }
-        start + self.row(buffer, &part).x_of(offset - part.start) / self.scale
+        let inlays = self.inlays(buffer, &part, part.end == shown.range.end);
+        let text = inlays.within(&buffer.slice(part.clone()));
+        start + self.shape(&text).x_of(inlays.before(offset - part.start)) / self.scale
     }
 
     /// The cells a wrapped row of a pane this wide holds.
@@ -287,11 +333,15 @@ impl Code {
         x: f32,
         y: f32,
     ) -> usize {
-        let (part, start) = self.part(buffer, map, self.row_at(map, view, y), view);
+        let row = self.row_at(map, view, y);
+        let (part, start) = self.part(buffer, map, row, view);
+        let ends = part.end == map.row(buffer, row).range.end;
         let left = view.area.x + self.gutter(buffer) + PADDING;
         let along = (x - left + view.scroll.0 - start) * self.scale;
-        let line = self.row(buffer, &part);
-        part.start + line.offset_at(along)
+        let inlays = self.inlays(buffer, &part, ends);
+        let text = inlays.within(&buffer.slice(part.clone()));
+        let line = self.shape(&text);
+        part.start + inlays.source(line.offset_at(along))
     }
 
     /// The left and top of the character at `offset`.
@@ -363,7 +413,7 @@ impl Code {
             canvas.line_glyphs(number_left, baseline, &number, c().text_faint);
             let (part, start) = self.part(buffer, map, pin.row, view);
             let line = self.row(buffer, &part);
-            let colors = runs(&line, spans, &part, 0, 0);
+            let colors = runs(&line, spans, &part, 0, 0, &Inlays::default());
             let text = Rect::new(area.x + gutter, top, area.w - gutter, self.line_height);
             canvas.clip(text, |canvas| {
                 canvas.line_colored(origin + start, baseline, &line, |x| color_at(&colors, x));
@@ -414,6 +464,14 @@ impl Code {
             if current && focused && primary.range().is_none() {
                 canvas.fill(Rect::new(area.x, top, area.w, self.line_height), c().active_line);
             }
+            let conflict = self.conflicts.iter().find_map(|region| region.part_of(row + 1)).map(|part| match part {
+                ConflictPart::Current => c().diff.add_bg,
+                ConflictPart::Incoming => c().conflict.incoming_bg,
+                ConflictPart::Marker => c().conflict.marker_bg,
+            });
+            if let Some(back) = conflict {
+                canvas.fill(Rect::new(area.x + gutter, top, area.w - gutter, self.line_height), back);
+            }
             let (range, start) = self.part(buffer, map, at_row, view);
             // Whether the row's end is in what is shaped.
             let ends = range.end == shown.range.end;
@@ -426,13 +484,15 @@ impl Code {
             let column = primary.cursor.saturating_sub(range.start).min(text.len());
             // What is being composed is shown in the line, at the caret.
             let composed = composing.as_ref().filter(|c| at_row == cursor_at && !c.text.is_empty());
+            // While something is composed the row shows that and no hints.
+            let inlays = if composed.is_some() { Inlays::default() } else { self.inlays(buffer, &range, ends) };
             let line = match composed {
                 Some(composed) => {
                     let mut shown = text.clone();
                     shown.insert_str(column, composed.text);
                     self.shape(&shown)
                 }
-                None => self.shape(&text),
+                None => self.shape(&inlays.within(&text)),
             };
 
             let folded = map.visible_folds().binary_search_by_key(&row, |fold| fold.0).is_ok() && !goes_on;
@@ -455,8 +515,27 @@ impl Code {
                 }
             }
 
+            let change = self.changes.as_ref().and_then(|(all, path)| all.get(path)?.get(&(row + 1)).copied());
+            // A conflict's bar replaces the change bar: Git sees its lines as
+            // plain additions.
+            if conflict.is_some() {
+                canvas.fill(Rect::new(area.x + gutter - 3.0, top, 3.0, self.line_height), c().warning);
+            } else if let Some(change) = change {
+                let colors = c().diff;
+                let color = match change {
+                    LineChange::Added => colors.add_mark,
+                    LineChange::Modified => colors.mod_mark,
+                    LineChange::Deleted => colors.del_mark,
+                };
+                canvas.fill(Rect::new(area.x + gutter - 3.0, top, 3.0, self.line_height), color);
+            }
+            let said = self.blame.as_ref().filter(|blame| blame.0 == row && !goes_on && composed.is_none());
+            let said = said.map(|blame| blame.1.clone());
+            let said = said.map(|label| self.shape(&label));
+
             let extra = composed.map_or(0, |c| c.text.len());
-            let colors = runs(&line, spans, &range, column, extra);
+            let colors = runs(&line, spans, &range, column, extra, &inlays);
+            let hinted = inlays.boxes(&line);
             let scale = self.scale;
             let guides = spacing.filter(|_| !shown.continuation).map_or_else(Vec::new, |spacing| spacing.columns(buffer, row));
             let (whitespace, cell) = (self.whitespace, self.column);
@@ -470,22 +549,22 @@ impl Code {
                     }
                     for at in brackets.iter().flat_map(|&(open, close)| [open, close]) {
                         if at >= range.start && at < range.end {
-                            let from = line.x_of(at - range.start) / scale;
-                            let to = line.x_of(at + 1 - range.start) / scale;
+                            let from = line.x_of(inlays.after(at - range.start)) / scale;
+                            let to = line.x_of(inlays.after(at - range.start) + 1) / scale;
                             let r = Rect::new(origin + from, top + 1.0, to - from, self.line_height - 2.0);
                             canvas.outline(r, 2.0, 1.0, c().active_tab, c().text_faint);
                         }
                     }
                     let first = marks.partition_point(|mark| mark.end <= range.start);
                     for mark in marks[first..].iter().take_while(|mark| mark.start < range.end) {
-                        let from = line.x_of(mark.start.saturating_sub(range.start)) / scale;
-                        let to = line.x_of(mark.end.min(range.end) - range.start) / scale;
+                        let from = line.x_of(inlays.after(mark.start.saturating_sub(range.start))) / scale;
+                        let to = line.x_of(inlays.before(mark.end.min(range.end) - range.start)) / scale;
                         canvas.fill(Rect::new(origin + from, top, to - from, self.line_height), c().highlight());
                     }
                     for selected in selections.iter().filter_map(|s| s.range()) {
                         if selected.start <= range.end && selected.end > range.start {
-                            let from = line.x_of(selected.start.saturating_sub(range.start)) / scale;
-                            let mut to = line.x_of(selected.end.min(range.end) - range.start) / scale;
+                            let from = line.x_of(inlays.after(selected.start.saturating_sub(range.start))) / scale;
+                            let mut to = line.x_of(inlays.before(selected.end.min(range.end) - range.start)) / scale;
                             // The line break is selected too.
                             if selected.end > range.end && !goes_on && ends {
                                 to += self.column * 0.5;
@@ -494,7 +573,12 @@ impl Code {
                         }
                     }
                 }
-                canvas.line_colored(origin, baseline, &line, |x| color_at(&colors, x));
+                canvas.line_colored(origin, baseline, &line, |x| {
+                    match hinted.iter().any(|(a, b)| *a <= x && x < *b) {
+                        true => c().text_faint,
+                        false => color_at(&colors, x),
+                    }
+                });
                 if folded && ends {
                     let x = origin + line.width / scale + 6.0;
                     let chip = Rect::new(x, top + 2.0, 20.0, self.line_height - 4.0);
@@ -507,8 +591,8 @@ impl Code {
                 if whitespace && composed.is_none() {
                     let middle = top + self.line_height * 0.5;
                     for (at, blank) in text.match_indices([' ', '\t']) {
-                        let from = origin + line.x_of(at) / scale;
-                        let to = origin + line.x_of(at + 1) / scale;
+                        let from = origin + line.x_of(inlays.after(at)) / scale;
+                        let to = origin + line.x_of(inlays.after(at) + 1) / scale;
                         if blank == " " {
                             canvas.fill(Rect::new((from + to) * 0.5 - 0.75, middle - 0.75, 1.5, 1.5), c().text_faint);
                         } else {
@@ -521,11 +605,21 @@ impl Code {
                         if found.start > range.end || found.end < range.start {
                             continue;
                         }
-                        let from = line.x_of(found.start.max(range.start) - range.start) / scale;
-                        let to = line.x_of(found.end.min(range.end) - range.start) / scale;
-                        // An empty range still shows where it is.
-                        let width = (to - from).max(self.column * 0.5);
-                        canvas.fill(Rect::new(origin + from, baseline + 3.0, width, 1.5), *color);
+                        let from = line.x_of(inlays.after(found.start.max(range.start) - range.start)) / scale;
+                        let to = line.x_of(inlays.before(found.end.min(range.end) - range.start)) / scale;
+                        // A short range still shows a wave.
+                        squiggle(canvas, origin + from, (to - from).max(SQUIGGLE_STEP * 2.0), baseline + 4.5, *color);
+                    }
+                }
+                if let Some(said) = &said {
+                    let end = line.x_of(inlays.after(text.len())) / scale;
+                    canvas.line_glyphs(origin + end + cell * 3.0, baseline, said, c().text_ghost);
+                }
+                if let Some(found) = self.link.as_ref().filter(|_| composed.is_none()) {
+                    if found.start < range.end && found.end > range.start {
+                        let from = line.x_of(inlays.after(found.start.max(range.start) - range.start)) / scale;
+                        let to = line.x_of(inlays.before(found.end.min(range.end) - range.start)) / scale;
+                        canvas.fill(Rect::new(origin + from, baseline + 3.0, to - from, 1.0), c().accent);
                     }
                 }
                 if !focused {
@@ -562,10 +656,10 @@ impl Code {
                     if self.shape == CaretShape::Block && forwards {
                         at = text[..at].char_indices().next_back().map_or(0, |(i, _)| i);
                     }
-                    let x = origin + line.x_of(at) / scale;
+                    let x = origin + line.x_of(inlays.before(at)) / scale;
                     // The character's width, or a column past the end of the line.
                     let wide = text[at..].chars().next().map_or(self.column, |c| {
-                        (line.x_of(at + c.len_utf8()) / scale - line.x_of(at) / scale).max(2.0)
+                        (line.x_of(inlays.before(at) + c.len_utf8()) / scale - line.x_of(inlays.before(at)) / scale).max(2.0)
                     });
                     let caret = match self.shape {
                         CaretShape::Line => Rect::new(x - 0.5, top + 1.0, 2.0, self.line_height - 2.0),
@@ -612,12 +706,13 @@ impl Code {
 
 /// The coloured stretches of a line, in the shaped line's pixels, sorted.
 /// `extra` bytes were inserted at `at` and are plain.
-fn runs(line: &Line, spans: &[TokenSpan], range: &Range<usize>, at: usize, extra: usize) -> Vec<(f32, f32, Color)> {
+fn runs(line: &Line, spans: &[TokenSpan], range: &Range<usize>, at: usize, extra: usize, inlays: &Inlays) -> Vec<(f32, f32, Color)> {
     let first = spans.partition_point(|span| span.range.end <= range.start);
     let shown = |offset: usize, end: bool| {
         let column = offset.clamp(range.start, range.end) - range.start;
         let past = if end { column > at } else { column >= at };
-        line.x_of(if past { column + extra } else { column })
+        let column = if past { column + extra } else { column };
+        line.x_of(if end { inlays.before(column) } else { inlays.after(column) })
     };
     let mut out: Vec<_> = spans[first..]
         .iter()
@@ -636,4 +731,76 @@ fn color_at(runs: &[(f32, f32, Color)], x: f32) -> Color {
     let after = runs.partition_point(|run| run.0 <= x);
     // The innermost of the runs holding `x` started last.
     runs[..after].iter().rev().take(8).find(|run| x < run.1).map_or(c().text, |run| run.2)
+}
+
+/// Half the period of the wavy underline of a problem.
+const SQUIGGLE_STEP: f32 = 2.0;
+
+/// A wavy underline: a straight one reads as a link or a caret.
+fn squiggle(canvas: &mut Canvas<'_>, left: f32, width: f32, low: f32, color: Color) {
+    let (mut x, mut y) = (left, low);
+    let mut up = true;
+    while x < left + width {
+        let next = (x + SQUIGGLE_STEP).min(left + width);
+        let to = if up { low - 2.5 } else { low };
+        canvas.line(x, y, next, to, 1.0, color);
+        (x, y, up) = (next, to, !up);
+    }
+}
+
+/// The hints shown inside one row: where each stands, from the row's start,
+/// and its text.
+#[derive(Default)]
+struct Inlays(Vec<(usize, String)>);
+
+impl Inlays {
+    /// The row as it is shown.
+    fn within(&self, text: &str) -> String {
+        let mut shown = text.to_owned();
+        for (at, hint) in self.0.iter().rev() {
+            if text.is_char_boundary(*at) {
+                shown.insert_str(*at, hint);
+            }
+        }
+        shown
+    }
+
+    /// Where a place of the text is shown, ahead of a hint standing there.
+    fn before(&self, at: usize) -> usize {
+        at + self.0.iter().take_while(|hint| hint.0 < at).map(|hint| hint.1.len()).sum::<usize>()
+    }
+
+    /// Where the character at a place of the text is shown, past its hint.
+    fn after(&self, at: usize) -> usize {
+        at + self.0.iter().take_while(|hint| hint.0 <= at).map(|hint| hint.1.len()).sum::<usize>()
+    }
+
+    /// The place in the text of a place in the shown row.
+    fn source(&self, shown: usize) -> usize {
+        let mut added = 0;
+        for (at, hint) in &self.0 {
+            let from = at + added;
+            if shown <= from {
+                break;
+            }
+            if shown < from + hint.len() {
+                return *at;
+            }
+            added += hint.len();
+        }
+        shown - added
+    }
+
+    /// The stretches of the shaped row the hints take.
+    fn boxes(&self, line: &Line) -> Vec<(f32, f32)> {
+        let mut added = 0;
+        self.0
+            .iter()
+            .map(|(at, hint)| {
+                let from = at + added;
+                added += hint.len();
+                (line.x_of(from), line.x_of(from + hint.len()))
+            })
+            .collect()
+    }
 }

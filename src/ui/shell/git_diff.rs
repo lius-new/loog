@@ -1326,7 +1326,7 @@ impl Shell {
         }
     }
 
-    fn follow_diffs(&self) {
+    fn follow_diffs(&mut self) {
         let mut diffs: Vec<DiffRequest> = self
             .workspace
             .diff_tabs()
@@ -1448,6 +1448,7 @@ impl Shell {
             return;
         }
         self.git.split = split;
+        self.keep_git_choices();
         for view in self.git.views.values_mut() {
             // Rows are numbered differently in the two layouts.
             (view.selection, view.at, view.scroll) = (None, None, 0.0);

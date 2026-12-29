@@ -36,6 +36,8 @@ struct Inbox {
 
 pub(crate) struct Git {
     control: PollControl,
+    /// What each look at the repository reads besides its status.
+    followed: PollTarget,
     polling: Option<PollingHandle>,
     inbox: Arc<Mutex<Inbox>>,
     pub(crate) snapshot: Option<GitStoreSnapshot>,
@@ -96,6 +98,7 @@ impl Default for Git {
         Self {
             fresh: false,
             control: PollControl::default(),
+            followed: PollTarget::default(),
             polling: None,
             inbox: Arc::default(),
             snapshot: None,
@@ -121,7 +124,7 @@ impl Default for Git {
             finished: 0,
             views: HashMap::new(),
             commit: CommitList::default(),
-            split: true,
+            split: false,
             ratio: 0.5,
             link: true,
             reads: 0,
@@ -246,6 +249,12 @@ impl Git {
         ));
     }
 
+    /// The file being edited, whose changed lines are read with the status.
+    pub(crate) fn follow_file(&mut self, active_path: Option<PathBuf>) {
+        self.followed.active_path = active_path;
+        self.control.set_target(self.followed.clone());
+    }
+
     pub(crate) fn repository(&self) -> Option<&RepositorySnapshot> {
         self.snapshot.as_ref()?.active()
     }
@@ -311,9 +320,9 @@ impl Git {
     }
 
     /// The diffs to keep reading with every look at the repository.
-    pub(crate) fn follow(&self, diffs: Vec<DiffRequest>) {
-        let active_path = None;
-        self.control.set_target(PollTarget { active_path, diffs, pinned_repository: None });
+    pub(crate) fn follow(&mut self, diffs: Vec<DiffRequest>) {
+        self.followed.diffs = diffs;
+        self.control.set_target(self.followed.clone());
     }
 
     /// Reads a diff off the UI thread, the file asked for first.

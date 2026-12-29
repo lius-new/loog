@@ -179,6 +179,9 @@ impl Shell {
             self.drag = None;
             return true;
         }
+        if self.card_text_key(key, mods) {
+            return true;
+        }
         if self.reach_key(key, mods) {
             return true;
         }
@@ -228,10 +231,16 @@ impl Shell {
             },
             _ => {}
         }
+        if !self.covered() && self.picker_key(key, mods) {
+            return true;
+        }
         if !self.covered() && self.completion_key(key) {
             return true;
         }
         if key == Key::Escape && self.language.info.take().is_some() {
+            return true;
+        }
+        if key == Key::Escape && self.dialog.is_none() && self.focus == Focus::Text && self.close_change_peek() {
             return true;
         }
         if self.palette.is_some() && self.palette_key(key, mods) {
@@ -250,6 +259,15 @@ impl Shell {
                 | Focus::SearchExclude
                 | Focus::Results => self.search_key(key, mods),
                 Focus::Commit => self.commit_key(key, mods),
+                Focus::OutputFilter if key == Key::Escape => {
+                    self.dock.filter.set("");
+                    self.focus = Focus::Output;
+                    true
+                }
+                Focus::Output if key == Key::Escape => {
+                    self.focus = Focus::Text;
+                    true
+                }
                 Focus::LogFilter => {
                     if key == Key::Escape {
                         self.history.filter.set("");
@@ -264,6 +282,7 @@ impl Shell {
                     true
                 }
                 Focus::Form => self.card_key(key, mods.shift),
+                Focus::Output | Focus::OutputFilter => false,
                 Focus::TerminalFind => match key {
                     Key::Enter => {
                         self.step_terminal_search(if mods.shift { -1 } else { 1 });
@@ -591,6 +610,10 @@ impl Shell {
             return false;
         }
         if !self.workspace.is_untitled(id) {
+            if self.start_save_steps(id) {
+                self.saving.insert(id, Saving { overwrite, close: None, quit: false });
+                return false;
+            }
             // The participants read the documents the services hold.
             self.serve();
             if self.language.services.as_ref().is_some_and(|s| s.prepare_save(id)) {
@@ -600,6 +623,16 @@ impl Shell {
             }
         }
         self.write_file(id, overwrite)
+    }
+
+    /// The servers are done with `id`, which the extensions get next.
+    pub(super) fn save_prepared(&mut self, id: FileId) {
+        self.serve();
+        if self.language.services.as_ref().is_some_and(|s| s.prepare_save(id)) {
+            self.serve();
+        } else {
+            self.finish_save(id, true);
+        }
     }
 
     /// The extensions are done with `id`.
@@ -785,6 +818,7 @@ impl Shell {
             Command::Paste => self.requests.push(Request::Paste),
             Command::SnippetChoice(value) => self.choose_snippet_value(&value),
             Command::CopyText(text) => self.copied = Some(text),
+            Command::SelectCard => self.select_card(),
             Command::GoToOffset(at) => {
                 self.select_range(at..at);
                 self.focus = Focus::Text;
@@ -914,6 +948,7 @@ impl Shell {
                 self.reveal(&path);
             }
             Command::Dismiss => self.dialog = None,
+            Command::DiscardHunk => self.discard_hunk(),
             Command::AllowLink(id, route, params) => self.allow_link(&id, &route, params),
         }
     }
@@ -931,7 +966,8 @@ impl Shell {
             A::Rename => self.ask_new_name(),
             A::ToggleCodeActions => self.ask_code_actions(),
             A::FindAllReferences => self.find_references(),
-            A::ToggleProblems | A::ToggleProblemsPanel => self.toggle_dock(dock::Dock::Problems),
+            A::ToggleProblems => self.list_problems(),
+            A::ToggleProblemsPanel => self.toggle_dock(dock::Dock::Problems),
             A::ToggleGitPanel => self.toggle_dock(dock::Dock::Commits),
             A::ToggleOutput => self.toggle_dock(dock::Dock::Output),
             A::RevokeWorkspaceTrust => self.trust_current(false),
@@ -974,7 +1010,7 @@ impl Shell {
             A::SearchToggleWord => self.toggle_search_option(1),
             A::SearchToggleRegex => self.toggle_search_option(2),
             A::OpenCommandPalette => self.open_commands(),
-            A::ToggleProjectSymbols => self.prompt_name(files::Naming::WorkspaceSymbol),
+            A::ToggleProjectSymbols => self.pick_workspace_symbols(),
             A::CloseOverlay => {
                 self.palette = None;
                 self.popup = None;
@@ -1153,6 +1189,7 @@ impl Shell {
             }
             A::Undo => self.editing(Editing::Undo),
             A::Redo => self.editing(Editing::Redo),
+            A::SelectAll if self.focus == Focus::Output => self.select_output(),
             A::SelectAll => self.editing(Editing::SelectAll),
             A::Cancel if self.find.is_some() => self.close_find(),
             A::Cancel => self.editing(Editing::Escape),

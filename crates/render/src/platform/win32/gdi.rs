@@ -28,6 +28,8 @@ const FALLBACKS: [&str; 9] = [
     "SimSun-ExtB",
 ];
 
+/// The proportional face.
+const SANS: &str = "Segoe UI";
 /// Stands in for the main face when code is drawn.
 const MONO: &str = "Cascadia Mono";
 /// Takes the place of a face this system does not have.
@@ -49,7 +51,8 @@ impl Face {
 
 pub struct GdiRasterizer {
     dc: HANDLE,
-    /// The main face first, then the fallbacks, then the monospaced face.
+    /// The main face first, then the fallbacks, then the proportional and
+    /// monospaced faces.
     faces: Vec<Face>,
     font: Font,
     /// Quarters of a pixel to the right that glyphs are drawn.
@@ -74,7 +77,7 @@ impl GdiRasterizer {
         let face = if face == MONO { present(MONO) } else { face };
         GdiRasterizer {
             dc,
-            faces: std::iter::once(face).chain(FALLBACKS).chain([present(MONO)]).map(Face::new).collect(),
+            faces: std::iter::once(face).chain(FALLBACKS).chain([present(SANS), present(MONO)]).map(Face::new).collect(),
             font: Font::default(),
             quarters: 0,
             writer: DirectWrite::new().map_err(|e| eprintln!("render: {e}")).ok(),
@@ -144,7 +147,7 @@ impl GdiRasterizer {
     /// Face and glyph for `ch`. Glyph 0 of the main face, its "missing" box, if
     /// no face has it.
     fn resolve(&mut self, ch: char, px: u16) -> (usize, u16) {
-        let (mono, style) = (self.font.mono, self.font.face_bits());
+        let (mono, sans, style) = (self.font.mono, self.font.sans, self.font.face_bits());
         if let Some(&found) = self.found.get(&(ch, style)) {
             return found;
         }
@@ -156,11 +159,13 @@ impl GdiRasterizer {
             .then(|| self.lookup(emoji, ch, px).map(|g| (emoji, g)))
             .flatten()
             .or_else(|| {
-                // The monospaced face first for code, never otherwise.
-                let last = self.faces.len() - 1;
+                // The monospaced face first for code and the proportional one
+                // for prose, never otherwise.
+                let (sans_face, last) = (self.faces.len() - 2, self.faces.len() - 1);
                 mono.then_some(last)
+                    .or(sans.then_some(sans_face))
                     .into_iter()
-                    .chain(0..last)
+                    .chain(0..sans_face)
                     .find_map(|face| self.lookup(face, ch, px).map(|g| (face, g)))
             })
             .unwrap_or((0, 0));

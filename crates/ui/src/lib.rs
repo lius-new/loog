@@ -1,6 +1,7 @@
 //! Components for Loog applications, and what they are built on.
 
 pub mod agent;
+pub mod cards;
 pub mod core;
 pub mod chat;
 pub mod display;

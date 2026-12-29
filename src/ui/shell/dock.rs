@@ -41,6 +41,7 @@ pub(crate) enum DockHit {
     Channel(usize),
     ClearOutput,
     OutputArea,
+    OutputFilter,
     Problem(usize),
     ProblemsArea,
 }
@@ -55,11 +56,53 @@ pub(crate) struct DockState {
     output_top: Option<usize>,
     output_total: usize,
     output_fits: usize,
+    pub(super) filter: super::super::kit::Field,
+    /// What of the messages is selected.
+    selected: Option<Selected>,
+    /// The lines as last drawn, which the pointer is read against.
+    rows: OutputRows,
     problems_scroll: f32,
     problems_tall: f32,
     /// Where each problem of the list leads.
     problems: Vec<(PathBuf, Range<usize>)>,
 }
+
+/// A line of the list and a character in its message.
+type Spot = (usize, usize);
+
+/// A selection in one channel under one filter; it means nothing under another.
+struct Selected {
+    channel: ChannelId,
+    needle: String,
+    anchor: Spot,
+    head: Spot,
+}
+
+impl Selected {
+    fn ends(&self) -> (Spot, Spot) {
+        (self.anchor.min(self.head), self.anchor.max(self.head))
+    }
+}
+
+/// The part of line `line` of `length` characters between two spots.
+fn part_of(line: usize, length: usize, (from, to): (Spot, Spot)) -> Range<usize> {
+    let start = if line == from.0 { from.1.min(length) } else { 0 };
+    let end = if line == to.0 { to.1.min(length) } else { length };
+    start..end.max(start)
+}
+
+#[derive(Default)]
+struct OutputRows {
+    area: Rect,
+    /// The number of the first line drawn.
+    first: usize,
+    /// Where each character boundary of each message is drawn.
+    edges: Vec<Vec<f32>>,
+}
+
+const LINE: f32 = 18.0;
+/// Where the messages start, from the left of the list.
+const MESSAGE: f32 = 160.0;
 
 struct Problem {
     severity: Severity,
@@ -183,11 +226,39 @@ impl Shell {
         let hit = Hit::Dock(DockHit::ClearOutput);
         self.control(canvas, clear, tr("Clear"), Variant::Ghost, hit);
 
-        const LINE: f32 = 18.0;
+        let field = Rect::new((clear.x - 228.0).max(x + 4.0), tools.y + 2.0, (clear.x - x - 8.0).clamp(0.0, 224.0), tools.h - 4.0);
+        if field.w > 60.0 {
+            let focused = self.focus == Focus::OutputFilter;
+            super::panels::draw_field(canvas, &mut self.controls.ui, &self.dock.filter, field, tr("Find in output"), focused);
+            self.hits.push(field, Hit::Dock(DockHit::OutputFilter));
+        }
+        let needle = self.dock.filter.text().to_owned();
         let fits = ((body.h / LINE).floor() as usize).max(1);
-        let (total, _) = hub.window(&chosen, Level::Trace, "", 0, 0);
+        let (total, _) = hub.window(&chosen, Level::Trace, &needle, 0, 0);
+        if total == 0 && !needle.is_empty() {
+            canvas.text(body.x + 12.0, body.y + 6.0, UI_SIZE, c().text_dim, tr("No lines match"));
+        }
         let first = self.dock.output_top.unwrap_or(usize::MAX).min(total.saturating_sub(fits));
-        let (_, lines) = hub.window(&chosen, Level::Trace, "", first, fits);
+        let (_, lines) = hub.window(&chosen, Level::Trace, &needle, first, fits);
+        self.dock.selected.take_if(|s| s.channel != chosen || s.needle != needle);
+        let marked = self.dock.selected.as_ref().filter(|s| s.anchor != s.head).map(Selected::ends);
+        let room = (body.w - MESSAGE - 12.0).max(0.0);
+        let edges: Vec<Vec<f32>> = lines
+            .iter()
+            .map(|line| {
+                let mut ends = vec![body.x + MESSAGE];
+                for (at, c) in line.text.char_indices() {
+                    let next = body.x + MESSAGE + canvas.text_width(12.0, &line.text[..at + c.len_utf8()]);
+                    ends.push(next);
+                    if next > body.x + MESSAGE + room {
+                        break;
+                    }
+                }
+                ends
+            })
+            .collect();
+        self.dock.rows = OutputRows { area: body, first, edges };
+        let edges = &self.dock.rows.edges;
         (self.dock.output_total, self.dock.output_fits) = (total, fits);
         let o = loog_ui::display::List {
             area: body,
@@ -206,7 +277,18 @@ impl Shell {
             };
             canvas.text(r.x + 12.0, y, 12.0, c().text_faint, &output::format_at(line.at));
             canvas.text(r.x + 108.0, y, 12.0, color, line.level.label());
-            canvas.text_fit(r.x + 160.0, y, r.w - 172.0, 12.0, color, &line.text);
+            if let Some(ends) = marked {
+                let line_at = first + row.index;
+                if (ends.0.0..=ends.1.0).contains(&line_at) {
+                    let ends_at = &edges[row.index];
+                    let part = part_of(line_at, line.text.chars().count(), ends);
+                    let from = ends_at[part.start.min(ends_at.len() - 1)];
+                    // A line break in the selection shows as a little more width.
+                    let to = ends_at[part.end.min(ends_at.len() - 1)] + if line_at < ends.1.0 { 4.0 } else { 0.0 };
+                    canvas.fill(Rect::new(from, r.y, (to - from).max(0.0), r.h), c().selection);
+                }
+            }
+            canvas.text_fit(r.x + MESSAGE, y, r.w - MESSAGE - 12.0, 12.0, color, &line.text);
         });
         let most = total.saturating_sub(fits);
         let offset = first as f32 * LINE;
@@ -327,7 +409,69 @@ impl Shell {
                 self.jump(path, move |text| range.start.min(text.len())..range.end.min(text.len()));
                 self.focus = Focus::Text;
             }
+            DockHit::OutputFilter => self.focus = Focus::OutputFilter,
             DockHit::OutputArea | DockHit::ProblemsArea => {}
+        }
+    }
+
+    /// The line and character of the list nearest the point.
+    fn output_spot(&self, x: f32, y: f32) -> Option<Spot> {
+        let rows = &self.dock.rows;
+        let drawn = rows.edges.len();
+        if drawn == 0 {
+            return None;
+        }
+        let row = (((y - rows.area.y) / LINE).floor().max(0.0) as usize).min(drawn - 1);
+        let ends = &rows.edges[row];
+        // The nearer edge of the character under the point.
+        let at = ends.windows(2).take_while(|pair| x >= (pair[0] + pair[1]) * 0.5).count();
+        Some((rows.first + row, at))
+    }
+
+    pub(super) fn press_output(&mut self, x: f32, y: f32) {
+        self.focus = Focus::Output;
+        let shown = self.dock.channel.clone().or_else(|| self.dock.channels.first().cloned());
+        let (Some(channel), Some(spot)) = (shown, self.output_spot(x, y)) else {
+            self.dock.selected = None;
+            return;
+        };
+        let needle = self.dock.filter.text().to_owned();
+        self.dock.selected = Some(Selected { channel, needle, anchor: spot, head: spot });
+    }
+
+    pub(super) fn drag_output(&mut self, x: f32, y: f32) -> bool {
+        // Past an edge the list moves, so a selection can outgrow the screen.
+        let area = self.dock.rows.area;
+        let past = if y < area.y { -0.34 } else if y > area.y + area.h { 0.34 } else { 0.0 };
+        let moved = past != 0.0 && self.dock_wheel(DockHit::OutputArea, past);
+        let Some(spot) = self.output_spot(x, y) else { return moved };
+        let Some(selected) = &mut self.dock.selected else { return moved };
+        std::mem::replace(&mut selected.head, spot) != spot || moved
+    }
+
+    /// The selected messages, one to a line.
+    pub(super) fn copy_output(&self) -> Option<String> {
+        let selected = self.dock.selected.as_ref().filter(|s| s.anchor != s.head)?;
+        let ends = selected.ends();
+        let count = ends.1.0 - ends.0.0 + 1;
+        let (_, lines) = output::hub().window(&selected.channel, Level::Trace, &selected.needle, ends.0.0, count);
+        let parts: Vec<String> = lines
+            .iter()
+            .enumerate()
+            .map(|(index, line)| {
+                let part = part_of(ends.0.0 + index, line.text.chars().count(), ends);
+                line.text.chars().skip(part.start).take(part.len()).collect()
+            })
+            .collect();
+        Some(parts.join("\n"))
+    }
+
+    pub(super) fn select_output(&mut self) {
+        let Some(channel) = self.dock.channel.clone().or_else(|| self.dock.channels.first().cloned()) else { return };
+        let needle = self.dock.filter.text().to_owned();
+        let (total, _) = output::hub().window(&channel, Level::Trace, &needle, 0, 0);
+        if total > 0 {
+            self.dock.selected = Some(Selected { channel, needle, anchor: (0, 0), head: (total - 1, usize::MAX) });
         }
     }
 

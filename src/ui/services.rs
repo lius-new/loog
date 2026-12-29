@@ -320,6 +320,52 @@ impl Services {
         self.runtime.trust().undecided().into_iter().next()
     }
 
+    /// The colours the servers give the names of a document.
+    pub(crate) fn semantic_colours(
+        &self,
+        document: &crate::domain::workspace::OpenDocument,
+        id: crate::domain::identity::FileId,
+    ) -> Option<std::sync::Arc<[crate::features::syntax::TokenSpan]>> {
+        self.runtime
+            .language_services()?
+            .semantic_colours(&document.meta.resource, &document.stamp(id), &crate::features::syntax::Source::new(&document.buffer))
+            .filter(|spans| !spans.is_empty())
+    }
+
+    /// The characters a server of `resource` formats after.
+    pub(crate) fn on_type_characters(&self, resource: Option<&loog_workspace_api::ResourceRef>) -> Vec<char> {
+        let Some(services) = self.runtime.language_services() else { return Vec::new() };
+        services
+            .capability_sources(resource)
+            .iter()
+            .filter_map(|source| source.providers.on_type_formatting.as_ref())
+            .flat_map(|wanted| std::iter::once(&wanted.first).chain(&wanted.more))
+            .filter_map(|text| text.chars().next())
+            .collect()
+    }
+
+    /// The snippets packages contribute for `language`.
+    pub(crate) fn snippets(&self, language: &str) -> Vec<(u64, Vec<serde_json::Value>)> {
+        self.runtime.extensions().map(|host| host.snippet_sets(language)).unwrap_or_default()
+    }
+
+    /// Whether `path` lies in a folder the user said yes to.
+    pub(crate) fn trusted(&self, path: &std::path::Path) -> bool {
+        self.runtime.trust().is_trusted(path)
+    }
+
+    /// Whether nothing has been decided about `folder` yet.
+    pub(crate) fn unasked(&self, folder: &std::path::Path) -> bool {
+        use crate::features::extensions::trust::Decision;
+        let trust = self.runtime.trust();
+        trust.ready() && trust.decision_of(folder) == Decision::Undecided
+    }
+
+    /// The open folders the user said no to.
+    pub(crate) fn declined(&self) -> Vec<PathBuf> {
+        self.runtime.trust().declined_open()
+    }
+
     /// Lets language servers and tools run in `root`, or stops them, and keeps
     /// the answer.
     pub(crate) fn decide_trust(&self, root: &std::path::Path, trusted: bool) -> std::io::Result<()> {

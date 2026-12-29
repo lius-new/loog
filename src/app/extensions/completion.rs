@@ -124,6 +124,25 @@ impl ExtensionService {
             .collect()
     }
 
+    /// The snippets for `language` as completion items, each set with the
+    /// number it answers to.
+    pub fn snippet_sets(&mut self, language: &str) -> Vec<(u64, Vec<serde_json::Value>)> {
+        let mut found: Vec<(String, String, Vec<serde_json::Value>)> = Vec::new();
+        for (owner, package) in &self.packages {
+            if package.lifecycle.state() == State::Stopped {
+                continue;
+            }
+            for (id, snippets) in &package.snippets {
+                if snippets.language == language {
+                    let items = crate::features::extensions::snippets::completion_items(snippets);
+                    found.push((owner.clone(), id.clone(), items));
+                }
+            }
+        }
+        found.sort_by(|a, b| a.1.cmp(&b.1));
+        found.into_iter().map(|(owner, id, items)| (self.source_for(&owner, &id), items)).collect()
+    }
+
     /// Execute an accepted item's command only in its owning provider instance.
     pub fn execute_provider_command(&self, source: u64, raw: &serde_json::Value) -> Vec<Effect> {
         let origin = &raw["x-loog"];

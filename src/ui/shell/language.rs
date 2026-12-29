@@ -2,12 +2,9 @@
 //! definitions.
 
 use crate::domain::notification_center::Severity as Level;
-use loog_ui::display::virtual_list;
-use loog_ui::kit::Mark;
 use crate::features::localization::{tr, tr_with};
 use super::*;
-use crate::ui::palette::{Choice, Item};
-use crate::ui::kit::text_top;
+use crate::ui::palette::Choice;
 use crate::features::language_service::completion::{self, Completion, Entry};
 use crate::features::language_service::diagnostics::{Diagnostic, Severity};
 use crate::features::language_service::{reply, snippet};
@@ -18,12 +15,12 @@ use loog_render::Key;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
+use super::pick::{PickItem, Picker, ROWS};
 
 /// How often a question that is out is looked at.
 const POLL: Duration = Duration::from_millis(30);
 /// How long the pointer rests before the servers are asked about it.
 const REST: Duration = Duration::from_millis(400);
-const ROWS: usize = 10;
 
 /// A question about a document as it was.
 pub(super) struct Question {
@@ -34,20 +31,18 @@ pub(super) struct Question {
     pub(super) offset: usize,
 }
 
-struct List {
-    pane: PaneId,
-    file: FileId,
-    completion: Completion,
+pub(super) struct List {
+    pub(super) pane: PaneId,
+    pub(super) file: FileId,
+    pub(super) completion: Completion,
     /// The text the servers' ranges refer to.
-    requested: Arc<String>,
-    selected: usize,
+    pub(super) requested: Arc<String>,
+    pub(super) selected: usize,
+    /// The first row in view.
+    pub(super) top: usize,
 }
 
-pub(crate) struct Info {
-    pub(super) pane: PaneId,
-    pub(super) offset: usize,
-    pub(super) lines: Vec<String>,
-}
+pub(crate) use super::hover::Info;
 
 #[derive(Default)]
 pub(crate) struct Language {
@@ -60,8 +55,15 @@ pub(crate) struct Language {
     completing: Option<Question>,
     outlining: Option<Question>,
     pub(super) symbol_query: Option<Question>,
+    pub(super) ambient: super::ambient::Ambient,
+    /// The completion entry being asked about, and the raw item it was.
+    resolving: Option<(usize, serde_json::Value, Question)>,
+    pub(super) on_type: Option<Question>,
+    /// The fixes asked for the problems of the card.
+    pub(super) fixing: Option<Question>,
     pub(super) wanted: Option<(super::refactor::Want, Question)>,
-    list: Option<List>,
+    pub(super) list: Option<List>,
+    pub(super) picker: Option<Picker>,
     /// How long the pointer rests before a hover is asked for.
     hover_delay: Option<Duration>,
 }
@@ -78,11 +80,12 @@ impl Language {
     /// When the window wants to be woken for the questions that are out.
     pub(super) fn due(&self) -> Option<Duration> {
         let out = [&self.hovering, &self.definition, &self.completing, &self.outlining];
-        if self.wanted.is_some() || self.symbol_query.is_some() || out.iter().any(|question| question.is_some()) {
+        if self.wanted.is_some() || self.on_type.is_some() || self.fixing.is_some() || self.resolving.is_some() || self.symbol_query.is_some() || self.picker.as_ref().is_some_and(Picker::reading) || out.iter().any(|question| question.is_some()) {
             return Some(POLL);
         }
         let delay = self.delay();
-        self.rest.map(|(since, ..)| delay.saturating_sub(since.elapsed()))
+        let rest = self.rest.map(|(since, ..)| delay.saturating_sub(since.elapsed()));
+        rest.into_iter().chain(self.ambient.due()).min()
     }
 }
 
@@ -95,14 +98,39 @@ fn color(severity: Severity) -> Color {
 }
 
 /// The symbols and those inside them, indented by how deep they lie.
-fn add_symbols(items: &mut Vec<Item>, symbols: &[reply::Symbol], text: &str, depth: usize) {
+/// The chip of a `SymbolKind`.
+fn symbol_badge(kind: u32) -> &'static str {
+    match kind {
+        1 => "F",
+        2..=4 => "{}",
+        5 => "C",
+        6 => "m",
+        7 | 8 => "p",
+        9 => "c",
+        10 => "E",
+        11 => "I",
+        12 => "fn",
+        13 => "v",
+        14 => "k",
+        15..=21 => "·",
+        22 => "e",
+        23 => "S",
+        24 => "ev",
+        25 => "op",
+        26 => "T",
+        _ => "",
+    }
+}
+
+fn add_symbols(items: &mut Vec<PickItem>, symbols: &[reply::Symbol], text: &str, depth: usize) {
     for symbol in symbols {
-        items.push(Item {
-            category: String::new(),
-            title: format!("{}{}", "    ".repeat(depth), symbol.name),
-            detail: symbol.detail.clone().unwrap_or_default(),
-            shortcut: String::new(),
-            choice: Choice::Offset(symbol.selection.bytes(text).start),
+        items.push(PickItem {
+            label: format!("{}{}", "  ".repeat(depth), symbol.name),
+            detail: symbol.container.clone().or_else(|| symbol.detail.clone()).unwrap_or_default(),
+            badge: symbol_badge(symbol.kind),
+            faint: symbol.deprecated,
+            under: None,
+            choice: Some(Choice::Offset(symbol.selection.bytes(text).start)),
         });
         add_symbols(items, &symbol.children, text, depth + 1);
     }
@@ -119,7 +147,20 @@ impl Shell {
 
     pub(super) fn underlines(&self, pane: PaneId) -> Vec<(Range<usize>, Color)> {
         let Some(file) = self.workspace.pane_document(pane) else { return Vec::new() };
-        self.diagnostics(file).iter().map(|d| (d.range.clone(), color(d.severity))).collect()
+        // Hints (a compiler's "add `;` here", code that is compiled out) are not
+        // underlined. Of the rest the more serious is drawn last, to stay on top.
+        let mut found: Vec<_> = self
+            .diagnostics(file)
+            .iter()
+            .filter(|d| d.severity != Severity::Hint)
+            .map(|d| (d.severity, d.range.clone()))
+            .collect();
+        found.sort_by_key(|(severity, _)| match severity {
+            Severity::Error => 2,
+            Severity::Warning => 1,
+            _ => 0,
+        });
+        found.into_iter().map(|(severity, range)| (range, color(severity))).collect()
     }
 
     /// Errors and warnings of the active file.
@@ -155,7 +196,7 @@ impl Shell {
     /// Brings the services up to date and does what they ask.
     pub(super) fn serve(&mut self) -> bool {
         let Some(services) = &mut self.language.services else { return false };
-        let roots: Vec<_> = self.explorer.root().map(Path::to_path_buf).into_iter().collect();
+        let roots = self.explorer.roots().to_vec();
         services.mirror(&self.workspace, &roots);
         let delivered = services.drain();
         let changed = delivered.changed
@@ -212,23 +253,70 @@ impl Shell {
         if self.covered() {
             return false;
         }
-        let Some(root) = self.language.services.as_ref().and_then(|s| s.undecided()) else {
+        let Some(root) = self.language.services.as_ref().and_then(|s| s.undecided()).or_else(|| self.loose_folder()) else {
             return false;
         };
         if self.asked.contains(&root) {
             return false;
         }
         self.asked.push(root.clone());
+        self.ask_about(root);
+        true
+    }
+
+    /// The folder of a file opened outside every folder, when a language
+    /// service would answer for it and nobody has decided about it.
+    fn loose_folder(&self) -> Option<PathBuf> {
+        let services = self.language.services.as_ref()?;
+        let id = self.workspace.active_document()?;
+        let document = self.workspace.core.documents.get(&id).filter(|d| d.is_text())?;
+        // A file only being read starts nothing.
+        if document.meta.read_only {
+            return None;
+        }
+        let path = super::draw::plain_path(document.meta.local_path()?);
+        if self.explorer.roots().iter().any(|root| path.starts_with(root)) {
+            return None;
+        }
+        let folder = path.parent()?.to_path_buf();
+        (services.unasked(&folder) && self.language_state().is_some()).then_some(folder)
+    }
+
+    /// The question itself. Enter trusts, as before; Escape leaves the folder
+    /// undecided.
+    pub(super) fn ask_about(&mut self, root: PathBuf) {
         self.dialog = Some(Dialog {
-            title: tr("Trust this folder?").into(),
-            message: tr_with("Once {path} is trusted, extensions can run language servers and tools there.", &[("path", &root.display().to_string())]),
+            title: tr("Do you trust this folder?").into(),
+            message: format!(
+                "{}\n\n{}\n{}",
+                root.display(),
+                tr("Trusting it lets extensions run programs for this folder, such as language servers."),
+                tr("Without trust you can still open and edit files; those programs stay off."),
+            ),
             buttons: vec![
-                (tr("Trust"), Command::Trust(root.clone(), true)),
-                (tr("Don't Trust"), Command::Trust(root, false)),
+                (tr("Don't Trust"), Command::Trust(root.clone(), false)),
+                (tr("Trust"), Command::Trust(root, true)),
             ],
             selected: 1,
         });
-        true
+    }
+
+    /// The open folders the user said no to.
+    pub(super) fn restricted(&self) -> Vec<PathBuf> {
+        self.language.services.as_ref().map(|s| s.declined()).unwrap_or_default()
+    }
+
+    /// Asks again about a restricted folder: the one of the file in front,
+    /// else the first.
+    pub(super) fn review_trust(&mut self) {
+        let declined = self.restricted();
+        let active = self.workspace.active_path().map(super::draw::plain_path);
+        let root = active
+            .and_then(|path| declined.iter().find(|root| path.starts_with(root)))
+            .or_else(|| declined.first());
+        if let Some(root) = root.cloned() {
+            self.ask_about(root);
+        }
     }
 
     pub(super) fn trust(&mut self, root: PathBuf, trusted: bool) {
@@ -242,9 +330,14 @@ impl Shell {
 
     /// The folder an explicit answer about trust is meant for.
     pub(super) fn trust_current(&mut self, trusted: bool) {
-        let root = self.explorer.root().map(Path::to_path_buf).or_else(|| {
-            self.workspace.active_path().and_then(Path::parent).map(Path::to_path_buf)
-        });
+        let active = self.workspace.active_path().map(super::draw::plain_path);
+        // The folder of the file in front, else a restricted one, else the first.
+        let root = active
+            .as_deref()
+            .and_then(|path| self.explorer.roots().iter().find(|root| path.starts_with(root)).cloned())
+            .or_else(|| self.restricted().into_iter().next())
+            .or_else(|| self.explorer.root().map(Path::to_path_buf))
+            .or_else(|| active.as_deref().and_then(Path::parent).map(Path::to_path_buf));
         match root {
             Some(root) => self.trust(root, trusted),
             None => self.tell(Level::Info, tr("Open a folder or a file first")),
@@ -253,33 +346,67 @@ impl Shell {
 
     pub(super) fn jump(&mut self, path: PathBuf, range: impl FnOnce(&str) -> Range<usize> + 'static) {
         self.leave_mark();
-        self.arrive(path, range);
+        // Source outside every open folder that nobody has trusted, such as a
+        // library's, is opened to be read: nothing is run or asked for it.
+        if !self.external(&path) {
+            self.arrive(path, range);
+            return;
+        }
+        let select = move |shell: &mut Self| {
+            let pane = shell.workspace.active_pane();
+            if let Some(file) = shell.workspace.pane_document(pane) {
+                if let Some(document) = shell.workspace.core.documents.get_mut(&file) {
+                    document.meta.read_only = true;
+                }
+            }
+            shell.select_bytes(range);
+        };
+        self.open_file(path, OpenMode::Permanent, Some(Box::new(select)));
+    }
+
+    /// Whether going to `path` leaves what the user works on and trusts. A file
+    /// that is open already stays as it was opened.
+    fn external(&self, path: &Path) -> bool {
+        let Some(services) = &self.language.services else { return false };
+        if self.workspace.file_id_for_path(path).is_some() {
+            return false;
+        }
+        let real = |path: &Path| super::draw::plain_path(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()));
+        let found = real(path);
+        !services.trusted(&found)
+            && !services.trusted(path)
+            && !self.explorer.roots().iter().any(|root| found.starts_with(real(root)))
+    }
+
+    fn select_bytes(&mut self, range: impl FnOnce(&str) -> Range<usize>) {
+        let pane = self.workspace.active_pane();
+        let Some(mut editor) = self.workspace.editor_mut(pane) else { return };
+        let range = range(editor.buffer().text());
+        editor.set_selection(Selection::spanning(range.start, range.end));
+        self.follow = true;
     }
 
     /// Goes there without remembering where from.
     pub(super) fn arrive(&mut self, path: PathBuf, range: impl FnOnce(&str) -> Range<usize> + 'static) {
-        let select: super::loading::After = Box::new(move |shell: &mut Self| {
-            let pane = shell.workspace.active_pane();
-            let Some(mut editor) = shell.workspace.editor_mut(pane) else { return };
-            let range = range(editor.buffer().text());
-            editor.set_selection(Selection::spanning(range.start, range.end));
-            shell.follow = true;
-        });
+        let select: super::loading::After = Box::new(move |shell: &mut Self| shell.select_bytes(range));
         self.open_file(path, OpenMode::Permanent, Some(select));
     }
 
-    fn question(&self, feature: Feature, pane: PaneId, offset: usize, extra: serde_json::Value) -> Option<Question> {
+    pub(super) fn question(&mut self, feature: Feature, pane: PaneId, offset: usize, extra: serde_json::Value) -> Option<Question> {
         self.question_with(feature, pane, offset, |spec| spec.extra(extra))
     }
 
     pub(super) fn question_with(
-        &self,
+        &mut self,
         feature: Feature,
         pane: PaneId,
         offset: usize,
         tune: impl FnOnce(RequestSpec) -> RequestSpec,
     ) -> Option<Question> {
-        let services = self.language.services.as_ref()?;
+        // The servers have to have the text the question is about.
+        let roots = self.explorer.roots().to_vec();
+        let services = self.language.services.as_mut()?;
+        services.mirror(&self.workspace, &roots);
         let file = self.workspace.pane_document(pane)?;
         let document = self.workspace.core.documents.get(&file)?;
         if !document.is_text() || document.buffer.is_file_backed() {
@@ -326,21 +453,24 @@ impl Shell {
 
     fn ask_hover(&mut self, pane: PaneId, offset: usize) {
         let Some(file) = self.workspace.pane_document(pane) else { return };
-        let lines: Vec<String> = self
-            .diagnostics(file)
-            .iter()
-            .filter(|d| d.range.start <= offset && offset <= d.range.end)
-            .flat_map(|d| d.message.lines().map(str::to_owned))
-            .collect();
-        self.language.info = (!lines.is_empty()).then_some(Info { pane, offset, lines });
+        let problems: Vec<Diagnostic> =
+            self.diagnostics(file).iter().filter(|d| d.range.start <= offset && offset <= d.range.end).cloned().collect();
+        self.language.fixing = problems.first().map(|problem| (problem.range.start, problem.range.end)).and_then(|(start, end)| {
+            let extra = serde_json::json!({ "context": { "triggerKind": 2, "diagnostics": [], "only": ["quickfix"] } });
+            self.question_with(Feature::CodeAction, pane, start, |spec| spec.range(end).extra(extra))
+        });
+        self.language.info = (!problems.is_empty()).then(|| Info::new(pane, offset, problems));
         self.language.hovering = self.question(Feature::Hover, pane, offset, Default::default());
     }
 
     /// Follows the pointer: resting on a word asks about it.
     pub(super) fn rest(&mut self, pane: Option<(PaneId, usize)>) -> bool {
         let same = self.language.rest.map(|(_, p, o)| (p, o)) == pane;
-        let shown = self.language.info.as_ref().map(|i| (i.pane, i.offset));
-        if pane.is_some() && pane == shown {
+        // A signature or a peeked definition stays until it is put away.
+        if self.language.info.as_ref().is_some_and(|info| !matches!(info.card, super::hover::Card::Hover)) {
+            return false;
+        }
+        if pane.is_some_and(|(pane, offset)| self.card_is_about(pane, offset)) {
             return false;
         }
         if !same {
@@ -358,6 +488,25 @@ impl Shell {
             offset,
             serde_json::json!({ "context": { "triggerKind": 1 } }),
         );
+        // With no server to ask, what is at hand is offered at once.
+        if self.language.completing.is_none() {
+            self.list_completions(pane, offset, Vec::new(), false);
+        }
+    }
+
+    /// Opens the list over `entries` and what is offered besides them.
+    fn list_completions(&mut self, pane: PaneId, offset: usize, mut entries: Vec<Entry>, incomplete: bool) -> bool {
+        self.offer_locally(pane, offset, &mut entries);
+        let Some(file) = self.workspace.pane_document(pane) else { return false };
+        let Some(document) = self.workspace.core.documents.get(&file) else { return false };
+        if entries.is_empty() {
+            return false;
+        }
+        let requested = document.buffer.text_snapshot();
+        let word_start = completion::word_start(&requested, offset);
+        let completion = Completion { word_start, cursor: offset, entries: Arc::new(entries), incomplete };
+        self.language.list = Some(List { pane, file, completion, requested, selected: 0, top: 0 });
+        true
     }
 
     /// Opens or narrows the list after a character was typed.
@@ -413,16 +562,37 @@ impl Shell {
             return false;
         }
         let count = shown.len();
+        let accept_on = self.settings.language_features.completion.accept_on.clone();
         let Some(list) = &mut self.language.list else { return false };
         let selected = list.selected.min(count - 1);
         match key {
             Key::Down => list.selected = (selected + 1) % count,
             Key::Up => list.selected = (selected + count - 1) % count,
-            Key::Enter | Key::Tab => self.accept(shown[selected].entry),
+            Key::Enter if accept_on != "tab" => self.accept(shown[selected].entry),
+            Key::Tab if accept_on != "enter" => self.accept(shown[selected].entry),
             Key::Escape => self.language.list = None,
             _ => return false,
         }
+        // The chosen row stays in view.
+        if let Some(list) = &mut self.language.list {
+            list.top = list.top.clamp((list.selected + 1).saturating_sub(ROWS), list.selected);
+        }
         true
+    }
+
+    /// The wheel over the completion list.
+    pub(super) fn scroll_completion(&mut self, delta: f32) {
+        let most = self.shown().len().saturating_sub(ROWS);
+        if let Some(list) = &mut self.language.list {
+            list.top = (list.top as f32 - delta.signum() * 3.0).clamp(0.0, most as f32) as usize;
+        }
+    }
+
+    /// A press on a row of the completion list takes it.
+    pub(super) fn pick_completion(&mut self, row: usize) {
+        if let Some(entry) = self.shown().get(row).map(|one| one.entry) {
+            self.accept(entry);
+        }
     }
 
     fn accept(&mut self, entry: usize) {
@@ -492,6 +662,13 @@ impl Shell {
         changed |= self.poll_wanted();
         changed |= self.poll_code();
         changed |= self.poll_workspace_symbols();
+        changed |= self.poll_ambient();
+        changed |= self.poll_resolve();
+        changed |= self.poll_on_type();
+        changed |= self.poll_fixes();
+        changed |= self.poll_save_steps();
+        changed |= self.poll_link();
+        changed |= self.poll_previews();
         changed
     }
 
@@ -505,25 +682,22 @@ impl Shell {
         if self.still(&question).is_none() {
             return false;
         }
-        let found: Vec<String> = progress
+        let found: Vec<(String, String)> = progress
             .usable(Feature::Hover)
             .iter()
-            .filter_map(|part| reply::hover(&part.value, part.encoding))
-            .flat_map(|hover| {
-                hover.markdown.lines()
-                    .filter(|line| !line.starts_with("```") && !line.trim().is_empty())
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>()
-            })
+            .filter_map(|part| Some((part.server.to_string(), reply::hover(&part.value, part.encoding)?.markdown.text.to_string())))
+            .filter(|(_, markdown)| !markdown.trim().is_empty())
             .collect();
         if found.is_empty() {
             return false;
         }
-        match &mut self.language.info {
-            Some(info) if info.offset == question.offset => info.lines.extend(found),
-            _ => {
-                self.language.info =
-                    Some(Info { pane: question.pane, offset: question.offset, lines: found })
+        if !self.language.info.as_ref().is_some_and(|info| info.offset == question.offset) {
+            self.language.info = Some(Info::new(question.pane, question.offset, Vec::new()));
+        }
+        if let Some(info) = &mut self.language.info {
+            for (server, markdown) in &found {
+                info.say(markdown);
+                info.server.get_or_insert_with(|| server.to_string());
             }
         }
         true
@@ -574,7 +748,7 @@ impl Shell {
         if items.is_empty() {
             self.tell(Level::Info, tr("No symbols found in this file."));
         } else {
-            self.palette = Some(Palette::new(items, tr("Go to Symbol")));
+            self.pick_symbols(items);
         }
         true
     }
@@ -603,21 +777,89 @@ impl Shell {
                 resolved: false,
             }));
         }
-        if entries.is_empty() {
+        drop(requested);
+        self.list_completions(question.pane, question.offset, entries, incomplete)
+    }
+
+    /// Asks the server about the marked entry: the import it brings along is
+    /// often only spelled out then.
+    pub(super) fn resolve_completion(&mut self) {
+        if self.language.resolving.is_some() {
+            return;
+        }
+        let shown = self.shown();
+        let Some(list) = &self.language.list else { return };
+        let Some(marked) = shown.get(list.selected.min(shown.len().saturating_sub(1))) else { return };
+        let index = marked.entry;
+        let Some(entry) = list.completion.entries.get(index).filter(|entry| !entry.resolved) else { return };
+        let (raw, instance) = (entry.item.raw.clone(), entry.instance);
+        let Some((pane, offset)) = self.here() else { return };
+        let extra = raw.clone();
+        let question = self.question_with(Feature::CompletionResolve, pane, offset, |spec| {
+            spec.extra(extra).target(instance)
+        });
+        self.language.resolving = question.map(|question| (index, raw, question));
+    }
+
+    fn poll_resolve(&mut self) -> bool {
+        let Some((_, _, question)) = &self.language.resolving else {
+            self.resolve_completion();
+            return false;
+        };
+        let progress = question.handle.poll();
+        if !progress.finished {
             return false;
         }
-        self.language.list = Some(List {
-            pane: question.pane,
-            file: question.file,
-            completion: Completion {
-                word_start: completion::word_start(&requested, question.offset),
-                cursor: question.offset,
-                entries: Arc::new(entries),
-                incomplete,
-            },
-            requested,
-            selected: 0,
-        });
+        let Some((index, raw, _)) = self.language.resolving.take() else { return false };
+        let found = progress
+            .parts
+            .first()
+            .and_then(|part| reply::completion_item(&part.value, part.encoding));
+        let Some(list) = &mut self.language.list else { return false };
+        let entries = Arc::make_mut(&mut list.completion.entries);
+        let Some(entry) = entries.get_mut(index).filter(|entry| entry.item.raw == raw) else { return false };
+        // Asked once, whatever came back.
+        entry.resolved = true;
+        if let Some(mut item) = found {
+            item.raw = raw;
+            entry.item = item;
+        }
+        true
+    }
+
+    /// Lets the server tidy up after a character it asks to be told of.
+    pub(super) fn typed_for_formatting(&mut self, typed: char) {
+        let Some(services) = &self.language.services else { return };
+        let resource = self.workspace.active_meta().map(|meta| &meta.resource);
+        let wanted = services.on_type_characters(resource).contains(&typed);
+        if !wanted {
+            return;
+        }
+        let Some((pane, offset)) = self.here() else { return };
+        let settings = self.editor_settings(pane);
+        let extra = serde_json::json!({ "ch": typed.to_string(), "options": {
+            "tabSize": settings.tab_width, "insertSpaces": !settings.use_tabs } });
+        let question = self.question_with(Feature::OnTypeFormatting, pane, offset, |spec| spec.extra(extra));
+        self.language.on_type = question;
+    }
+
+    fn poll_on_type(&mut self) -> bool {
+        let Some(question) = &self.language.on_type else { return false };
+        let progress = question.handle.poll();
+        if !progress.finished {
+            return false;
+        }
+        let Some(question) = self.language.on_type.take() else { return false };
+        // Typing on makes the answer wrong.
+        if self.still(&question).is_none() {
+            return false;
+        }
+        let parts = progress.usable(Feature::OnTypeFormatting);
+        let empty = parts.iter().all(|part| part.value.as_array().is_none_or(Vec::is_empty));
+        if empty {
+            return false;
+        }
+        self.apply_formatting(&question, &parts);
         true
     }
 
@@ -633,75 +875,9 @@ impl Shell {
         if self.covered() {
             return;
         }
-        let line = self.code.line_height;
         let shown = self.shown();
-        if let Some(list) = &self.language.list {
-            let (pane, start) = (list.pane, list.completion.word_start);
-            if !shown.is_empty() {
-                let selected = list.selected.min(shown.len() - 1);
-                let first = selected.saturating_sub(ROWS - 1);
-                let rows: Vec<(String, String)> = shown[first..]
-                    .iter()
-                    .take(ROWS)
-                    .map(|s| {
-                        let item = &list.completion.entries[s.entry].item;
-                        (item.label.clone(), item.detail.clone().unwrap_or_default())
-                    })
-                    .collect();
-                if let Some((x, y)) = self.point_of(pane, start) {
-                    let width = 420.0_f32.min(self.window.0 - 8.0);
-                    let height = rows.len() as f32 * 24.0 + 8.0;
-                    let x = x.min(self.window.0 - width - 4.0).max(0.0);
-                    let below = y + line + height <= self.window.1 - STATUS_H;
-                    let top = if below { y + line } else { y - height };
-                    let area = Rect::new(x, top, width, height);
-                    self.hits.push(area, Hit::Panel);
-                    let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("completion"));
-            loog_ui::kit::settle(canvas, p, 4.0, |canvas| {
-                        loog_ui::kit::surface(canvas, &self.controls.ui, area);
-                        let o = loog_ui::display::List {
-                            area: Rect::new(x + 4.0, top + 4.0, width - 8.0, rows.len() as f32 * 24.0),
-                            rows: loog_ui::display::Heights::Even(rows.len(), 24.0),
-                            shape: loog_ui::display::Shape::Pill,
-                            scrollbar: false,
-                        };
-                        let mark = |index: usize| (index + first == selected).then_some(Mark::Selected);
-                        virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("language-0"), o, &mut 0.0, mark, |canvas, _, row| {
-                            let (r, (label, detail)) = (row.at, &rows[row.index]);
-                            let y = text_top(r, UI_SIZE);
-                            canvas.text_fit(r.x + 8.0, y, r.w - 16.0, UI_SIZE, c().text, label);
-                            let used = canvas.text_width(UI_SIZE, label) + 24.0;
-                            if used < r.w - 40.0 && !detail.is_empty() {
-                                canvas.text_fit(r.x + used, y, r.w - used - 8.0, UI_SIZE, c().text_faint, detail);
-                            }
-                        });
-                        let most = shown.len().saturating_sub(ROWS);
-                        let view = Rect::new(x + 4.0, top + 4.0, width - 8.0, rows.len() as f32 * 24.0);
-                        let next = self.controls.row_bar(canvas, "bar completion", view, first, most);
-                        if next != first {
-                            if let Some(list) = &mut self.language.list {
-                                list.selected = next + ROWS - 1;
-                            }
-                        }
-                    });
-                }
-            }
-        }
-        let Some(info) = &self.language.info else { return };
-        let (pane, offset) = (info.pane, info.offset);
-        let lines: Vec<String> = info.lines.iter().take(14).cloned().collect();
-        let Some((x, y)) = self.point_of(pane, offset) else { return };
-        let widest = lines.iter().map(|l| canvas.text_width(UI_SIZE, l)).fold(0.0, f32::max);
-        let width = (widest + 24.0).min(560.0).min(self.window.0 - 8.0);
-        let height = lines.len() as f32 * 20.0 + 12.0;
-        let x = x.min(self.window.0 - width - 4.0).max(0.0);
-        let top = if y - height >= TITLE_H { y - height } else { y + line };
-        let area = Rect::new(x, top, width, height);
-        loog_ui::kit::surface(canvas, &self.controls.ui, area);
-        self.hits.push(area, Hit::Panel);
-        for (index, text) in lines.iter().enumerate() {
-            let r = Rect::new(x + 12.0, top + 6.0 + index as f32 * 20.0, width - 24.0, 20.0);
-            canvas.text_fit(r.x, text_top(r, UI_SIZE), r.w, UI_SIZE, c().text, text);
-        }
+        self.draw_completion(canvas, &shown);
+        self.draw_picker(canvas);
+        self.draw_hover(canvas);
     }
 }

@@ -302,6 +302,9 @@ impl Shell {
         let buffer = &document.buffer;
         let ranges = match syntax {
             Some(ranges) if named => ranges.to_vec(),
+            _ if self.language.ambient.folds(file, stamp.version).is_some() => {
+                self.language.ambient.folds(file, stamp.version).unwrap_or_default().to_vec()
+            }
             _ if settings.fold_by_indent
                 && !buffer.is_file_backed()
                 && buffer.len() <= MAX_INDENT_BYTES =>
@@ -313,6 +316,11 @@ impl Shell {
         let blocks = Rc::new(blocks_of(buffer, &ranges));
         self.layouts.blocks.insert(file, (stamp, named, blocks.clone()));
         blocks
+    }
+
+    /// Reads the blocks of `file` again when they are next asked for.
+    pub(super) fn forget_blocks(&mut self, file: FileId) {
+        self.layouts.blocks.remove(&file);
     }
 
     /// The headers pinned over `pane`.

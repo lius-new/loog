@@ -1,6 +1,8 @@
 //! Commands on the code in front: places a server names, the way back from them,
 //! selection by syntax, signatures, hierarchies, lenses and snippet tab stops.
 
+use super::hover::{Card, PeekView, SignatureView};
+use super::pick::{Head, PickItem};
 use super::language::{Info, Question};
 use super::menus::list_menu;
 use super::*;
@@ -12,7 +14,7 @@ use crate::features::language_service::snippet::Transform;
 use crate::features::language_service::uri;
 use crate::features::localization::{tr, tr_dynamic, tr_with};
 use crate::features::providers::{Feature, Part, RequestSpec};
-use crate::ui::palette::{Choice, Item, Palette};
+use crate::ui::palette::Choice;
 use loog_editor_core::text::{EditKind, Selection};
 use serde_json::json;
 use std::ops::Range;
@@ -40,6 +42,8 @@ pub(crate) struct CodeState {
     lenses: Vec<Question>,
     lens_commands: Vec<(u64, serde_json::Value)>,
     signature: Option<reply::SignatureHelp>,
+    /// The signature was asked for by typing, so none is nothing to report.
+    quiet: bool,
     peek: Option<(PathBuf, Span)>,
     /// Enclosing ranges around the caret and the selections grown through.
     chain: Vec<Range<usize>>,
@@ -165,6 +169,25 @@ impl Shell {
         true
     }
 
+    /// Asks for the parameters of a call as its arguments are typed, and
+    /// puts them away when it is closed.
+    pub(super) fn typed_for_signature(&mut self, typed: char) {
+        let shown = self.language.info.as_ref().is_some_and(|info| matches!(info.card, Card::Signature(_)));
+        if typed == ')' && shown {
+            self.close_info();
+            return;
+        }
+        if !matches!(typed, '(' | ',') && !shown {
+            return;
+        }
+        let Some((pane, offset)) = self.caret() else { return };
+        let context = json!({ "triggerKind": 2, "triggerCharacter": typed.to_string(), "isRetrigger": shown });
+        if let Some(question) = self.question_with(Feature::SignatureHelp, pane, offset, |spec| spec.extra(json!({ "context": context }))) {
+            self.code_state.asked = Some((Ask::Signature, question));
+            self.code_state.quiet = true;
+        }
+    }
+
     fn caret(&self) -> Option<(PaneId, usize)> {
         let pane = self.workspace.active_pane();
         Some((pane, self.workspace.editor(pane)?.cursor()))
@@ -210,18 +233,23 @@ impl Shell {
             return lenses;
         };
         match ask {
-            Ask::Go(feature) => self.arrive_at(&progress.usable(feature)),
+            Ask::Go(feature) => self.arrive_at(feature, &progress.usable(feature)),
             Ask::Peek => self.show_peek(&question, &progress.usable(Feature::Definition)),
             Ask::Signature => {
-                self.code_state.signature = progress
+                let answered = progress
                     .usable(Feature::SignatureHelp)
                     .iter()
-                    .find_map(|part| reply::signature_help(&part.value))
-                    .filter(|help| !help.signatures.is_empty());
+                    .find_map(|part| Some((part.server.to_string(), reply::signature_help(&part.value)?)))
+                    .filter(|(_, help)| !help.signatures.is_empty());
+                let server = answered.as_ref().map(|(server, _)| server.clone()).unwrap_or_default();
+                self.code_state.signature = answered.map(|(_, help)| help);
                 if self.code_state.signature.is_none() {
-                    self.tell(Severity::Info, tr("No signature here"));
+                    if !std::mem::take(&mut self.code_state.quiet) {
+                        self.tell(Severity::Info, tr("No signature here"));
+                    }
                 } else {
-                    self.show_signature(&question);
+                    self.code_state.quiet = false;
+                    self.show_signature(&question, server);
                 }
             }
             Ask::Grow => {
@@ -261,7 +289,12 @@ impl Shell {
             .and_then(|found| Some((found.resource.local_path()?.to_path_buf(), found.span)))
     }
 
-    fn arrive_at(&mut self, parts: &[Arc<Part>]) {
+    fn arrive_at(&mut self, feature: Feature, parts: &[Arc<Part>]) {
+        let mut found: Vec<_> = parts.iter().flat_map(|part| reply::locations(&part.value, part.encoding)).map(|at| (at.resource, at.span.start)).collect();
+        found.dedup();
+        if found.len() > 1 {
+            return self.show_places(feature, parts);
+        }
         match Self::first_location(parts) {
             Some((path, span)) => self.jump(path, move |text| span.bytes(text)),
             None => self.tell(Severity::Info, tr("Nothing was found there")),
@@ -388,17 +421,9 @@ impl Shell {
         let all = self.diagnostics(file);
         let starts = all.iter().map(|d| d.range.start).collect();
         if let Some(at) = self.step_to(starts, down, "No problems in this file") {
-            let lines = all
-                .iter()
-                .filter(|d| d.range.start == at)
-                .flat_map(|d| d.message.lines().map(str::to_owned))
-                .collect();
+            let problems = all.iter().filter(|d| d.range.start == at).cloned().collect();
             let pane = self.workspace.active_pane();
-            self.language.info = Some(Info {
-                pane,
-                offset: at,
-                lines,
-            });
+            self.language.info = Some(Info::new(pane, at, problems));
         }
     }
 
@@ -419,15 +444,16 @@ impl Shell {
 
     // ---- cards -----------------------------------------------------------------
 
-    fn close_info(&mut self) {
+    pub(super) fn close_info(&mut self) {
         self.language.info = None;
         self.code_state.peek = None;
         self.code_state.signature = None;
+        self.close_change_peek();
     }
 
     /// Whether the card over the code is a peek at a definition.
     pub(super) fn peek_shown(&self) -> bool {
-        self.code_state.peek.is_some() && self.language.info.is_some()
+        self.language.info.as_ref().is_some_and(|info| matches!(info.card, Card::Peek(_)))
     }
 
     pub(super) fn signature_shown(&self) -> bool {
@@ -458,26 +484,16 @@ impl Shell {
             return;
         };
         let title = location_of(&path, &span, self.explorer.root());
-        let mut lines = vec![tr_with(
-            "{place} (Enter opens, Escape closes)",
-            &[("place", &title)],
-        )];
-        lines.extend(
-            text.lines()
-                .skip(span.start.line as usize)
-                .take(PEEK_LINES)
-                .map(|line| line.replace('\t', "    ")),
-        );
+        let first = span.start.line as usize;
+        let lines = text.lines().skip(first).take(PEEK_LINES).map(|line| line.replace('\t', "    ")).collect();
         self.code_state.peek = Some((path, span));
         self.code_state.signature = None;
-        self.language.info = Some(Info {
-            pane: question.pane,
-            offset: question.offset,
-            lines,
-        });
+        let mut info = Info::new(question.pane, question.offset, Vec::new());
+        info.card = Card::Peek(Box::new(PeekView { title, first: first + 1, lines }));
+        self.language.info = Some(info);
     }
 
-    fn open_peek(&mut self) {
+    pub(super) fn open_peek(&mut self) {
         let Some((path, span)) = self.code_state.peek.take() else {
             return;
         };
@@ -485,36 +501,12 @@ impl Shell {
         self.jump(path, move |text| span.bytes(text));
     }
 
-    fn show_signature(&mut self, question: &Question) {
-        let Some(help) = &self.code_state.signature else {
-            return;
-        };
-        let count = help.signatures.len();
-        let index = help.active_signature.min(count - 1);
-        let signature = &help.signatures[index];
-        let mut lines = vec![signature.label.clone()];
-        let active = signature.active_parameter.or(help.active_parameter);
-        if let Some(parameter) = active.and_then(|at| signature.parameters.get(at)) {
-            let name: String = signature
-                .label
-                .chars()
-                .skip(parameter.label.start)
-                .take(parameter.label.len())
-                .collect();
-            lines.push(tr_with("Parameter: {name}", &[("name", &name)]));
-        }
-        if count > 1 {
-            lines.push(format!("{}/{count}  Alt+↑ / Alt+↓", index + 1));
-        }
+    fn show_signature(&mut self, question: &Question, server: String) {
         self.code_state.peek = None;
-        self.language.info = Some(Info {
-            pane: question.pane,
-            offset: question.offset,
-            lines,
-        });
+        self.put_signature(question.pane, question.offset, Some(server));
     }
 
-    fn step_signature(&mut self, by: isize) {
+    pub(super) fn step_signature(&mut self, by: isize) {
         let Some(help) = &mut self.code_state.signature else {
             return;
         };
@@ -523,20 +515,30 @@ impl Shell {
         let Some(info) = &self.language.info else {
             return;
         };
-        let (pane, offset) = (info.pane, info.offset);
+        let (pane, offset, server) = (info.pane, info.offset, info.server.clone());
+        self.put_signature(pane, offset, server);
+    }
+
+    /// Shows the active signature of what the server answered.
+    fn put_signature(&mut self, pane: PaneId, offset: usize, server: Option<String>) {
         let Some(help) = &self.code_state.signature else {
             return;
         };
-        let mut lines = vec![help.signatures[help.active_signature].label.clone()];
-        lines.push(format!(
-            "{}/{count}  Alt+↑ / Alt+↓",
-            help.active_signature + 1
-        ));
-        self.language.info = Some(Info {
-            pane,
-            offset,
-            lines,
-        });
+        let count = help.signatures.len();
+        let index = help.active_signature.min(count - 1);
+        let signature = &help.signatures[index];
+        let parameter = signature.active_parameter.or(help.active_parameter).and_then(|at| signature.parameters.get(at));
+        let view = SignatureView {
+            label: signature.label.clone(),
+            active: parameter.map(|parameter| parameter.label.clone()),
+        };
+        let mut info = Info::new(pane, offset, Vec::new());
+        info.server = server;
+        for markup in parameter.and_then(|p| p.documentation.as_ref()).into_iter().chain(signature.documentation.as_ref()) {
+            info.say(&markup.text);
+        }
+        info.card = Card::Signature(Box::new(view));
+        self.language.info = Some(info);
     }
 
     fn inspect_highlight(&mut self) {
@@ -569,11 +571,9 @@ impl Shell {
                 self.code_state.peek = None;
                 self.code_state.signature = None;
                 let lines = report.lines().map(str::to_owned).collect();
-                self.language.info = Some(Info {
-                    pane,
-                    offset,
-                    lines,
-                });
+                let mut info = Info::new(pane, offset, Vec::new());
+                info.card = Card::Report(lines);
+                self.language.info = Some(info);
             }
             Err(error) => self.tell(Severity::Error, error),
         }
@@ -711,28 +711,27 @@ impl Shell {
             _ => reply::hierarchy_items(&part.value, part.encoding),
         });
         let root = self.explorer.root();
-        let items: Vec<Item> = found
+        let items: Vec<PickItem> = found
             .filter_map(|item| {
                 let path = uri::file_path(&item.uri)?;
-                Some(Item {
-                    category: String::new(),
-                    title: item.name,
+                Some(PickItem {
+                    label: item.name,
                     detail: location_of(&path, &item.selection, root),
-                    shortcut: String::new(),
-                    choice: Choice::Location(path, item.selection),
+                    choice: Some(Choice::Location(path, item.selection)),
+                    ..PickItem::default()
                 })
             })
             .collect();
         if items.is_empty() {
             self.tell(Severity::Info, tr("Nothing was found there"));
         } else {
-            let title = match relation {
-                Feature::IncomingCalls => tr("Incoming calls"),
-                Feature::OutgoingCalls => tr("Outgoing calls"),
-                Feature::Supertypes => tr("Supertypes"),
-                _ => tr("Subtypes"),
+            let (chip, title, noun) = match relation {
+                Feature::IncomingCalls => ("call", tr("Incoming calls"), ("caller", "callers")),
+                Feature::OutgoingCalls => ("call", tr("Outgoing calls"), ("call", "calls")),
+                Feature::Supertypes => ("type", tr("Supertypes"), ("type", "types")),
+                _ => ("type", tr("Subtypes"), ("type", "types")),
             };
-            self.palette = Some(Palette::new(items, title));
+            self.pick_related(Head { chip, title: title.into(), aside: "", noun }, items);
         }
     }
 
@@ -802,19 +801,17 @@ impl Shell {
             self.tell(Severity::Info, tr("No code lenses in this file"));
             return;
         }
-        let items = self
+        let entries = self
             .offered
             .iter()
             .enumerate()
-            .map(|(index, (_, action))| Item {
-                category: String::new(),
-                title: action.title.clone(),
-                detail: String::new(),
-                shortcut: String::new(),
-                choice: Choice::Action(index),
+            .map(|(index, (_, action))| PickItem {
+                label: action.title.clone(),
+                choice: Some(Choice::Action(index)),
+                ..PickItem::default()
             })
             .collect();
-        self.palette = Some(Palette::new(items, tr("Code lenses")));
+        self.pick_lenses(entries);
     }
 
     // ---- snippets --------------------------------------------------------------

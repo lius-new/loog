@@ -132,7 +132,7 @@ fn classify(hit: &Hit) -> Option<(Region, Role)> {
         | Hit::Extensions(_, extensions_page::ExtensionHit::Blank)
         | Hit::Notice(NoticeHit::Panel | NoticeHit::Line)
         | Hit::SearchTool(SearchTool::Thumb) => return None,
-        Hit::Menu | Hit::Update | Hit::ToggleSidebar | Hit::Minimize | Hit::Maximize | Hit::CloseWindow | Hit::Path(_) | Hit::Trail(_) => (Title, Button),
+        Hit::Menu | Hit::Update | Hit::Restricted | Hit::ToggleSidebar | Hit::Minimize | Hit::Maximize | Hit::CloseWindow | Hit::Path(_) | Hit::Trail(_) => (Title, Button),
         Hit::Tree(_) | Hit::Recent(_) | Hit::SearchRow(_) | Hit::Outline(OutlineHit::Row(_)) => (Side, ListItem),
         Hit::SideTab(_) => (Side, Tab),
         Hit::SearchField | Hit::SearchReplaceField => (Side, TextField),
@@ -158,6 +158,14 @@ fn classify(hit: &Hit) -> Option<(Region, Role)> {
         | Hit::FindClose
         | Hit::ReplaceOne
         | Hit::ReplaceAll
+        | Hit::Lightbulb
+        | Hit::GitPeek(_)
+        | Hit::Conflict(..)
+        | Hit::QuickFix(_)
+        | Hit::Hover
+        | Hit::HoverAct(_)
+        | Hit::PickRow(_)
+        | Hit::PickClose
         | Hit::Diff(_)
         | Hit::DiffOpenFile(..)
         | Hit::DiffOpenChanges(..)
@@ -179,7 +187,8 @@ fn classify(hit: &Hit) -> Option<(Region, Role)> {
         Hit::TerminalGrid(_) => (Panel, Document),
         Hit::TerminalTab(_) | Hit::Dock(DockHit::Tab(_)) => (Panel, Tab),
         Hit::Dock(DockHit::Problem(_)) | Hit::CommitFile(_) | Hit::CommitFolder(_) | Hit::History(HistoryHit::Commit(_) | HistoryHit::File(_) | HistoryHit::Ref(_)) => (Panel, ListItem),
-        Hit::History(HistoryHit::Filter) | Hit::TerminalFindField | Hit::TerminalRenameField => (Panel, TextField),
+        Hit::History(HistoryHit::Filter) | Hit::TerminalFindField | Hit::TerminalRenameField
+        | Hit::Dock(DockHit::OutputFilter) => (Panel, TextField),
         Hit::Dock(_) | Hit::History(_) | Hit::TerminalClose(_) | Hit::TerminalStrip(_) | Hit::TerminalTool(_) | Hit::TerminalFind(_) => (Panel, Button),
         Hit::Problems | Hit::Manage | Hit::Branch | Hit::Status(_) | Hit::SurfaceStatus(_) | Hit::Notice(NoticeHit::Bell) => (Status, Button),
         Hit::MenuRow(_) | Hit::SubRow(..) => (Over, MenuItem),
@@ -733,7 +742,7 @@ impl Shell {
         let now = self.reach.at.and_then(|at| classify(&at)).map_or(
             match self.focus {
                 Focus::Tree | Focus::Query | Focus::SearchReplace | Focus::SearchInclude | Focus::SearchExclude | Focus::Results => Region::Side,
-                Focus::Terminal => Region::Panel,
+                Focus::Terminal | Focus::Output | Focus::OutputFilter => Region::Panel,
                 Focus::Commit => Region::Git,
                 _ => Region::Editor,
             },
@@ -874,7 +883,7 @@ impl Shell {
         }
         match self.focus {
             Focus::Tree | Focus::Query | Focus::SearchReplace | Focus::SearchInclude | Focus::SearchExclude | Focus::Results => Region::Side,
-            Focus::Terminal | Focus::TerminalFind | Focus::TerminalRename | Focus::LogFilter => Region::Panel,
+            Focus::Terminal | Focus::TerminalFind | Focus::TerminalRename | Focus::LogFilter | Focus::Output | Focus::OutputFilter => Region::Panel,
             Focus::Commit => Region::Git,
             _ => Region::Editor,
         }

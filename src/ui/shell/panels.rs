@@ -24,6 +24,9 @@ impl Shell {
         if self.popup.is_some() || self.dialog.is_some() {
             return None;
         }
+        if self.language.picker.as_ref().is_some_and(|picker| picker.field.is_some()) {
+            return self.language.picker.as_mut().and_then(|picker| picker.field.as_mut());
+        }
         if let Some(panel) = &mut self.highlighting {
             return Some(&mut panel.field);
         }
@@ -39,6 +42,7 @@ impl Shell {
             Focus::SearchExclude => Some(&mut self.search.exclude),
             Focus::Commit => Some(&mut self.git.message),
             Focus::LogFilter => Some(&mut self.history.filter),
+            Focus::OutputFilter => Some(&mut self.dock.filter),
             Focus::Widget => self.widgets.field(),
             Focus::TerminalFind => self.terminals.find.as_mut().map(|find| &mut find.field),
             Focus::TerminalRename => self.terminals.rename.as_mut().map(|(_, field)| field),
@@ -67,6 +71,10 @@ impl Shell {
         }
         if let Some(palette) = &mut self.palette {
             palette.filter();
+            return;
+        }
+        if self.language.picker.is_some() {
+            self.picker_typed();
             return;
         }
         match self.focus {

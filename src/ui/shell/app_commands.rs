@@ -1,6 +1,7 @@
 //! Commands for what the window otherwise offers to the pointer: files, the file
 //! tree, source control, terminals, panels and the extensions page.
 
+use super::pick::PickItem;
 use super::git_panel::GitAct;
 use super::terminal::TerminalAct;
 use super::*;
@@ -491,20 +492,17 @@ impl Shell {
                 else {
                     continue;
                 };
-                items.push(Item {
-                    category: String::new(),
-                    title: name.to_owned(),
+                items.push(PickItem {
+                    label: name.to_owned(),
                     detail: format!("{}:{}", file_name(&path), span.start.line + 1),
-                    shortcut: String::new(),
-                    choice: Choice::Location(path, span),
+                    badge: "",
+                    faint: false,
+                    under: None,
+                    choice: Some(Choice::Location(path, span)),
                 });
             }
         }
-        if items.is_empty() {
-            self.tell(Severity::Info, tr("No symbols were found"));
-        } else {
-            self.palette = Some(Palette::new(items, tr("Go to Symbol in Workspace")));
-        }
+        self.found_workspace_symbols(items);
         true
     }
 }

@@ -44,6 +44,21 @@ pub enum Decision {
     Undecided,
 }
 
+/// `path` in the one spelling trust is kept and compared in.
+///
+/// COMPAT(verbatim-trust-paths): trust files written before the window dropped
+/// Windows' verbatim prefix hold `\\?\C:\…`, while folders are now opened as
+/// `C:\…`; without this neither spelling covers the other. Both are read, the
+/// plain one is written. Remove when such files no longer need reading; no
+/// removal version is scheduled.
+fn spelled(path: &std::path::Path) -> std::path::PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) if rest.starts_with("UNC\\") => format!(r"\\{}", &rest[4..]).into(),
+        Some(rest) => rest.into(),
+        None => path.to_path_buf(),
+    }
+}
+
 /// Workspace roots the user has decided on (design §9.1).
 ///
 /// Roots start untrusted; trust is never inferred from a parent or sibling
@@ -83,19 +98,21 @@ impl TrustedRoots {
     }
 
     pub fn trust(&mut self, root: &std::path::Path) -> bool {
+        let root = &spelled(root);
         let was_declined = self.declined.remove(root);
         self.roots.insert(root.to_path_buf()) || was_declined
     }
 
     /// Remember a "no". A root that was trusted stops being trusted.
     pub fn decline(&mut self, root: &std::path::Path) -> bool {
+        let root = &spelled(root);
         let was_trusted = self.roots.remove(root);
         self.declined.insert(root.to_path_buf()) || was_trusted
     }
 
     /// Stop trusting `root` without remembering a "no".
     pub fn revoke(&mut self, root: &std::path::Path) -> bool {
-        self.roots.remove(root)
+        self.roots.remove(&spelled(root))
     }
 
     /// The decision for the open folder `path`, given the open `workspace` folders.
@@ -106,7 +123,7 @@ impl TrustedRoots {
     ) -> Decision {
         if self.is_trusted_within(path, workspace) {
             Decision::Trusted
-        } else if self.declined.contains(path) {
+        } else if self.declined.contains(&spelled(path)) {
             Decision::Declined
         } else {
             Decision::Undecided
@@ -116,6 +133,7 @@ impl TrustedRoots {
     /// Whether `path` is inside a trusted root (component-wise, so
     /// `/work/app2` is not covered by a trust on `/work/app`).
     pub fn is_trusted(&self, path: &std::path::Path) -> bool {
+        let path = spelled(path);
         self.roots.iter().any(|root| path.starts_with(root))
     }
 
@@ -131,12 +149,14 @@ impl TrustedRoots {
         path: &std::path::Path,
         workspace: &[std::path::PathBuf],
     ) -> bool {
+        let path = spelled(path);
+        let workspace: Vec<_> = workspace.iter().map(|root| spelled(root)).collect();
         let innermost = workspace
             .iter()
             .filter(|root| path.starts_with(root))
             .max_by_key(|root| root.components().count());
         let Some(root) = innermost else {
-            return self.is_trusted(path);
+            return self.is_trusted(&path);
         };
         self.roots.iter().any(|trusted| {
             root.starts_with(trusted) && (trusted == root || !workspace.contains(trusted))
@@ -180,6 +200,7 @@ impl TrustedRoots {
                 .iter()
                 .filter_map(|entry| entry.as_str().map(std::path::PathBuf::from))
                 .filter(|path| path.is_absolute())
+                .map(|path| spelled(&path))
                 .collect()
         };
         let roots = read("trusted");
@@ -465,5 +486,19 @@ mod tests {
         ));
         assert!(project_value_usable("editor.tabSize", RootTrust::Untrusted));
         assert!(project_value_usable("lsp.rust.command", RootTrust::Trusted));
+    }
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_is_the_same_with_and_without_the_verbatim_prefix() {
+        let text = r#"{"trusted":["\\\\?\\C:\\work\\app"],"declined":["C:\\work\\app","C:\\work\\no"]}"#;
+        let mut roots = TrustedRoots::from_json(text);
+        let app = std::path::Path::new(r"C:\work\app");
+        let open = vec![app.to_path_buf()];
+        assert_eq!(roots.decision_within(app, &open), Decision::Trusted);
+        assert!(roots.is_trusted(&app.join("src")));
+        let no = std::path::Path::new(r"\\?\C:\work\no");
+        assert_eq!(roots.decision_within(no, &[]), Decision::Declined);
+        roots.decline(std::path::Path::new(r"\\?\C:\work\app"));
+        assert!(!roots.is_trusted(app));
     }
 }

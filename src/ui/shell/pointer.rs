@@ -23,7 +23,7 @@ fn blank(hit: Option<Hit>) -> bool {
                 | Hit::Keymap(_, KeymapHit::Blank)
                 | Hit::Extensions(_, ExtensionHit::Blank)
                 | Hit::History(HistoryHit::NavArea | HistoryHit::LogArea | HistoryHit::DetailArea)
-                | Hit::Dock(DockHit::OutputArea | DockHit::ProblemsArea)
+                | Hit::Dock(DockHit::ProblemsArea)
         )
     )
 }
@@ -41,11 +41,19 @@ impl Shell {
 
     fn press_place(&mut self, x: f32, y: f32, button: Button, extend: bool, clicks: u8) -> bool {
         self.pointer = (x, y);
+        // A press beside the card over the code takes the keys from it.
+        if !matches!(self.hits.at(x, y), Some(Hit::Hover | Hit::HoverAct(_) | Hit::MenuRow(_))) && self.popup.is_none() {
+            self.leave_card();
+        }
         // A press on a blank place takes the keys from the field that has them.
         let target = self.hits.at(x, y);
         // A press beside the history closes it, and goes where it was aimed.
         if self.notices.open && !matches!(target, Some(Hit::Notice(_))) {
             self.notices.close();
+        }
+        // A press beside a list over the code closes it.
+        if !matches!(target, Some(Hit::PickRow(_) | Hit::PickClose | Hit::Panel)) {
+            self.language.picker = None;
         }
         if button == Button::Primary && blank(target) && !self.covered() && self.field().is_some() {
             self.focus_widget(None);
@@ -75,6 +83,10 @@ impl Shell {
             self.focus = Focus::Text;
         }
         match (button, hit) {
+            (Button::Secondary, Hit::Hover) => {
+                self.card_menu(x, y);
+                true
+            }
             (Button::Primary, _) => self.primary(hit, x, y, extend, clicks),
             (Button::Middle, Hit::Tab(pane, view) | Hit::TabClose(pane, view)) => {
                 self.run(Command::CloseTab(pane, view));
@@ -161,6 +173,16 @@ impl Shell {
             Hit::Maximize => self.requests.push(Request::ToggleMaximize),
             Hit::CloseWindow => self.requests.push(Request::Close),
             Hit::Update => self.activate_update(),
+            Hit::Restricted => self.review_trust(),
+            Hit::Lightbulb => self.ask_code_actions(),
+            Hit::GitPeek(hit) => self.peek_hit(hit),
+            Hit::QuickFix(index) => self.choose_fix(index),
+            Hit::Hover => self.press_card(x, y, extend, clicks),
+            Hit::HoverAct(act) => self.hover_act(act),
+            Hit::PickRow(row) if self.picker_open() => self.take_pick(row),
+            Hit::PickRow(row) => self.pick_completion(row),
+            Hit::PickClose => self.language.picker = None,
+            Hit::Conflict(pane, line, resolution) => self.resolve_conflict(pane, line, resolution),
             Hit::Tab(pane, view) => {
                 self.workspace.core.activate(pane, view);
                 if clicks == 2 {
@@ -216,6 +238,10 @@ impl Shell {
             Hit::TerminalFind(step) => self.step_terminal_search(i32::from(step)),
             Hit::TerminalFindField => self.focus = Focus::TerminalFind,
             Hit::TerminalRenameField => self.focus = Focus::TerminalRename,
+            Hit::Dock(DockHit::OutputArea) => {
+                self.press_output(x, y);
+                self.drag = Some(Drag::Output);
+            }
             Hit::Dock(hit) => self.dock_click(hit),
             Hit::History(hit) => self.history_click(hit, clicks),
             Hit::CommitField => self.focus = Focus::Commit,
@@ -225,7 +251,10 @@ impl Shell {
             Hit::ChangeTick(entry) => self.tick_change(entry),
             Hit::ChangeAct(entry, act) => self.act_on_change(entry, act),
             Hit::ChangesHeader => self.fold_changes(),
-            Hit::ChangesTree => self.git.tree = !self.git.tree,
+            Hit::ChangesTree => {
+                self.git.tree = !self.git.tree;
+                self.keep_git_choices();
+            }
             Hit::ChangesTick => self.tick_all(),
             Hit::Folder(row) => self.fold_folder(row),
             Hit::FolderDiscard(row) => self.discard_folder(row),
@@ -243,7 +272,10 @@ impl Shell {
             Hit::DiffOpenChanges(pane, section) => self.open_diff_changes(pane, section),
             Hit::DiffHeading(pane, section) => self.fold_diff(pane, section),
             Hit::DiffFoldAll(pane) => self.fold_all_diffs(pane),
-            Hit::DiffLink => self.git.link = !self.git.link,
+            Hit::DiffLink => {
+                self.git.link = !self.git.link;
+                self.keep_git_choices();
+            }
             Hit::DiffLayout(split) => self.set_diff_layout(split),
             Hit::DiffStep(pane, down) => self.step_change(pane, down),
             Hit::DiffColumn(pane, side) => self.press_diff(pane, side, x, y, extend, clicks),
@@ -380,6 +412,9 @@ impl Shell {
             map.source_line(self.code.row_at(&map, view, y))
         });
         let blocks = self.blocks(pane);
+        if line.is_some_and(|line| self.press_change_bar(pane, x, line)) {
+            return;
+        }
         match line {
             Some(line) if blocks.iter().any(|block| block.0 == line) => self.toggle_fold(pane, line),
             _ => self.press_text(pane, x, y, extend, clicks),
@@ -418,6 +453,10 @@ impl Shell {
     pub(super) fn moved(&mut self, x: f32, y: f32) -> bool {
         let before = self.hits.at(self.pointer.0, self.pointer.1);
         self.pointer = (x, y);
+        if self.drag == Some(Drag::CardText) {
+            self.drag_card(x, y);
+            return true;
+        }
         if self.drag_widget(x, y, PointerPhase::Move) || self.surface_moved(x, y, false) {
             return true;
         }
@@ -460,6 +499,9 @@ impl Shell {
                 let min = crate::domain::pane_layout::MinSize { width: 160.0, height: 100.0 };
                 self.workspace.core.layout_mut().resize(&sash, position, min)
             }
+            Some(Drag::Output) => self.drag_output(x, y),
+            // Taken up where the pointer is noted.
+            Some(Drag::CardText) => true,
             Some(Drag::Field) => {
                 if let Some(field) = self.field() {
                     field.drag(x, y);

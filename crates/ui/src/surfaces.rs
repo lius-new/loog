@@ -1931,91 +1931,112 @@ pub fn palette(
         let r = Rect::new(x + 1.0, down, width - 2.0, PALETTE_ROW);
         down += PALETTE_ROW;
         rows.push(r);
-        let look = hot(ui, place_id(r, 8), one.title, r);
-        row_fill(c, ui, r, 0.0, look, one.marked.then_some(Mark::Selected));
-        if one.marked {
-            c.round(Rect::new(r.x, r.y + 3.0, 2.0, r.h - 6.0), 1.0, t.primary);
-        }
-        let y = line_top(r, size);
-        let mut left = r.x + 13.0 + f32::from(one.depth) * 14.0;
-        if let Some(open) = one.open {
-            let _ = open;
-            arrows.push((index, left + 6.0, r.y + r.h * 0.5));
-            left += 18.0;
-        }
-        let mut right = r.x + r.w - 13.0;
-        if let Some(source) = one.source {
-            let chip = Rect::new(left, r.y + 5.0, 16.0, 16.0);
-            let tint = one.tint.unwrap_or(t.primary);
-            c.round(chip, t.radius, tint.with_alpha(40));
-            let wide = c.text_width(10.0, source);
-            c.text(chip.x + (16.0 - wide) * 0.5, line_top(chip, 10.0), 10.0, tint, source);
-            left += 26.0;
-        } else if one.slot {
-            slots.push((index, left + 8.0, r.y + r.h * 0.5));
-            left += 26.0;
-        }
-        // It comes and goes with the pointer on the row.
-        if let Some(hint) = one.action.filter(|_| look.glow > 0.0) {
-            let w = c.text_width(12.0, hint) + 16.0;
-            let at = Rect::new(right - w + 6.0, r.y + 3.0, w, r.h - 6.0);
-            c.opacity(look.glow, |c| {
-                framed(c, &t, at, t.radius, t.card);
-                c.text(at.x + 8.0, y, 12.0, inks.dim, hint);
-            });
-            right = at.x - 8.0;
-            actions.push((index, at));
-        }
-        // Each key of a shortcut on its own cap.
-        if !one.keys.is_empty() {
-            for key in one.keys.iter().rev() {
-                let wide = c.text_width(11.0, key) + 10.0;
-                let cap = Rect::new(right - wide, r.y + 4.0, wide, 18.0);
-                framed(c, &t, cap, t.radius, t.background);
-                c.text(cap.x + 5.0, line_top(cap, 11.0), 11.0, t.muted_foreground, key);
-                right -= wide + 4.0;
-            }
-            right -= 8.0;
-        }
-        if let Some(word) = one.trailing.filter(|word| !word.is_empty() && one.keys.is_empty()) {
-            let w = c.text_width(11.0, word);
-            let ink = if one.accented { t.primary } else { inks.faint };
-            c.text(right - w, line_top(r, 11.0), 11.0, ink, word);
-            right -= w + 12.0;
-        }
-        let room = right - left;
-        let color = if one.dim { inks.faint } else { t.foreground };
-        if one.matched.is_empty() || c.text_width(size, one.title) > room {
-            c.text_fit(left, y, room, size, color, one.title);
-        } else {
-            // The matched characters are drawn apart from the rest.
-            let (mut x, mut from) = (left, 0);
-            let ends: Vec<(usize, bool)> = one.title.char_indices().enumerate().map(|(place, (at, _))| (at, one.matched.contains(&place))).collect();
-            for (place, &(at, lit)) in ends.iter().enumerate() {
-                let to = ends.get(place + 1).map_or(one.title.len(), |next| next.0);
-                if ends.get(place + 1).is_some_and(|next| next.1 == lit) {
-                    continue;
-                }
-                let _ = at;
-                let run = &one.title[from..to];
-                if lit {
-                    c.font(Font::BOLD, |c| c.text(x, y, size, t.primary, run));
-                } else {
-                    c.text(x, y, size, color, run);
-                }
-                x += c.text_width(size, run);
-                from = to;
-            }
-        }
-        let used = c.text_width(size, one.title) + 16.0;
-        if room - used > 40.0 {
-            c.text_fit(left + used, y, room - used, 12.0, inks.faint, one.detail);
-        }
+        let drawn = command_row(c, ui, inks, r, one);
+        actions.extend(drawn.action.map(|at| (index, at)));
+        slots.extend(drawn.slot.map(|(x, y)| (index, x, y)));
+        arrows.extend(drawn.arrow.map(|(x, y)| (index, x, y)));
     }
     let end = (x + width - 14.0, top + QUERY * 0.5);
     PalettePlace { area, field, rows, actions, slots, arrows, end }
 }
 
+/// Where a row of [`command_row`] left room for the caller's own marks.
+#[derive(Default)]
+pub struct CommandPlace {
+    pub action: Option<Rect>,
+    pub slot: Option<(f32, f32)>,
+    pub arrow: Option<(f32, f32)>,
+}
+
+/// One row of a list of commands: its mark, chip, title with the matched
+/// characters lit, tag, detail and what stands at its end.
+pub fn command_row(c: &mut Canvas<'_>, ui: &mut Ui, inks: &Inks, r: Rect, one: &Command<'_>) -> CommandPlace {
+    let t = ui.theme;
+    let size = t.text;
+    let mut drawn = CommandPlace::default();
+    let look = hot(ui, place_id(r, 8), one.title, r);
+    row_fill(c, ui, r, 0.0, look, one.marked.then_some(Mark::Selected));
+    if one.marked {
+        c.round(Rect::new(r.x, r.y + 3.0, 2.0, r.h - 6.0), 1.0, t.primary);
+    }
+    let y = line_top(r, size);
+    let mut left = r.x + 13.0 + f32::from(one.depth) * 14.0;
+    if let Some(open) = one.open {
+        let _ = open;
+        drawn.arrow = Some((left + 6.0, r.y + r.h * 0.5));
+        left += 18.0;
+    }
+    let mut right = r.x + r.w - 13.0;
+    if let Some(source) = one.source {
+        let chip = Rect::new(left, r.y + 5.0, 16.0, 16.0);
+        let tint = one.tint.unwrap_or(t.primary);
+        c.round(chip, t.radius, tint.with_alpha(40));
+        let wide = c.text_width(10.0, source);
+        c.text(chip.x + (16.0 - wide) * 0.5, line_top(chip, 10.0), 10.0, tint, source);
+        left += 26.0;
+    } else if one.slot {
+        drawn.slot = Some((left + 8.0, r.y + r.h * 0.5));
+        left += 26.0;
+    }
+    // It comes and goes with the pointer on the row.
+    if let Some(hint) = one.action.filter(|_| look.glow > 0.0) {
+        let w = c.text_width(12.0, hint) + 16.0;
+        let at = Rect::new(right - w + 6.0, r.y + 3.0, w, r.h - 6.0);
+        c.opacity(look.glow, |c| {
+            framed(c, &t, at, t.radius, t.card);
+            c.text(at.x + 8.0, y, 12.0, inks.dim, hint);
+        });
+        right = at.x - 8.0;
+        drawn.action = Some(at);
+    }
+    // Each key of a shortcut on its own cap.
+    if !one.keys.is_empty() {
+        for key in one.keys.iter().rev() {
+            let wide = c.text_width(11.0, key) + 10.0;
+            let cap = Rect::new(right - wide, r.y + 4.0, wide, 18.0);
+            framed(c, &t, cap, t.radius, t.background);
+            c.text(cap.x + 5.0, line_top(cap, 11.0), 11.0, t.muted_foreground, key);
+            right -= wide + 4.0;
+        }
+        right -= 8.0;
+    }
+    if let Some(word) = one.trailing.filter(|word| !word.is_empty() && one.keys.is_empty()) {
+        let w = c.text_width(11.0, word).min((right - left) * 0.6);
+        let ink = if one.accented { t.primary } else { inks.faint };
+        c.text_fit(right - w, line_top(r, 11.0), w + 1.0, 11.0, ink, word);
+        right -= w + 12.0;
+    }
+    let room = right - left;
+    let color = if one.dim { inks.faint } else { t.foreground };
+    if one.matched.is_empty() || c.text_width(size, one.title) > room {
+        c.text_fit(left, y, room, size, color, one.title);
+    } else {
+        // The matched characters are drawn apart from the rest.
+        let (mut x, mut from) = (left, 0);
+        let ends: Vec<(usize, bool)> = one.title.char_indices().enumerate().map(|(place, (at, _))| (at, one.matched.contains(&place))).collect();
+        for (place, &(at, lit)) in ends.iter().enumerate() {
+            let to = ends.get(place + 1).map_or(one.title.len(), |next| next.0);
+            if ends.get(place + 1).is_some_and(|next| next.1 == lit) {
+                continue;
+            }
+            let _ = at;
+            let run = &one.title[from..to];
+            if lit {
+                c.font(Font::BOLD, |c| c.text(x, y, size, t.primary, run));
+            } else {
+                c.text(x, y, size, color, run);
+            }
+            x += c.text_width(size, run);
+            from = to;
+        }
+    }
+    let mut used = c.text_width(size, one.title);
+    used += 16.0;
+    if room - used > 40.0 {
+        c.text_fit(left + used, y, room - used, 12.0, inks.faint, one.detail);
+    }
+    drawn
+}
 
 #[cfg(test)]
 mod hover_panel_tests {

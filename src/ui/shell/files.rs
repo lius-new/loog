@@ -15,8 +15,6 @@ pub(crate) enum Naming {
     File(PathBuf),
     Folder(PathBuf),
     Rename(PathBuf),
-    /// A new name for the symbol now called this.
-    Symbol(String),
     /// The address of a repository to clone.
     Clone,
     /// A branch made from the current commit.
@@ -27,8 +25,6 @@ pub(crate) enum Naming {
     Setting(Box<crate::features::extensions::settings::Shown>),
     /// The line of the file to go to.
     Line,
-    /// What to look for among the symbols of the workspace.
-    WorkspaceSymbol,
 }
 
 #[derive(Clone)]
@@ -44,7 +40,6 @@ impl Shell {
         let mut field = Field::default();
         let current = match &naming {
             Naming::Rename(path) => Some(file_name(path)),
-            Naming::Symbol(name) => Some(name.clone()),
             Naming::Setting(shown) => shown.value.as_str().map(str::to_owned),
             _ => None,
         };
@@ -83,14 +78,9 @@ impl Shell {
         if name.is_empty() {
             return;
         }
-        if matches!(prompt.naming, Naming::Line | Naming::WorkspaceSymbol) {
-            let line = prompt.naming == Naming::Line;
+        if prompt.naming == Naming::Line {
             self.prompt = None;
-            if line {
-                self.go_to_line(&name);
-            } else {
-                self.find_workspace_symbols(&name);
-            }
+            self.go_to_line(&name);
             return;
         }
         let naming = prompt.naming.clone();
@@ -98,18 +88,10 @@ impl Shell {
             self.accept_ref_name(naming, name);
             return;
         }
-        if let Naming::Symbol(old) = &naming {
-            let unchanged = *old == name;
-            self.prompt = None;
-            if !unchanged {
-                self.rename_symbol(name);
-            }
-            return;
-        }
         let target = match &naming {
             Naming::File(folder) | Naming::Folder(folder) => folder.join(&name),
             Naming::Rename(path) => path.with_file_name(&name),
-            Naming::Symbol(_) | Naming::Clone | Naming::Branch | Naming::Tag(_) | Naming::Setting(_) | Naming::Line | Naming::WorkspaceSymbol => return,
+            Naming::Clone | Naming::Branch | Naming::Tag(_) | Naming::Setting(_) | Naming::Line => return,
         };
         let unchanged = matches!(&naming, Naming::Rename(path) if *path == target);
         // A rename that only changes the case of a letter finds itself.
@@ -129,7 +111,7 @@ impl Shell {
             Naming::File(_) => files.create_file(&target),
             Naming::Folder(_) => files.create_folder(&target),
             Naming::Rename(path) => files.rename(path, &target),
-            Naming::Symbol(_) | Naming::Clone | Naming::Branch | Naming::Tag(_) | Naming::Setting(_) | Naming::Line | Naming::WorkspaceSymbol => return,
+            Naming::Clone | Naming::Branch | Naming::Tag(_) | Naming::Setting(_) | Naming::Line => return,
         };
         self.prompt = None;
         if let Err(error) = done {
@@ -240,13 +222,11 @@ impl Shell {
             Naming::File(_) => tr("Name of the new file"),
             Naming::Folder(_) => tr("Name of the new folder"),
             Naming::Rename(_) => tr("New name"),
-            Naming::Symbol(_) => tr("Rename this symbol to"),
             Naming::Clone => tr("Clone Repository..."),
             Naming::Branch => tr("Name of the new branch"),
             Naming::Tag(_) => tr("Name of the new tag"),
             Naming::Setting(shown) => shown.decl.title.as_deref().unwrap_or(&shown.decl.key),
             Naming::Line => tr("Go to line, or line:column"),
-            Naming::WorkspaceSymbol => tr("Search symbols in the workspace"),
         };
         canvas.text(area.x + 12.0, area.y + 10.0, 12.0, c().text_dim, title);
         let field = Rect::new(area.x + 8.0, area.y + 32.0, width - 16.0, 30.0);

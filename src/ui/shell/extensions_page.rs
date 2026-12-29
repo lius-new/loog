@@ -529,7 +529,7 @@ impl Shell {
         };
         let scroll = self.pages.extensions.detail_scroll;
         let markdown = self.settings.markdown;
-        let set = Type { body: UI_SIZE, leading: f32::from(markdown.line_height) * UI_SIZE / f32::from(markdown.font_size) };
+        let set = Type { body: UI_SIZE, leading: f32::from(markdown.line_height) * UI_SIZE / f32::from(markdown.font_size), card: false };
         let code = &mut self.code;
         let mut height = 0.0;
         canvas.clip(inside, |canvas| {

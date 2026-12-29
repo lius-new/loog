@@ -398,6 +398,10 @@ impl ExtensionHost {
         Ok(id)
     }
 
+    pub(crate) fn snippet_sets(&self, language: &str) -> Vec<(u64, Vec<serde_json::Value>)> {
+        self.inner.service.lock().unwrap().snippet_sets(language)
+    }
+
     pub(crate) fn commands(&self) -> Vec<(String, String)> {
         self.inner.service.lock().unwrap().commands()
     }

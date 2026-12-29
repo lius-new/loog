@@ -175,6 +175,7 @@ impl Shell {
         self.draw_free(canvas);
         self.draw_terminal_map(canvas);
         self.draw_carry(canvas);
+        self.draw_change_peek(canvas);
         self.draw_language(canvas);
         self.draw_notice_line(canvas);
         self.draw_status(canvas);
@@ -257,6 +258,7 @@ impl Shell {
             Some(Drag::OutlineSplit) => Some(Hit::Outline(OutlineHit::Split)),
             Some(Drag::TerminalSplit(left, right)) => Some(Hit::TerminalSplitSash(left, right)),
             Some(Drag::Text(pane)) => Some(Hit::Code(pane)),
+            Some(Drag::CardText) => Some(Hit::Hover),
             // What else is dragged keeps the arrow wherever it goes.
             Some(_) => None,
             None => self.hits.at(self.pointer.0, self.pointer.1),
@@ -270,6 +272,26 @@ impl Shell {
             Some(Hit::SearchTool(SearchTool::Split) | Hit::Outline(OutlineHit::Split) | Hit::TerminalSash | Hit::HistorySash(2)) => canvas.cursor(Cursor::ResizeVertical),
             Some(Hit::HistorySash(_)) => canvas.cursor(Cursor::ResizeHorizontal),
             Some(Hit::GitSash | Hit::DiffSash | Hit::TerminalSplitSash(..)) => canvas.cursor(Cursor::ResizeHorizontal),
+            // Words that can be selected.
+            Some(Hit::Hover) if self.drag == Some(Drag::CardText) || self.over_card_words() => canvas.cursor(Cursor::Text),
+            // What a press does something on, in what is open over the window.
+            Some(
+                Hit::PickRow(_)
+                | Hit::PickClose
+                | Hit::HoverAct(_)
+                | Hit::QuickFix(_)
+                | Hit::Lightbulb
+                | Hit::GitPeek(_)
+                | Hit::PaletteRow(_)
+                | Hit::PaletteAction(_)
+                | Hit::MenuRow(_)
+                | Hit::SubRow(..)
+                | Hit::MenuForget(_)
+                | Hit::Highlighting(HighlightHit::ToggleMore | HighlightHit::Install(_) | HighlightHit::Extensions)
+                | Hit::Services(_)
+                | Hit::DialogButton(_),
+            ) => canvas.cursor(Cursor::Pointer),
+            Some(Hit::Notice(hit)) if !matches!(hit, notices::NoticeHit::Panel | notices::NoticeHit::Line) => canvas.cursor(Cursor::Pointer),
             // Text to select, or a link a click opens.
             Some(Hit::TerminalGrid(id)) => {
                 let linked = self.terminals.handle(id).is_some_and(|terminal| {
@@ -322,7 +344,8 @@ impl Shell {
         icons::draw(canvas, icondata::VsChevronDown, button.x + button.w - 14.0, middle, 12.0, c().text_muted);
         self.hits.push(button, Hit::Menu);
         let update = self.draw_update_button(canvas, width - WINDOW_BUTTON * 4.0);
-        self.draw_path(canvas, button.x + button.w + 8.0, width - WINDOW_BUTTON * 4.0 - 8.0 - update);
+        let restricted = self.draw_restricted(canvas, width - WINDOW_BUTTON * 4.0 - update);
+        self.draw_path(canvas, button.x + button.w + 8.0, width - WINDOW_BUTTON * 4.0 - 8.0 - update - restricted);
 
         let toggle = Rect::new(width - WINDOW_BUTTON * 4.0, 0.0, WINDOW_BUTTON, TITLE_H - 1.0);
         let square = loog_ui::forms::ButtonStyle { radius: Some(0.0), ..super::controls::quiet() };
@@ -352,6 +375,24 @@ impl Shell {
             icons::draw(canvas, icon, button.x + 18.0, middle, 16.0, ink);
             self.hits.push(button, target);
         }
+    }
+
+    /// Says which folders nothing runs in, and asks again when clicked. Ends
+    /// at `right`; returns the width it took.
+    fn draw_restricted(&mut self, canvas: &mut Canvas<'_>, right: f32) -> f32 {
+        let declined = self.restricted();
+        let Some(first) = declined.first() else { return 0.0 };
+        let label = if declined.len() == 1 {
+            tr_with("{name} is restricted. Decide again", &[("name", &file_name(first))])
+        } else {
+            tr_with("{count} folders are restricted. Decide again", &[("count", &declined.len().to_string())])
+        };
+        let wide = canvas.text_width(UI_SIZE, &label);
+        let button = Rect::new(right - wide - 32.0, TITLE_H * 0.5 - 12.0, wide + 24.0, 24.0);
+        super::controls::styled_face(canvas, &mut self.controls.ui, button, "", super::controls::quiet());
+        canvas.text(button.x + 12.0, text_top(button, UI_SIZE), UI_SIZE, c().warning, &label);
+        self.hits.push(button, Hit::Restricted);
+        wide + 32.0
     }
 
     /// Where the file being edited is, folder by folder.
@@ -694,13 +735,17 @@ impl Shell {
         let focused = self.workspace.active_pane() == pane && self.focus == Focus::Text && !self.covered();
         let marks = match &self.find {
             Some(find) if self.workspace.active_pane() == pane => find.matches.clone(),
-            _ => self.highlights(pane),
+            _ => self.tinted(pane),
         };
         let underlines = self.underlines(pane);
+        self.git.follow_file(self.workspace.active_path().map(Path::to_path_buf));
+        self.mark_git(pane);
+        self.code.conflicts = self.conflicts_of(pane);
         let composing = Composing { text: &self.composing.0, caret: self.composing.1 };
         let settings = self.editor_settings(pane);
         self.code.indent = settings.indent_guides.then_some(if settings.use_tabs { settings.tab_width } else { settings.indent_size }.max(1));
         self.code.tab = settings.tab_width.max(1);
+        self.code.link = self.link_in(pane);
         self.code.caret.now = self.controls.ui.time;
         // Several carets move as one and a selection follows the pointer:
         // neither travels. A click does.
@@ -752,6 +797,19 @@ impl Shell {
             let height = area.y + pin.top + line_height - top;
             self.hits.push(Rect::new(area.x, top, area.w, height), Hit::Pinned(pane, pin.line));
         }
+        if let Some(line) = self.bulb_line(pane) {
+            if let Some(editor) = self.workspace.editor(pane) {
+                let row = map.row_of(editor.buffer(), editor.buffer().line_start(line));
+                let top = area.y + row as f32 * line_height - view.scroll.1;
+                if top >= area.y && top + line_height <= area.y + area.h {
+                    let spot = Rect::new(area.x, top, 16.0, line_height);
+                    icons::draw(canvas, icondata::VsLightbulb, spot.x + 8.0, top + line_height * 0.5, 13.0, c().warning);
+                    self.hits.push(spot, Hit::Lightbulb);
+                }
+            }
+        }
+        self.draw_conflict_actions(canvas, pane, area);
+        self.draw_rulers(canvas, pane, area, &map, content, &marks, &underlines);
         let name = loog_ui::core::id(&format!("bar code {pane:?}"));
         let next = scroll_bar(canvas, &mut self.controls.ui, name, area, content, view.scroll.1, false);
         let name = loog_ui::core::id(&format!("bar code across {pane:?}"));
@@ -1022,7 +1080,9 @@ impl Shell {
             self.dialog_leaving = self.dialog.clone();
         }
         let Some(dialog) = self.dialog_leaving.clone() else { return };
-        let width = 420.0_f32.min(self.window.0 - 32.0);
+        // A question with something to read is wider.
+        let wide = if dialog.message.contains('\n') { 540.0_f32 } else { 420.0 };
+        let width = wide.min(self.window.0 - 32.0);
         // A link's question also lists what it would hand over.
         let lines = dialog
             .buttons
@@ -1032,13 +1092,19 @@ impl Shell {
                 _ => None,
             })
             .unwrap_or_default();
-        let tall = 140.0 + lines.len() as f32 * 18.0;
+        // A long message, such as one naming a deep folder, makes the box taller.
+        let measure = Rect::new(0.0, 0.0, width - 40.0, 0.0);
+        let said = canvas.paragraph(measure, UI_SIZE, c().text_muted, Default::default(), &dialog.message);
+        let tall = (said + 108.0).max(140.0) + lines.len() as f32 * 18.0;
         let area = Rect::new((self.window.0 - width) * 0.5, (self.window.1 - tall) * 0.4, width, tall);
         let there = self.draw_modal(canvas, "dialog", area, true, open, |shell, canvas| {
             shell.hits.push(area, Hit::Palette);
-            heading(canvas, &shell.controls.ui, area.inset(20.0), &dialog.title, &dialog.message);
+            let inner = area.inset(20.0);
+            heading(canvas, &shell.controls.ui, inner, &dialog.title, "");
+            let room = Rect::new(inner.x, inner.y + 30.0, inner.w, said);
+            canvas.paragraph(room, UI_SIZE, c().text_muted, Default::default(), &dialog.message);
             for (at, line) in lines.iter().enumerate() {
-                let y = area.y + 76.0 + at as f32 * 18.0;
+                let y = area.y + 58.0 + said.max(18.0) + at as f32 * 18.0;
                 canvas.text_fit(area.x + 20.0, y, width - 40.0, 12.0, c().text_muted, line);
             }
             let mut right = area.x + width - 16.0;

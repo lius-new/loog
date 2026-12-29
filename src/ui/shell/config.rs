@@ -25,6 +25,16 @@ impl Shell {
         theme::set(settings.theme);
         self.code.whitespace = settings.editor.show_whitespace;
         self.code.brackets = settings.editor.match_brackets;
+        // A choice made in the panels holds until its setting is changed.
+        if settings.git_split_diff != self.settings.git_split_diff {
+            self.set_diff_layout(settings.git_split_diff);
+        }
+        if settings.git_tree_view != self.settings.git_tree_view {
+            self.git.tree = settings.git_tree_view;
+        }
+        if settings.git_diff_change_highlight != self.settings.git_diff_change_highlight {
+            self.git.link = settings.git_diff_change_highlight;
+        }
         self.settings = settings.clone();
         self.language.apply(&settings.language_features);
         if let Some(services) = &mut self.language.services {
@@ -36,6 +46,18 @@ impl Shell {
         self.read_projects();
         self.terminals.shell = settings.default_shell;
         self.terminals.set_profiles(settings.terminal_profiles.clone());
+    }
+
+    /// Remembers how Source Control was last looked at, in the settings.
+    pub(super) fn keep_git_choices(&mut self) {
+        self.settings.git_split_diff = self.git.split;
+        self.settings.git_tree_view = self.git.tree;
+        self.settings.git_diff_change_highlight = self.git.link;
+        if let Some(path) = &self.settings_file {
+            if let Err(error) = settings_filesystem::save_at(path, &self.settings) {
+                self.tell(Severity::Error, tr_with("The setting was not saved: {error}", &[("error", &error.to_string())]));
+            }
+        }
     }
 
     pub(super) fn reload_keymap(&mut self) {

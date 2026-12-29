@@ -28,19 +28,23 @@ pub struct Font {
     pub bold: bool,
     pub italic: bool,
     pub mono: bool,
+    /// The proportional face, for words read as words.
+    pub sans: bool,
     pub underline: bool,
     pub strike: bool,
 }
 
 impl Font {
-    pub const BOLD: Font = Font { bold: true, italic: false, mono: false, underline: false, strike: false };
-    pub const ITALIC: Font = Font { bold: false, italic: true, mono: false, underline: false, strike: false };
-    pub const MONO: Font = Font { bold: false, italic: false, mono: true, underline: false, strike: false };
-    pub const UNDERLINE: Font = Font { bold: false, italic: false, mono: false, underline: true, strike: false };
+    pub const BOLD: Font = Font { bold: true, italic: false, mono: false, sans: false, underline: false, strike: false };
+    pub const ITALIC: Font = Font { bold: false, italic: true, mono: false, sans: false, underline: false, strike: false };
+    pub const MONO: Font = Font { bold: false, italic: false, mono: true, sans: false, underline: false, strike: false };
+    pub const UNDERLINE: Font = Font { bold: false, italic: false, mono: false, sans: false, underline: true, strike: false };
+    pub const SANS: Font = Font { bold: false, italic: false, mono: false, sans: true, underline: false, strike: false };
+    pub const SANS_BOLD: Font = Font { bold: true, italic: false, mono: false, sans: true, underline: false, strike: false };
 
-    /// Bold, italic and mono as bits 0 to 2.
+    /// Bold, italic, mono and sans as bits 0 to 3.
     pub fn face_bits(self) -> u8 {
-        u8::from(self.bold) | u8::from(self.italic) << 1 | u8::from(self.mono) << 2
+        u8::from(self.bold) | u8::from(self.italic) << 1 | u8::from(self.mono) << 2 | u8::from(self.sans) << 3
     }
 }
 
@@ -200,7 +204,7 @@ impl Atlas {
             | u64::from(amount) << 37
             | tag << 53
             | u64::from(self.font.face_bits()) << 55
-            | u64::from(quarters) << 58;
+            | u64::from(quarters) << 59;
         if let Some(g) = self.glyphs.get(&key) {
             return *g;
         }
