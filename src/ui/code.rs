@@ -576,15 +576,15 @@ impl Code {
         // Where it is in the text, which scrolling does not change.
         let (left, top) = (view.area.x - view.scroll.0, view.area.y - view.scroll.1);
         let within = Within { pane, text: buffer.snapshot_identity(), version: buffer.version() };
-        let (at, on) = self.caret.place(canvas, within, (lead.x - left, lead.y - top));
-        if !on {
-            return;
-        }
+        let shown = self.caret.place(canvas, within, Rect::new(lead.x - left, lead.y - top, lead.w, lead.h));
         canvas.clip(text_area, |canvas| {
+            // The others blink with the first and stay where they are.
             for &(index, caret) in carets {
-                let caret = if index == 0 { Rect::new(left + at.0, top + at.1, caret.w, caret.h) } else { caret };
-                canvas.fill(caret, c().text_bright);
+                if index != 0 && shown.visible() {
+                    canvas.fill(caret, c().text_bright);
+                }
             }
+            shown.paint(canvas, left, top, c().text_bright);
         });
     }
 }

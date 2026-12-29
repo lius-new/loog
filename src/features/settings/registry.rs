@@ -380,6 +380,8 @@ macro_rules! number {
     };
 }
 
+const CARET_MOTIONS: &[(&str, &str)] = &[("glide", "Glide"), ("trail", "Trail"), ("spring", "Spring"), ("arc", "Arc")];
+const CARET_BLINKS: &[(&str, &str)] = &[("blink", "Blink"), ("breathe", "Breathe")];
 const COMPLETION_KEYS: &[(&str, &str)] = &[
     ("enter_and_tab", "Enter and Tab"),
     ("enter", "Enter"),
@@ -448,6 +450,54 @@ static DEFS: &[Def] = &[
         Editor,
         "Text",
         smooth_caret
+    ),
+    Def {
+        key: "caret_motion",
+        label: "Caret movement style",
+        desc: "How the caret travels when smooth movement is on.",
+        area: Area::Editor,
+        group: "Text",
+        kind: Kind::Choice(CARET_MOTIONS),
+        get: |s| Value::Text(serde_name(&s.caret_motion)),
+        set: |s, v| {
+            if let Value::Text(name) = v {
+                if let Some(chosen) = from_serde_name(&name) {
+                    s.caret_motion = chosen;
+                }
+            }
+        },
+    },
+    Def {
+        key: "caret_blink",
+        label: "Caret blinking",
+        desc: "How the resting caret blinks.",
+        area: Area::Editor,
+        group: "Text",
+        kind: Kind::Choice(CARET_BLINKS),
+        get: |s| Value::Text(serde_name(&s.caret_blink)),
+        set: |s, v| {
+            if let Value::Text(name) = v {
+                if let Some(chosen) = from_serde_name(&name) {
+                    s.caret_blink = chosen;
+                }
+            }
+        },
+    },
+    switch!(
+        "caret_squash",
+        "Caret squash and stretch",
+        "Stretch the caret in flight and flatten it where it lands.",
+        Editor,
+        "Text",
+        caret_squash
+    ),
+    switch!(
+        "caret_landing",
+        "Caret landing ring",
+        "Ring the place the caret jumped far to.",
+        Editor,
+        "Text",
+        caret_landing
     ),
     switch!(
         "editor.soft_wrap",

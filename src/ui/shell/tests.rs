@@ -2667,3 +2667,67 @@ fn the_caret_glides_to_where_it_is_sent_and_blinks_there() {
     assert!(first == there && midway == there);
     assert!(there != hidden);
 }
+
+#[test]
+fn the_caret_travels_breathes_and_rings_in_the_chosen_manner() {
+    use crate::features::settings::rules::{CaretBlink, CaretMotionStyle};
+    let folder = Folder::new("caret-manners");
+    let line = "let value = compute(first, second); // somewhere to go\n";
+    std::fs::write(folder.0.join("lines.rs"), line.repeat(30)).unwrap();
+    let mut shell = shell();
+    let mut view = Offscreen::new(1100, 640, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.join("lines.rs"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+
+    let mut at = 1000.0;
+    let mut pictures = |shell: &mut Shell, name: &str| {
+        at += 10.0;
+        for _ in 0..12 {
+            chord(shell, Key::Down, false, false);
+        }
+        chord(shell, Key::End, false, false);
+        let taken = [0.0, 0.07, 0.34, 1.5].map(|after| {
+            view.frame(shell, at + after).unwrap();
+            if after == 0.07 {
+                shot(&view, name);
+            }
+            view.pixels().unwrap()
+        });
+        chord(shell, Key::Home, true, false);
+        view.frame(shell, at + 5.0).unwrap();
+        view.frame(shell, at + 6.0).unwrap();
+        taken
+    };
+    let mut ways = Vec::new();
+    for (style, name) in [
+        (CaretMotionStyle::Glide, "caret-glide"),
+        (CaretMotionStyle::Trail, "caret-trail"),
+        (CaretMotionStyle::Spring, "caret-spring"),
+        (CaretMotionStyle::Arc, "caret-arc"),
+    ] {
+        shell.settings.caret_motion = style;
+        let [_, midway, ..] = pictures(&mut shell, name);
+        assert!(!ways.contains(&midway), "{name} looks like another");
+        ways.push(midway);
+    }
+
+    let [_, plain, landed, _] = pictures(&mut shell, "caret-plain");
+    shell.settings.caret_squash = true;
+    let [_, squashed, ..] = pictures(&mut shell, "caret-squash");
+    assert!(plain != squashed);
+    shell.settings.caret_squash = false;
+    shell.settings.caret_landing = true;
+    let [.., ringed, _] = pictures(&mut shell, "caret-ring");
+    assert!(ringed != landed, "no ring where it landed");
+
+    // Breathing, it is part of the way out between one blink and the next.
+    shell.settings.caret_landing = false;
+    shell.settings.caret_blink = CaretBlink::Breathe;
+    let at = 2000.0;
+    chord(&mut shell, Key::Down, false, false);
+    let seen = [0.2, 0.75, 1.2].map(|after| {
+        view.frame(&mut shell, at + after).unwrap();
+        view.pixels().unwrap()
+    });
+    assert!(seen[0] != seen[1] && seen[1] != seen[2] && seen[0] != seen[2]);
+}

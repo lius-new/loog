@@ -36,7 +36,12 @@ const RECENT_FILE: &str = "recent_settings.json";
 
 /// The settings something in the window acts on. The page says so of the rest
 /// rather than offering a control that seems to work.
-const EFFECTIVE: [&str; 25] = [
+const EFFECTIVE: [&str; 30] = [
+    "smooth_caret",
+    "caret_motion",
+    "caret_blink",
+    "caret_squash",
+    "caret_landing",
     "default_shell",
     "editor.fold_by_indent",
     "editor.soft_wrap",

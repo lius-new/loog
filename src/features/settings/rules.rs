@@ -58,6 +58,17 @@ pub struct Settings {
     pub terminal_cursor_blink: bool,
     #[serde(default = "default_true")]
     pub smooth_caret: bool,
+    /// How the caret travels when `smooth_caret` is on.
+    #[serde(default)]
+    pub caret_motion: CaretMotionStyle,
+    #[serde(default)]
+    pub caret_blink: CaretBlink,
+    /// Stretches the caret in flight and flattens it where it lands.
+    #[serde(default)]
+    pub caret_squash: bool,
+    /// Rings the place a caret jumped far to.
+    #[serde(default)]
+    pub caret_landing: bool,
     #[serde(default)]
     pub markdown: super::markdown::MarkdownSettings,
     /// Expand and scroll the file tree to the active editor's file.
@@ -150,6 +161,10 @@ impl Default for Settings {
             terminal_profiles: Vec::new(),
             terminal_cursor_blink: true,
             smooth_caret: true,
+            caret_motion: Default::default(),
+            caret_blink: Default::default(),
+            caret_squash: false,
+            caret_landing: false,
             markdown: Default::default(),
             explorer_auto_reveal: true,
             git_inline_blame: false,
@@ -165,6 +180,28 @@ impl Default for Settings {
             language_features: Default::default(),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaretMotionStyle {
+    #[default]
+    Glide,
+    /// Drawn out along the way, the tail catching up.
+    Trail,
+    /// Past the place and back.
+    Spring,
+    /// Over in an arc.
+    Arc,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaretBlink {
+    #[default]
+    Blink,
+    /// Fading out and in.
+    Breathe,
 }
 
 fn default_true() -> bool {
@@ -482,6 +519,10 @@ mod tests {
             }],
             terminal_cursor_blink: false,
             smooth_caret: false,
+            caret_motion: CaretMotionStyle::Arc,
+            caret_blink: CaretBlink::Breathe,
+            caret_squash: true,
+            caret_landing: true,
             markdown: Default::default(),
             explorer_auto_reveal: false,
             git_inline_blame: true,
