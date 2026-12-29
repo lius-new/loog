@@ -1563,6 +1563,7 @@ fn views_an_extension_shows_are_laid_out_and_answer_the_pointer() {
                 cursor: None,
                 style: Style::default(),
                 control: None,
+                component: None,
                 list: Listing::default(),
             },
             motion: Default::default(),
@@ -2821,4 +2822,85 @@ fn everything_is_read_out_and_reached_from_the_keyboard() {
     assert!(shell.act(text.id, Action::Select { anchor: 0, caret: 2 }));
     let editor = shell.workspace.editor(shell.workspace.active_pane()).unwrap();
     assert_eq!(editor.selected_text(), Some("fn"));
+}
+
+/// The components the example gallery asks for, read from its source, drawn
+/// page by page as the window draws an extension's panel.
+#[test]
+fn the_components_an_extension_asks_for_are_drawn_and_answer() {
+    use crate::features::extensions::ui::*;
+    use loog_extension_host::components::Component;
+    let source = include_str!("../../../examples/extensions/component-gallery/src/lib.rs");
+    let listed: Vec<(Component, f32)> = source
+        .lines()
+        .filter(|line| line.starts_with("    (\"") && line.contains("r#\"") || line.starts_with("    (\"separator\"") || line.starts_with("    (\"spinner\""))
+        .map(|line| {
+            let name = line.split('"').nth(1).unwrap();
+            let props = match line.split_once("r#\"") {
+                Some((_, rest)) => rest.split("\"#").next().unwrap(),
+                None => "{}",
+            };
+            let height: f32 = line.trim_end().trim_end_matches("),").rsplit(", ").next().unwrap().parse().unwrap();
+            (Component::parse(name, props).unwrap_or_else(|error| panic!("{error}")), height)
+        })
+        .collect();
+    assert_eq!(listed.len(), 29);
+
+    let node = |id: u64, parent: Option<u64>, width: f32, height: Option<f32>, component: Option<Component>| FlatNode {
+        node: id,
+        parent,
+        attachment: if parent.is_some() {
+            Attachment::Detached
+        } else {
+            Attachment::Relative { target: "window.overlays".into(), relation: Relation::Append, order: 0 }
+        },
+        properties: Properties {
+            id: format!("n{id}").into(),
+            kind: Kind::Column,
+            text: None,
+            icon: None,
+            foreground: None,
+            background: None,
+            width: Some(width),
+            height,
+            padding: if parent.is_some() { 0.0 } else { 12.0 },
+            gap: if parent.is_some() { 0.0 } else { 14.0 },
+            visible: true,
+            label: None,
+            cursor: None,
+            style: Style::default(),
+            control: None,
+            component: component.map(std::sync::Arc::new),
+            list: Listing::default(),
+        },
+        motion: Default::default(),
+    };
+
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    for (page, chunk) in listed.chunks(5).enumerate() {
+        let mut shell = shell();
+        let mut nodes = vec![node(1, None, 460.0, None, None)];
+        for (at, (component, height)) in chunk.iter().enumerate() {
+            nodes.push(node(at as u64 + 2, Some(1), 436.0, Some(*height), Some(component.clone())));
+        }
+        let mut model = Model::default();
+        model.begin_session(1);
+        model.replace(1, "test.gallery".into(), 1, nodes);
+        shell.widgets.roots = model.roots();
+        frame(&mut view, &mut shell);
+        frame(&mut view, &mut shell);
+        shot(&view, &format!("components-{page}"));
+        assert!(!shell.widgets.parts.is_empty(), "page {page}");
+
+        // The first alert's button is one of the parts, and says so when pressed.
+        if page == 0 {
+            let button = shell.controls.ui.nodes().iter().find(|node| node.name == "Undo").expect("drawn").rect;
+            let (x, y) = (button.x + button.w * 0.5, button.y + button.h * 0.5);
+            shell.event(Event::PointerMove { x, y });
+            shell.event(Event::press(x, y));
+            shell.event(Event::release(x, y));
+            frame(&mut view, &mut shell);
+            assert_eq!(shell.widgets.told, [Payload::Component { action: "action", value: "null".into() }]);
+        }
+    }
 }

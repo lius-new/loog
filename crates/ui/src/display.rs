@@ -624,7 +624,7 @@ pub fn carousel(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, count: usize, 
 pub fn chart(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, labels: &[&str], series: &[(&str, &[f32])]) {
     let t = ui.theme;
     let colours = [t.primary, ui.accent(Color::rgb(0x2563eb)), ui.accent(Color::rgb(0x16a34a))];
-    still(ui, id, Role::Group, "柱状图", r);
+    still(ui, id, Role::Group, "Bar chart", r);
     let top = series.iter().flat_map(|s| s.1.iter()).copied().fold(1.0, f32::max);
     let top = (top / 100.0).ceil() * 100.0;
     let plot = Rect::new(r.x + 40.0, r.y + 8.0, r.w - 48.0, r.h - 52.0);
@@ -658,7 +658,7 @@ pub fn chart(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, labels: &[&str], 
             let bar_now = Rect::new(shape.x, shape.y + shape.h - tall, shape.w, tall);
             c.corners(bar_now, [4.0, 4.0, 0.0, 0.0], &loog_render::Paint::Solid(fill.fade(1.0 - 0.25 * look.glow)));
             if look.hover || look.focused {
-                readout = Some((shape, format!("{name} {series_name}：{value}")));
+                readout = Some((shape, format!("{name} {series_name}: {value}")));
             }
             ring(c, ui, shape, 4.0, look.ring);
         }
@@ -721,7 +721,7 @@ pub fn table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, caption: &str, h
             let trigger = part(id, 500 + row);
             let popup = part(trigger, 100);
             let spot = flip(ui, Rect::new(at.x + at.w - 32.0, y + 2.0, 26.0, 26.0), at);
-            let mut node = Node::new(trigger, Role::Button, &format!("{} 的操作", cells[0]), spot, Behaviour::Open(popup));
+            let mut node = Node::new(trigger, Role::Button, &format!("Actions for {}", cells[0]), spot, Behaviour::Open(popup));
             node.expanded = Some(ui.is_open(popup));
             let look = ui.add(node);
             icon(c, spot, Icon::Dots, 16.0, t.foreground);
@@ -963,7 +963,7 @@ pub fn empty(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, mark: Icon, title
     for (i, action) in actions.iter().enumerate() {
         let variant = if i == 0 { Variant::Default } else { Variant::Outline };
         let style = ButtonStyle { size: Size::Sm, variant, ..Default::default() };
-        let at = flip(ui, Rect::new(x, r.y + 116.0, widths[i], 30.0), r);
+        let at = flip(ui, Rect::new(x, r.y + 130.0, widths[i], 30.0), r);
         if button(c, ui, part(id, i), at, action, style) {
             pressed = Some(i);
         }
@@ -1441,7 +1441,7 @@ pub fn scroll_bar(
 // ---- C54 Separator, C55 Skeleton, C56 Spinner -------------------------------------------
 
 pub fn separator(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect) {
-    still(ui, id, Role::Separator, "分隔线", r);
+    still(ui, id, Role::Separator, "Divider", r);
     let line = if r.w >= r.h { Rect::new(r.x, r.y, r.w, 1.0) } else { Rect::new(r.x, r.y, 1.0, r.h) };
     rule(c, line, ui.theme.border);
 }
@@ -1462,7 +1462,7 @@ pub fn tile(c: &mut Canvas<'_>, r: Rect, radius: f32, name: &str, size: f32, fil
 
 /// A placeholder that breathes while the real thing loads.
 pub fn skeleton(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, radius: f32) {
-    still(ui, id, Role::ProgressBar, "加载中", r);
+    still(ui, id, Role::ProgressBar, "Loading", r);
     let phase = if ui.reduced_motion { 1.0 } else { 0.65 + 0.35 * (ui.time * 3.0).cos() as f32 };
     // High contrast has no in-between shades to breathe through.
     let fill = if ui.high_contrast { ui.theme.muted } else { ui.theme.muted.mix(ui.theme.border, phase) };
@@ -1473,7 +1473,7 @@ pub fn skeleton(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, radius: f32) {
 }
 
 pub fn spinner(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, size: f32) {
-    still(ui, id, Role::ProgressBar, "加载中", Rect::new(x, y, size, size));
+    still(ui, id, Role::ProgressBar, "Loading", Rect::new(x, y, size, size));
     let color = ui.theme.foreground;
     turning(c, ui, x + size * 0.5, y + size * 0.5, size * 0.42, color);
 }

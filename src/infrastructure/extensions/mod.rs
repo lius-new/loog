@@ -134,6 +134,14 @@ pub enum Job {
         node: u64,
         event: CanvasInput,
     },
+    /// What the person did with a component the extension asked for.
+    Component {
+        id: String,
+        generation: u64,
+        node: u64,
+        action: String,
+        value: String,
+    },
     /// What the person did with a windowed list the extension made.
     Rows {
         id: String,
@@ -858,6 +866,20 @@ impl Worker {
                     self.deliver(&id, generation, Vec::new());
                 }
             }
+            Job::Component {
+                id,
+                generation,
+                node,
+                action,
+                value,
+            } => {
+                let delivered = self
+                    .slot(&id, generation)
+                    .map(|slot| slot.instance.deliver_component(node, action, value));
+                if delivered.is_some() {
+                    self.deliver(&id, generation, Vec::new());
+                }
+            }
             Job::Rows {
                 id,
                 generation,
@@ -1533,6 +1555,7 @@ fn round_events(
         || slot.instance.has_notification_events()
         || slot.instance.has_recent_events()
         || slot.instance.has_rows_events()
+        || slot.instance.has_component_events()
         || slot.instance.has_canvas_events()
         || slot.instance.has_selection_events()
         || slot.instance.has_hook_events()

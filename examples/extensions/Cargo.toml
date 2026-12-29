@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["componentize", "modal-keys", "ui-gallery", "command-hub", "task-list"]
+members = ["componentize", "modal-keys", "ui-gallery", "component-gallery", "command-hub", "task-list"]
 
 [workspace.package]
 version = "0.1.0"

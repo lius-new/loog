@@ -279,3 +279,25 @@ interface controls {
     /// Set the control of an owned node; none makes it a plain node again.
     set: func(node: u64, value: option<control>) -> result<_, string>;
 }
+
+/// Draws an owned node as one of the application's components: a card, a chart,
+/// a code block and so on.
+///
+/// The components are not listed in this interface, so that more of them can be
+/// added without changing it: `name` chooses one and `props`, a JSON object,
+/// tells it what to show. A name or a property the application does not know is
+/// an error. The node's size comes from its description; a component drawn in a
+/// node without one takes a size of its own. A component's children are not
+/// shown. The extension holds the state and hears what the person did by
+/// polling.
+interface components {
+    record component { name: string, props: string }
+
+    /// `action` is what was done, such as `press`; `value` is JSON saying to
+    /// which part, or `null`.
+    record event { node: u64, action: string, value: string }
+
+    /// Set the component of an owned node; none makes it a plain node again.
+    set: func(node: u64, value: option<component>) -> result<_, string>;
+    poll: func() -> list<event>;
+}

@@ -244,6 +244,20 @@ impl bindings::loog::ui::controls::Host for HostState {
     }
 }
 
+impl bindings::loog::ui::components::Host for HostState {
+    fn set(&mut self, node: u64, value: Option<bindings::loog::ui::components::Component>) -> Result<(), String> {
+        self.unrestricted("making a component")
+            .map_err(|error| error.message)?;
+        self.ui
+            .set_component(node, value.as_ref().map(|c| (c.name.as_str(), c.props.as_str())))
+            .map_err(|error| error.message)
+    }
+
+    fn poll(&mut self) -> Vec<crate::ComponentEvent> {
+        self.component_events.poll()
+    }
+}
+
 impl bindings::loog::ui::rows::Host for HostState {
     fn configure(&mut self, node: u64, spec: Option<UiRows>) -> Result<(), String> {
         self.unrestricted("making a windowed list")

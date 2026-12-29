@@ -91,7 +91,10 @@ pub use bindings::loog::ui::canvas::{
 };
 pub use commands::{CommandDelivery, CommandRequest};
 pub use runnables::{RunnableChange, RunnableItem};
+mod component_events;
+pub mod components;
 mod list_events;
+pub use bindings::loog::ui::components::Event as ComponentEvent;
 pub use bindings::loog::ui::controls::{
     ButtonRole as ControlButton, CheckState as ControlCheck, Control as UiControl,
     Role as ControlRole,
@@ -126,6 +129,10 @@ pub struct UiNode {
     pub style: Option<UiStyle>,
     /// The application control the node is drawn as, from `loog:ui/controls`.
     pub control: Option<UiControl>,
+    /// The application component the node is drawn as, from `loog:ui/components`.
+    pub component: Option<std::sync::Arc<components::Component>>,
+    /// The length of the component's description, against the tree's budget.
+    pub component_bytes: usize,
     /// Set when the node is a windowed list, from `loog:ui/rows`.
     pub rows: Option<UiRows>,
     /// Which row of its parent list this node is.

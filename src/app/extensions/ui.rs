@@ -239,6 +239,15 @@ impl ExtensionService {
         {
             return vec![];
         }
+        if let Payload::Component { action, value } = &payload {
+            return vec![Effect::Submit(Job::Component {
+                id: origin.owner.to_string(),
+                generation: origin.generation,
+                node: origin.node,
+                action: (*action).to_owned(),
+                value: value.clone(),
+            })];
+        }
         let rows = match payload {
             Payload::Range(first, last) => Some(RowsInput::Range { first, last }),
             Payload::Selected(index) => Some(RowsInput::Selected { index }),
@@ -293,7 +302,8 @@ impl ExtensionService {
             | Payload::Selected(_)
             | Payload::Activated(_)
             | Payload::Pointer { .. }
-            | Payload::Wheel(..) => return vec![],
+            | Payload::Wheel(..)
+            | Payload::Component { .. } => return vec![],
         };
         let entry = self
             .ui_events
@@ -402,6 +412,7 @@ fn flat_node(node: UiNode, public_ids: &std::collections::HashMap<u64, Arc<str>>
             cursor: node.cursor.map(cursor_of),
             style: node.style.as_ref().map(style_of).unwrap_or_default(),
             control: node.control.map(control_of),
+            component: node.component,
             list: Listing {
                 windowed: node.rows.map(|rows| Windowed {
                     count: rows.count,

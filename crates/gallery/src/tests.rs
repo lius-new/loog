@@ -1653,18 +1653,18 @@ fn goal_c43_carousel() {
 fn goal_c44_chart() {
     let mut b = Bench::open("Chart");
     assert!(b.node("二月 桌面").rect.h > b.node("四月 桌面").rect.h, "taller for more");
-    assert!(!b.has("一月 桌面：186"));
+    assert!(!b.has("一月 桌面: 186"));
     b.hover("一月 桌面");
-    assert!(b.has("一月 桌面：186"));
+    assert!(b.has("一月 桌面: 186"));
     b.send(Event::PointerMove { x: 1090.0, y: 710.0 });
-    assert!(!b.has("一月 桌面：186"));
+    assert!(!b.has("一月 桌面: 186"));
     b.tab_to("一月 桌面");
-    assert!(b.has("一月 桌面：186"), "keyboard focus reads it out");
+    assert!(b.has("一月 桌面: 186"), "keyboard focus reads it out");
     b.key(Key::Right);
     assert_eq!(b.focused(), "一月 移动");
     b.key(Key::Right);
     assert_eq!(b.focused(), "二月 桌面");
-    assert!(b.has("二月 桌面：305"));
+    assert!(b.has("二月 桌面: 305"));
     assert_eq!(b.access("二月 桌面").value.as_deref(), Some("305"));
 }
 
@@ -1855,15 +1855,15 @@ fn goal_c54_separator() {
     let all: Vec<Node> = b.app.ui.nodes().iter().filter(|n| n.role == Role::Separator).cloned().collect();
     assert_eq!(all.len(), 3);
     assert_eq!(all.iter().filter(|n| n.rect.w > n.rect.h).count(), 1, "one across, two down");
-    never_focused(&mut b, "分隔线");
+    never_focused(&mut b, "Divider");
 }
 
 #[test]
 fn goal_c55_skeleton() {
     let mut b = Bench::open("Skeleton");
-    let shapes = b.app.ui.nodes().iter().filter(|n| n.name == "加载中").count();
+    let shapes = b.app.ui.nodes().iter().filter(|n| n.name == "Loading").count();
     assert_eq!(shapes, 19, "avatar, lines, card and table");
-    assert_eq!(b.access("加载中").role, Role::ProgressBar);
+    assert_eq!(b.access("Loading").role, Role::ProgressBar);
     assert!(!b.still_for_good(), "it pulses");
     b.app.ui.reduced_motion = true;
     b.app.event(Event::Woken);
@@ -1873,7 +1873,7 @@ fn goal_c55_skeleton() {
 #[test]
 fn goal_c56_spinner() {
     let mut b = Bench::open("Spinner");
-    let sizes: Vec<f32> = b.app.ui.nodes().iter().filter(|n| n.name == "加载中").map(|n| n.rect.w).collect();
+    let sizes: Vec<f32> = b.app.ui.nodes().iter().filter(|n| n.name == "Loading").map(|n| n.rect.w).collect();
     assert_eq!(sizes, [14.0, 20.0, 28.0, 40.0]);
     assert!(b.has("处理中") && b.has("同步中"), "in a button and in a badge");
     assert!(!b.still_for_good());
@@ -1887,10 +1887,10 @@ fn goal_c57_table() {
     let mut b = Bench::open("Table");
     assert!(b.has("INV001 已支付 银行卡 ¥250.00"));
     assert_eq!(b.access("最近的账单").role, Role::Group);
-    b.click("INV001 的操作");
+    b.click("Actions for INV001");
     b.click("删除");
     assert_eq!(b.text("invoices.done"), "INV001：删除");
-    b.tab_to("INV002 的操作");
+    b.tab_to("Actions for INV002");
     b.key(Key::Enter);
     b.key(Key::Enter);
     assert_eq!(b.text("invoices.done"), "INV002：复制编号");
@@ -1916,20 +1916,20 @@ fn goal_c58_typography() {
 fn goal_c59_attachment() {
     let mut b = Bench::open("Attachment");
     let value = |b: &Bench, name: &str| b.access(name).value.unwrap();
-    assert_eq!(value(&b, "报告.pdf"), "等待上传");
-    assert_eq!(value(&b, "数据.csv"), "上传中 62%");
-    assert_eq!(value(&b, "录音.mp3"), "处理中…");
-    assert_eq!(value(&b, "损坏.zip"), "上传失败");
-    assert_eq!(value(&b, "风景.png"), "已上传");
+    assert_eq!(value(&b, "报告.pdf"), "Waiting to upload");
+    assert_eq!(value(&b, "数据.csv"), "Uploading 62%");
+    assert_eq!(value(&b, "录音.mp3"), "Processing…");
+    assert_eq!(value(&b, "损坏.zip"), "Upload failed");
+    assert_eq!(value(&b, "风景.png"), "Uploaded");
     let heights: Vec<f32> = ["报告.pdf", "小号.txt", "超小.txt"].iter().map(|n| b.node(n).rect.h).collect();
     assert_eq!(heights, [60.0, 48.0, 36.0]);
     assert!(b.node("纵向.png").rect.h > b.node("纵向.png").rect.w);
     b.click("报告.pdf");
     assert_eq!(b.text("files.last"), "打开 报告.pdf");
-    b.click("移除 报告.pdf");
+    b.click("Remove 报告.pdf");
     assert!(!b.has("报告.pdf"), "the button acts, not the card under it");
     assert_eq!(b.text("files.last"), "移除了 报告.pdf");
-    b.tab_to("移除 数据.csv");
+    b.tab_to("Remove 数据.csv");
     b.key(Key::Enter);
     assert!(!b.has("数据.csv"));
     b.click("全部恢复");
@@ -1947,18 +1947,18 @@ fn goal_c60_bubble() {
     }
     let long = id("long");
     let short = b.at(long).rect.h;
-    b.click("显示更多");
+    b.click("Show more");
     assert!(b.at(long).rect.h > short);
-    b.tab_to("收起");
+    b.tab_to("Show less");
     b.key(Key::Enter);
     assert_eq!(b.at(long).rect.h, short);
-    assert_eq!(b.access("回应 👍").value.as_deref(), Some("👍 2"));
-    b.click("回应 👍");
-    assert_eq!(b.access("回应 👍").value.as_deref(), Some("👍 3"));
-    assert_eq!(b.access("回应 👍").checked, Some(true));
-    b.tab_to("回应 👍");
+    assert_eq!(b.access("React 👍").value.as_deref(), Some("👍 2"));
+    b.click("React 👍");
+    assert_eq!(b.access("React 👍").value.as_deref(), Some("👍 3"));
+    assert_eq!(b.access("React 👍").checked, Some(true));
+    b.tab_to("React 👍");
     b.key(Key::Space);
-    assert_eq!(b.access("回应 👍").value.as_deref(), Some("👍 2"));
+    assert_eq!(b.access("React 👍").value.as_deref(), Some("👍 2"));
     let gap = b.node("两条靠在一起").rect.y - (b.node("同一个人连续发").rect.y + b.node("同一个人连续发").rect.h);
     assert!(gap < 8.0, "a group sits close");
 }
@@ -1968,12 +1968,12 @@ fn goal_c61_code_block() {
     let mut b = Bench::open("Code Block");
     b.click_id(part(id("code.main"), 1));
     assert_eq!(b.copied.as_deref(), Some(pages::chat::SAMPLE));
-    assert!(b.has("已复制"));
+    assert!(b.has("Copied"));
     b.pass(2.0);
-    assert!(!b.has("已复制"), "the note goes away");
+    assert!(!b.has("Copied"), "the note goes away");
     let long = id("code.long");
     let folded = b.at(long).rect.h;
-    b.click("展开全部");
+    b.click("Show all");
     let unfolded = b.at(long).rect.h;
     assert!(unfolded > folded);
     b.click_id(part(long, 2));
@@ -1982,7 +1982,7 @@ fn goal_c61_code_block() {
     let (x, y) = b.at(part(long, 6)).rect.center();
     b.send(Event::Wheel { x, y, delta: 2.0 });
     assert!(b.app.ui.scroll(part(long, 6)).offset > 0.0, "a long line scrolls sideways");
-    b.tab_to("收起代码");
+    b.tab_to("Collapse code");
     b.key(Key::Enter);
     assert_eq!(b.at(long).rect.h, folded);
     assert!(b.has("price.rs 差异"));
@@ -2080,10 +2080,10 @@ fn goal_c65_questionnaire() {
 #[test]
 fn goal_c66_trace() {
     let mut b = Bench::open("Trace");
-    assert_eq!(b.access("读取项目文件").value.as_deref(), Some("完成"));
-    assert_eq!(b.access("子任务：界面检查").value.as_deref(), Some("出错"));
-    assert_eq!(b.access("修复并重新构建").value.as_deref(), Some("进行中"));
-    assert_eq!(b.access("提交").value.as_deref(), Some("等待"));
+    assert_eq!(b.access("读取项目文件").value.as_deref(), Some("Done"));
+    assert_eq!(b.access("子任务：界面检查").value.as_deref(), Some("Failed"));
+    assert_eq!(b.access("修复并重新构建").value.as_deref(), Some("Running"));
+    assert_eq!(b.access("提交").value.as_deref(), Some("Waiting"));
     assert!(b.node("子任务：界面检查").rect.x > b.node("运行测试").rect.x);
     b.click("读取项目文件");
     assert!(b.has("crates/ui/src/core.rs"));

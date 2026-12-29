@@ -198,6 +198,7 @@ pub struct Properties {
     pub cursor: Option<CursorStyle>,
     pub style: Style,
     pub control: Option<Control>,
+    pub component: Option<std::sync::Arc<loog_extension_host::components::Component>>,
     pub list: Listing,
 }
 
@@ -223,6 +224,7 @@ mod tests {
                 visible,
                 label: None,
                 control: None,
+                component: None,
                 cursor: None,
                 style: Style::default(),
                 list: Listing::default(),
@@ -403,6 +405,8 @@ pub enum Payload {
     },
     /// The wheel turned over a canvas, in pixels.
     Wheel(f32, f32),
+    /// The person did something with a component: what, and to which part (JSON).
+    Component { action: &'static str, value: String },
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {

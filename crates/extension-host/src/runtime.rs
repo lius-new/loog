@@ -21,6 +21,7 @@ pub const KNOWN_IMPORTS: &[&str] = &[
     "loog:ui/cursor@0.1.0",
     "loog:ui/style@0.1.0",
     "loog:ui/controls@0.1.0",
+    "loog:ui/components@0.1.0",
     "loog:ui/rows@0.1.0",
     "loog:ui/scroll@0.1.0",
     "loog:ui/canvas@0.1.0",
@@ -571,6 +572,16 @@ impl Instance {
     }
     pub fn has_canvas_events(&self) -> bool {
         self.store.data().canvas_events.has_events()
+    }
+    /// The person did `action` with the component of `node`.
+    pub fn deliver_component(&mut self, node: u64, action: String, value: String) {
+        self.store
+            .data_mut()
+            .component_events
+            .push(crate::ComponentEvent { node, action, value });
+    }
+    pub fn has_component_events(&self) -> bool {
+        self.store.data().component_events.has_events()
     }
     pub fn has_rows_events(&self) -> bool {
         self.store.data().row_events.has_events()

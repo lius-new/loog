@@ -413,3 +413,29 @@ fn task_list_offers_its_items_and_starts_the_chosen_one() {
     };
     assert_eq!(notification.title, "git version was cancelled");
 }
+
+#[test]
+fn component_gallery_asks_for_each_component_and_hears_what_was_done() {
+    let mut instance = instantiate("example_component_gallery");
+    instance
+        .dispatch(&[command("example.component-gallery.open")])
+        .unwrap();
+    assert_eq!(logs(&instance), Vec::<String>::new(), "no component was refused");
+    let nodes = instance.take_ui_snapshot().expect("the panel is published");
+    let asked = nodes.iter().filter(|node| node.component.is_some()).count();
+    assert_eq!(asked, 9);
+
+    let alert = find(&nodes, "component-0").node;
+    instance.deliver_component(alert, "action".into(), "null".into());
+    instance.dispatch(&[]).unwrap();
+    assert_eq!(text_of(&instance.take_ui_snapshot().unwrap(), "status"), "alert: action");
+
+    // Every page is accepted whole, within what one round may change.
+    for (page, count) in [("page-1", 11), ("page-2", 9), ("page-0", 9)] {
+        let tab = find(&nodes, page).node;
+        instance.dispatch(&[event(tab, page, UiEventPayload::Click)]).unwrap();
+        assert_eq!(logs(&instance), Vec::<String>::new(), "{page}: no component was refused");
+        let now = instance.take_ui_snapshot().unwrap();
+        assert_eq!(now.iter().filter(|node| node.component.is_some()).count(), count, "{page}");
+    }
+}

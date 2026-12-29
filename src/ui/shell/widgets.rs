@@ -18,6 +18,10 @@ use loog_render::{Font, Image, ImageStyle};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod components;
+
+type Heights = HashMap<Arc<str>, f32>;
+
 /// A node with what other roots placed beside and inside it.
 pub(super) struct Item {
     node: Arc<Node>,
@@ -67,8 +71,15 @@ pub(super) struct Widgets {
     images: HashMap<Arc<str>, (u64, Image)>,
     /// What to tell the extensions once the frame is drawn.
     pending: Vec<(Origin, Payload)>,
+    /// What was told, for tests that have no extension to hear it.
+    #[cfg(test)]
+    pub(super) told: Vec<Payload>,
     /// The canvas the pointer was pressed on.
     dragging: Option<usize>,
+    /// The height each component used, where it follows its words.
+    heights: Heights,
+    /// The parts of components drawn in this frame, with the node of each.
+    pub(super) parts: Vec<(u64, usize)>,
 }
 
 #[derive(Default)]
@@ -222,16 +233,19 @@ fn control_size(canvas: &mut Canvas<'_>, control: ControlRole, label: &str) -> (
 }
 
 /// The room a node takes when nothing stretches or squeezes it.
-fn measure(canvas: &mut Canvas<'_>, item: &Item) -> (f32, f32) {
+fn measure(canvas: &mut Canvas<'_>, heights: &Heights, item: &Item) -> (f32, f32) {
     let node = &*item.node;
     let p = &node.properties;
     let text = p.text.as_deref().unwrap_or_default();
-    let (width, height) = if let Some(control) = p.control {
+    let (width, height) = if let Some(component) = &p.component {
+        let (width, height) = components::size(canvas, component, heights.get(&node.origin.public_id()).copied());
+        (width, height)
+    } else if let Some(control) = p.control {
         control_size(canvas, control.role, text)
     } else if let Some(windowed) = p.list.windowed {
         (300.0, (windowed.count as f32 * windowed.row_height).min(300.0))
     } else if let Some(content) = p.list.scroll {
-        let inner = stacked(canvas, item, true);
+        let inner = stacked(canvas, heights, item, true);
         (inner.0 + p.padding * 2.0, content.min(300.0))
     } else if let Some(surface) = &p.list.canvas {
         (surface.width as f32, surface.height as f32)
@@ -254,7 +268,7 @@ fn measure(canvas: &mut Canvas<'_>, item: &Item) -> (f32, f32) {
             Kind::TextInput => (200.0, 28.0),
             Kind::Block | Kind::Row | Kind::Column | Kind::Button => {
                 let column = p.kind == Kind::Column;
-                let (mut width, mut height) = stacked(canvas, item, column);
+                let (mut width, mut height) = stacked(canvas, heights, item, column);
                 if !text.is_empty() {
                     let wide = advance(canvas, node, text).ceil();
                     if column {
@@ -272,11 +286,11 @@ fn measure(canvas: &mut Canvas<'_>, item: &Item) -> (f32, f32) {
 }
 
 /// The room the children take, one after another.
-fn stacked(canvas: &mut Canvas<'_>, item: &Item, column: bool) -> (f32, f32) {
+fn stacked(canvas: &mut Canvas<'_>, heights: &Heights, item: &Item, column: bool) -> (f32, f32) {
     let gaps = item.node.properties.gap * item.children.len().saturating_sub(1) as f32;
     let (mut along, mut across) = (gaps, 0.0_f32);
     for child in &item.children {
-        let (width, height) = measure(canvas, child);
+        let (width, height) = measure(canvas, heights, child);
         let (a, b) = if column { (height, width) } else { (width, height) };
         along += a;
         across = across.max(b);
@@ -303,9 +317,13 @@ impl Widgets {
         if let Some(background) = tint(p.style.background, p.background) {
             canvas.fill(r, background);
         }
-        if matches!(p.kind, Kind::Block | Kind::Button) && p.control.is_none() {
+        if matches!(p.kind, Kind::Block | Kind::Button) && p.control.is_none() && p.component.is_none() {
             self.spot(&node, r, Does::Click);
             hits.push(r, Hit::Widget(self.spots.len() - 1));
+        }
+        if let Some(component) = &p.component {
+            self.component(canvas, ui, &node, r, component, hits);
+            return;
         }
         if let Some(control) = p.control {
             self.control(canvas, ui, &node, r, control.role, control.enabled, hits);
@@ -387,7 +405,7 @@ impl Widgets {
             start = if column { LINE } else { wide + p.gap };
         }
         let room = if column { inner.h } else { inner.w } - start;
-        let sizes: Vec<(f32, f32)> = item.children.iter().map(|child| measure(canvas, child)).collect();
+        let sizes: Vec<(f32, f32)> = item.children.iter().map(|child| measure(canvas, &self.heights, child)).collect();
         let along = |size: (f32, f32)| if column { size.1 } else { size.0 };
         let gaps = p.gap * sizes.len().saturating_sub(1) as f32;
         let used: f32 = sizes.iter().map(|&size| along(size)).sum::<f32>() + gaps;
@@ -503,6 +521,34 @@ impl Widgets {
         }
     }
 
+    fn component(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        ui: &mut Ui,
+        node: &Node,
+        r: Rect,
+        component: &loog_extension_host::components::Component,
+        hits: &mut Hits<Hit>,
+    ) {
+        // Presses on it stay on it, whether or not one of its parts takes them.
+        self.spot(node, r, Does::Block);
+        let spot = self.spots.len() - 1;
+        hits.push(r, Hit::Widget(spot));
+        let key = node.origin.public_id();
+        let id = loog_ui::core::id(&format!("component {key}"));
+        let before = ui.nodes().len();
+        let (done, used) = components::draw(canvas, ui, id, r, component);
+        self.parts.extend(ui.nodes()[before..].iter().map(|part| (part.id, spot)));
+        if let Some(height) = used
+            && self.heights.insert(key, height) != Some(height)
+        {
+            canvas.animate();
+        }
+        if let Some((action, value)) = done {
+            self.pending.push((node.origin.clone(), Payload::Component { action, value }));
+        }
+    }
+
     /// A windowed list: the window keeps the offset and tells the extension
     /// which rows to make.
     fn list(&mut self, canvas: &mut Canvas<'_>, ui: &mut Ui, item: &Item, r: Rect, hits: &mut Hits<Hit>) {
@@ -613,7 +659,7 @@ impl Shell {
     ) -> f32 {
         let mut right = right_edge;
         for item in placed.iter().rev() {
-            let (width, height) = measure(canvas, item);
+            let (width, height) = measure(canvas, &self.widgets.heights, item);
             let height = height.min(bar.h);
             right -= width;
             let at = Rect::new(right, bar.y + (bar.h - height) / 2.0, width, height);
@@ -629,7 +675,7 @@ impl Shell {
             return;
         }
         let (width, height) = self.window;
-        let sizes: Vec<(f32, f32)> = placed.iter().map(|item| measure(canvas, item)).collect();
+        let sizes: Vec<(f32, f32)> = placed.iter().map(|item| measure(canvas, &self.widgets.heights, item)).collect();
         let total: f32 = sizes.iter().map(|s| s.1).sum::<f32>() + 12.0 * (sizes.len() - 1) as f32;
         let mut y = ((height - total) / 2.0).max(16.0);
         for (item, (w, h)) in placed.iter().zip(sizes) {
@@ -649,11 +695,21 @@ impl Shell {
     /// Starts and ends the record of what views were drawn.
     pub(super) fn begin_widgets(&mut self) {
         self.widgets.spots.clear();
+        self.widgets.parts.clear();
         self.widgets.pointer = self.pointer;
+    }
+
+    /// Gives the library the presses of the parts it drew for components.
+    pub(super) fn name_parts(&mut self) {
+        for &(part, spot) in &self.widgets.parts {
+            self.controls.named(part, Hit::Widget(spot));
+        }
     }
 
     pub(super) fn tell_widgets(&mut self) {
         let pending = std::mem::take(&mut self.widgets.pending);
+        #[cfg(test)]
+        self.widgets.told.extend(pending.iter().map(|(_, payload)| payload.clone()));
         let Some(services) = &self.language.services else { return };
         for (origin, payload) in pending {
             services.widget_event(origin, payload);

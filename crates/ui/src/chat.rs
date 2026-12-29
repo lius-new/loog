@@ -25,11 +25,11 @@ pub enum State {
 impl State {
     pub fn text(self) -> String {
         match self {
-            State::Idle => "等待上传".into(),
-            State::Uploading(p) => format!("上传中 {p}%"),
-            State::Processing => "处理中…".into(),
-            State::Error => "上传失败".into(),
-            State::Done => "已上传".into(),
+            State::Idle => "Waiting to upload".into(),
+            State::Uploading(p) => format!("Uploading {p}%"),
+            State::Processing => "Processing…".into(),
+            State::Error => "Upload failed".into(),
+            State::Done => "Uploaded".into(),
         }
     }
 }
@@ -105,7 +105,7 @@ pub fn attachment(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, a: At
     ring(c, ui, r, t.radius, look.ring);
     let remove = flip(ui, Rect::new(x + w - 28.0, y + 4.0, 24.0, 24.0), r);
     let removed = ui.fired(part(id, 1));
-    let look = ui.add(Node::new(part(id, 1), Role::Button, &format!("移除 {}", a.name), remove, Behaviour::Press));
+    let look = ui.add(Node::new(part(id, 1), Role::Button, &format!("Remove {}", a.name), remove, Behaviour::Press));
     if look.glow > 0.0 {
         c.round(remove, 6.0, t.muted.fade(look.glow));
     }
@@ -171,17 +171,17 @@ pub fn bubble(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, lane: Rect, b: Bubble<'_>
     }
     // The words can be selected; the whole bubble takes the press.
     let inside = Rect::new(r.x + 12.0, r.y + 8.0, w - 24.0, words);
-    let who = if b.mine { "我" } else { "对方" };
+    let who = if b.mine { "Me" } else { "Them" };
     let ends = if long && ui.flag(open) { lines.len() } else if long { b.clamp } else { lines.len() };
     let frame = Rect::new(r.x, r.y, r.w, ends as f32 * 20.0 + 16.0 + if long { 22.0 } else { 0.0 });
     selectable_in(c, ui, id, Some(frame), inside, TEXT, ink, loog_render::Align::Start, b.text, Some(who));
     if long {
         let at = Rect::new(r.x + 12.0, r.y + r.h - 26.0, r.w - 24.0, 20.0);
         let expanded = ui.flag(open);
-        let mut node = Node::new(open, Role::Button, if expanded { "收起" } else { "显示更多" }, at, Behaviour::Toggle);
+        let mut node = Node::new(open, Role::Button, if expanded { "Show less" } else { "Show more" }, at, Behaviour::Toggle);
         node.expanded = Some(expanded);
         let look = ui.add(node);
-        label(c, ui, at, SMALL, ink.fade(0.75), if expanded { "收起" } else { "显示更多" });
+        label(c, ui, at, SMALL, ink.fade(0.75), if expanded { "Show less" } else { "Show more" });
         ring(c, ui, at, 4.0, look.ring);
     }
     let mut used = h;
@@ -194,7 +194,7 @@ pub fn bubble(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, lane: Rect, b: Bubble<'_>
             let at = flip(ui, Rect::new(x, r.y + r.h + 2.0, 42.0, 22.0), strip);
             x += 46.0;
             let text = format!("{emoji} {}", count + u32::from(on));
-            let mut node = Node::new(item, Role::Button, &format!("回应 {emoji}"), at, Behaviour::Toggle);
+            let mut node = Node::new(item, Role::Button, &format!("React {emoji}"), at, Behaviour::Toggle);
             (node.checked, node.value) = (Some(on), Some(text.clone()));
             let look = ui.add(node);
             let v = ui.ease(item, channel::VALUE, f32::from(u8::from(on)), MOVE);
@@ -276,20 +276,20 @@ pub fn code_block(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, o: Code<'_>
     label(c, ui, Rect::new(r.x + 12.0, r.y, r.w - 200.0, 33.0), SMALL, t.muted_foreground, o.title);
     let style = ButtonStyle { size: Size::Xs, variant: Variant::Ghost, ..Default::default() };
     let copy_at = flip(ui, Rect::new(r.x + r.w - 72.0, r.y + 5.0, 64.0, 24.0), r);
-    let look = ui.add(Node::new(copy, Role::Button, "复制", copy_at, Behaviour::Press));
-    forms::face(c, ui, copy_at, if fresh { "已复制" } else { "复制" }, style, look);
+    let look = ui.add(Node::new(copy, Role::Button, "Copy", copy_at, Behaviour::Press));
+    forms::face(c, ui, copy_at, if fresh { "Copied" } else { "Copy" }, style, look);
     if fresh {
-        ui.add(Node::new(part(id, 5), Role::Text, "已复制", copy_at, Behaviour::Still));
+        ui.add(Node::new(part(id, 5), Role::Text, "Copied", copy_at, Behaviour::Still));
     }
     let wrap_at = flip(ui, Rect::new(r.x + r.w - 146.0, r.y + 5.0, 70.0, 24.0), r);
-    let mut node = Node::new(wrap, Role::Button, "自动换行", wrap_at, Behaviour::Toggle);
+    let mut node = Node::new(wrap, Role::Button, "Wrap", wrap_at, Behaviour::Toggle);
     node.checked = Some(wrapping);
     let look = ui.add(node);
     let on = ui.ease(wrap, channel::VALUE, f32::from(u8::from(wrapping)), MOVE).max(look.glow);
     if on > 0.0 {
         c.round(wrap_at, 6.0, t.muted.fade(on));
     }
-    centered(c, wrap_at, SMALL, t.foreground, "自动换行");
+    centered(c, wrap_at, SMALL, t.foreground, "Wrap");
     ring(c, ui, wrap_at, 6.0, look.ring);
 
     let body = Rect::new(r.x + 1.0, r.y + 40.0, r.w - 2.0, tall);
@@ -299,7 +299,7 @@ pub fn code_block(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, o: Code<'_>
     });
     let scroll_id = part(id, 6);
     let offset = ui.region_across(scroll_id, body, longest + gutter + 32.0);
-    let look = ui.add(Node::new(scroll_id, Role::Group, "代码内容", body, Behaviour::Press));
+    let look = ui.add(Node::new(scroll_id, Role::Group, "Code", body, Behaviour::Press));
     c.clip(body, |c| {
         for (row, &(n, line)) in lines.iter().take(shown).enumerate() {
             let y = body.y + row as f32 * 20.0;
@@ -325,7 +325,7 @@ pub fn code_block(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, o: Code<'_>
     ring(c, ui, body, 4.0, look.ring);
     if long {
         let at = Rect::new(r.x + r.w * 0.5 - 60.0, r.y + r.h - 30.0, 120.0, 24.0);
-        let text = if open { "收起代码" } else { "展开全部" };
+        let text = if open { "Collapse code" } else { "Show all" };
         let mut node = Node::new(more, Role::Button, text, at, Behaviour::Toggle);
         node.expanded = Some(open);
         let look = ui.add(node);
@@ -730,12 +730,12 @@ pub enum Step {
 }
 
 #[derive(Clone, Copy)]
-pub struct Line {
-    pub title: &'static str,
-    pub detail: &'static str,
+pub struct Line<'a> {
+    pub title: &'a str,
+    pub detail: &'a str,
     pub state: Step,
     /// What folds out under it.
-    pub more: &'static [&'static str],
+    pub more: &'a [&'a str],
     /// Indented under the line above.
     pub depth: u8,
 }
@@ -759,10 +759,10 @@ pub fn trace(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, lines: &[Line]) 
         };
         node.expanded = folds.then_some(open);
         node.value = Some(match line.state {
-            Step::Done => "完成".into(),
-            Step::Running => "进行中".into(),
-            Step::Failed => "出错".into(),
-            Step::Pending => "等待".into(),
+            Step::Done => "Done".into(),
+            Step::Running => "Running".into(),
+            Step::Failed => "Failed".into(),
+            Step::Pending => "Waiting".into(),
         });
         let look = ui.add(node);
         if folds && look.glow > 0.0 {

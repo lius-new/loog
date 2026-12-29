@@ -36,6 +36,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-component-gallery"
+version = "0.1.0"
+dependencies = [
+ "wit-bindgen",
+]
+
+[[package]]
 name = "example-modal-keys"
 version = "0.1.0"
 dependencies = [

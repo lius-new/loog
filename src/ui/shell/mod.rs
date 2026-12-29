@@ -1153,6 +1153,7 @@ impl App for Shell {
         if let Some(text) = self.copied.take() {
             canvas.set_clipboard(&text);
         }
+        self.name_parts();
         self.tell_widgets();
         // Whatever changed the palette has drawn it since.
         self.tell_palette();

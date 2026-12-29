@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "example.component-gallery",
+  "version": "0.1.0",
+  "name": "Example: Component Gallery",
+  "publisher": "Loog Examples",
+  "description": "A panel that shows the application components an extension can ask for.",
+  "categories": ["Other"],
+  "keywords": ["example"],
+  "license": "MIT",
+  "repository": "https://github.com/lius-new/loog",
+  "icon": "icon.svg",
+  "readme": "README.md",
+  "changelog": "CHANGELOG.md",
+  "engines": { "loog": ">=0.1.8 <0.3" },
+  "api": "loog:extension@0.1.0",
+  "component": "extension.wasm",
+  "activation": [{ "kind": "command", "id": "example.component-gallery.open" }],
+  "capabilities": [],
+  "contributes": {
+    "commands": [
+      { "id": "example.component-gallery.open", "title": "Component Gallery: Open", "context": "window" }
+    ]
+  }
+}

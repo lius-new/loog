@@ -8,6 +8,8 @@ const MAX_CONTENT_HEIGHT: f32 = 1_000_000.0;
 const MAX_CANVAS_EDGE: u32 = 2048;
 /// Most frame bytes one extension keeps across its canvases.
 const MAX_CANVAS_BYTES: usize = 32 * 1024 * 1024;
+/// The most that all of one extension's components may be described by.
+const MAX_COMPONENT_BYTES: usize = 1024 * 1024;
 
 /// What an extension asked the host to do with one node's look while it is composited.
 /// `revision` changes with every request, so a consumer can tell something is new.
@@ -256,6 +258,8 @@ impl Tree {
                 cursor: None,
                 style: None,
                 control: None,
+                component: None,
+                component_bytes: 0,
                 rows: None,
                 row: None,
                 scroll: None,
@@ -358,6 +362,31 @@ impl Tree {
         };
         if !same(&target.control, &control) {
             target.control = control;
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
+    /// Draw an owned node as the component `name` told `props`, or with `None` as
+    /// itself.
+    pub fn set_component(&mut self, node: u64, component: Option<(&str, &str)>) -> Result<(), HostError> {
+        let (parsed, bytes) = match component {
+            Some((name, props)) => {
+                let parsed = crate::components::Component::parse(name, props)
+                    .map_err(|error| host_error(ErrorKind::InvalidEdit, &error))?;
+                (Some(Arc::new(parsed)), props.len())
+            }
+            None => (None, 0),
+        };
+        self.owned_node_mut(node)?;
+        let others: usize = self.nodes.iter().filter(|(id, _)| **id != node).map(|(_, n)| n.component_bytes).sum();
+        if others + bytes > MAX_COMPONENT_BYTES {
+            return Err(host_error(ErrorKind::LimitExceeded, "too much is described by components"));
+        }
+        let target = self.owned_node_mut(node)?;
+        target.component_bytes = bytes;
+        if target.component != parsed {
+            target.component = parsed;
             self.dirty = true;
         }
         Ok(())

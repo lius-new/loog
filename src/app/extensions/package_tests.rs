@@ -96,8 +96,8 @@ fn examples_every_manifest_is_valid_and_every_contributed_key_layer_loads_withou
         seen += 1;
     }
     assert_eq!(
-        seen, 5,
-        "keys-scheme, modal-keys, ui-gallery, command-hub and task-list"
+        seen, 6,
+        "keys-scheme, modal-keys, ui-gallery, component-gallery, command-hub and task-list"
     );
 }
 

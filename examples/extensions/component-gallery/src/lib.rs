@@ -1,0 +1,317 @@
+//! One of each application component an extension can ask for, in a scrolling panel.
+//!
+//! A component is a node of the tree with `loog:ui/components` set on it: the component's name
+//! and a JSON object saying what it shows. The extension holds that state; what the person does
+//! arrives by polling.
+
+wit_bindgen::generate!({
+    path: "../../../wit/loog-extension",
+    world: "extension-workspace",
+    generate_all,
+});
+
+use exports::loog::extension::guest::Guest;
+use loog::extension::host;
+use loog::extension::types::{
+    HostError, Inbound, RoundStatus, UiDescription, UiEventPayload, UiKind, UiParent,
+};
+use loog::ui::components::{self, Component};
+use loog::ui::controls::{self, ButtonRole, Control, Role};
+use loog::ui::scroll;
+use loog::ui::style::{self, Color, ColorRole, Colors, Layout, Style, TextStyle, Weight};
+use loog::ui::tree::{self, Placement, Relation, Target};
+use std::cell::RefCell;
+
+const WIDTH: f32 = 440.0;
+const VIEW: f32 = 480.0;
+const CAPTION: f32 = 18.0;
+const GAP: f32 = 8.0;
+
+/// The panel shows one page at a time: a round may change only so many nodes, and each
+/// component here takes three of those changes.
+const PAGES: &[(&str, &[Shown])] = &[("Display", DISPLAY), ("Data", DATA), ("Text and chat", READING)];
+
+/// A component: its name, what it is told and the height it is given.
+type Shown = (&'static str, &'static str, f32);
+
+const DISPLAY: &[Shown] = &[
+    ("alert", r#"{"title":"Changes saved","text":"Three files were written.","action":"Undo"}"#, 66.0),
+    ("alert", r#"{"title":"Build failed","text":"The linker returned 1.","destructive":true}"#, 66.0),
+    ("aspect-ratio", r#"{"ratio":1.7778,"name":"A 16 by 9 box"}"#, 135.0),
+    ("avatar", r#"{"name":"Ada Lovelace","badge":true}"#, 40.0),
+    ("avatar-group", r#"{"names":["Ada Lovelace","Alan Turing","Grace Hopper","Linus Torvalds"],"most":3}"#, 40.0),
+    ("badge", r#"{"text":"Verified","icon":"check"}"#, 22.0),
+    ("badge", r#"{"text":"Syncing","variant":"secondary","spinner":true}"#, 22.0),
+    ("badge", r#"{"text":"Blocked","variant":"destructive"}"#, 22.0),
+    ("card", r#"{"title":"Project","description":"A card with an action and a footer","action":"Edit","footer":["Deploy","Cancel"]}"#, 154.0),
+];
+
+const DATA: &[Shown] = &[
+    ("chart", r#"{"labels":["Jan","Feb","Mar","Apr"],"series":[{"name":"Desktop","values":[186,305,237,173]},{"name":"Mobile","values":[80,200,120,190]}]}"#, 200.0),
+    ("empty", r#"{"icon":"folder","title":"No projects yet","text":"Create one to get started.","actions":["Create project","Import"]}"#, 180.0),
+    ("item", r#"{"title":"Release notes","text":"Press the row","link":true,"surface":"outline","icon":"file"}"#, 58.0),
+    ("item", r#"{"title":"Grace Hopper","text":"Invited you to a review","avatar":"Grace Hopper","surface":"muted","action":"Open"}"#, 58.0),
+    ("kbd", r#"{"keys":["Ctrl","Shift","P"]}"#, 22.0),
+    ("label", r#"{"text":"A label"}"#, 22.0),
+    ("progress", r#"{"name":"Downloading","value":64}"#, 28.0),
+    ("separator", "{}", 1.0),
+    ("skeleton", r#"{"radius":6}"#, 16.0),
+    ("spinner", "{}", 20.0),
+    ("table", r#"{"caption":"Recent invoices","head":["Invoice","Status","Amount"],"rows":[["INV001","Paid","$250"],["INV002","Pending","$150"]],"footer":["Total","$400"]}"#, 146.0),
+];
+
+const READING: &[Shown] = &[
+    ("attachment", r#"{"name":"report.pdf","state":"uploading","progress":62}"#, 60.0),
+    ("bubble", r#"{"text":"Does the panel follow the theme?","tone":"secondary"}"#, 44.0),
+    ("bubble", r#"{"text":"It does, with no message to the extension.","mine":true,"reactions":[{"emoji":"👍","count":2}]}"#, 74.0),
+    ("code-block", r#"{"title":"main.rs","source":"fn main() {\n    let name = \"Loog\";\n    println!(\"Hello, {name}\");\n}","first-line":1,"highlight":[2]}"#, 130.0),
+    ("marker", r#"{"text":"Indexing the project","busy":true}"#, 28.0),
+    ("marker", r#"{"text":"Restored from a checkpoint","kind":"separator","icon":"check","pressable":true}"#, 28.0),
+    ("message", r#"{"who":"Alan Turing","when":"09:41","text":"Can the machine draw this?","actions":[{"name":"Copy","icon":"file"}],"status":"Read"}"#, 120.0),
+    ("trace", r#"{"lines":[{"title":"Read the project","detail":"0.4 s","state":"done","more":["src/main.rs","Cargo.toml"]},{"title":"Run the tests","state":"running"},{"title":"Commit","state":"pending"}]}"#, 150.0),
+    ("typography", r#"{"blocks":[{"kind":"heading","level":2,"text":"Typography"},{"kind":"paragraph","text":"Prose wraps to the width of the node."},{"kind":"quote","text":"Quotes are set apart."},{"kind":"bullet","text":"And lists have bullets."}]}"#, 150.0),
+];
+
+#[derive(Default)]
+struct Panel {
+    root: Option<u64>,
+    close: Option<u64>,
+    status: Option<u64>,
+    /// The button of each page, and the list of the page shown.
+    tabs: Vec<u64>,
+    list: Option<u64>,
+    /// The component nodes and which component each is.
+    shown: Vec<(u64, &'static str)>,
+}
+
+thread_local! {
+    static PANEL: RefCell<Panel> = RefCell::new(Panel::default());
+}
+
+struct Extension;
+
+fn describe(id: &str, kind: UiKind, text: Option<&str>, width: f32, height: f32) -> UiDescription {
+    UiDescription {
+        id: id.into(),
+        kind,
+        text: text.map(str::to_owned),
+        icon: None,
+        foreground: None,
+        background: None,
+        width: Some(width),
+        height: Some(height),
+        padding: 0.0,
+        gap: 0.0,
+        visible: true,
+        label: None,
+    }
+}
+
+fn create(parent: UiParent, description: UiDescription) -> u64 {
+    host::ui_create(&parent, &description).expect("the host accepts the node")
+}
+
+fn paint(node: u64, weight: Option<Weight>, foreground: Option<ColorRole>, background: Option<ColorRole>) {
+    style::set(
+        node,
+        Some(Style {
+            layout: Layout {
+                grow: None,
+                shrink: None,
+                align_self: None,
+                align_items: None,
+                justify: None,
+                wrap: None,
+            },
+            text: TextStyle {
+                family: None,
+                size: None,
+                weight,
+                wrap: None,
+            },
+            colors: Colors {
+                foreground: foreground.map(Color::Role),
+                background: background.map(Color::Role),
+            },
+        }),
+    )
+    .ok();
+}
+
+fn set_status(text: &str) {
+    let Some(node) = PANEL.with(|p| p.borrow().status) else {
+        return;
+    };
+    host::ui_update(node, &describe("status", UiKind::Text, Some(text), WIDTH, 20.0)).ok();
+}
+
+fn open() {
+    if PANEL.with(|p| p.borrow().root.is_some()) {
+        return;
+    }
+    let mut frame = describe("components", UiKind::Column, None, WIDTH + 24.0, VIEW + 90.0);
+    frame.padding = 12.0;
+    frame.gap = GAP;
+    let root = create(UiParent::Mount("ui.detached".into()), frame);
+    paint(root, None, None, Some(ColorRole::Panel));
+    tree::place(
+        root,
+        &Placement {
+            target: Target::PublicId("window.overlays".into()),
+            relation: Relation::Append,
+            order: 0,
+        },
+    )
+    .ok();
+
+    let header = create(UiParent::Node(root), describe("header", UiKind::Row, None, WIDTH, 26.0));
+    let title = create(
+        UiParent::Node(header),
+        describe("title", UiKind::Text, Some("Component gallery"), WIDTH - 72.0, 26.0),
+    );
+    paint(title, Some(Weight::Bold), Some(ColorRole::Accent), None);
+    let close = button(header, "close", "Close", 72.0, ButtonRole::Secondary);
+    let mut row = describe("pages", UiKind::Row, None, WIDTH, 26.0);
+    row.gap = GAP;
+    let pages = create(UiParent::Node(root), row);
+    let tabs = PAGES
+        .iter()
+        .enumerate()
+        .map(|(at, (title, _))| button(pages, &format!("page-{at}"), title, 120.0, ButtonRole::Quiet))
+        .collect();
+    let status = create(
+        UiParent::Node(root),
+        describe("status", UiKind::Text, Some("Press a component to hear from it"), WIDTH, 20.0),
+    );
+    paint(status, None, Some(ColorRole::MutedForeground), None);
+
+    PANEL.with(|p| {
+        *p.borrow_mut() = Panel {
+            root: Some(root),
+            close: Some(close),
+            status: Some(status),
+            tabs,
+            list: None,
+            shown: Vec::new(),
+        };
+    });
+    show(0);
+}
+
+fn button(parent: u64, id: &str, label: &str, width: f32, role: ButtonRole) -> u64 {
+    let node = create(UiParent::Node(parent), describe(id, UiKind::Block, Some(label), width, 26.0));
+    controls::set(
+        node,
+        Some(Control {
+            role: Role::Button(role),
+            enabled: true,
+        }),
+    )
+    .ok();
+    node
+}
+
+/// Replaces the list with the one of page `page`.
+fn show(page: usize) {
+    let (root, old, tabs) = PANEL.with(|p| {
+        let p = p.borrow();
+        (p.root, p.list, p.tabs.clone())
+    });
+    let Some(root) = root else {
+        return;
+    };
+    if let Some(old) = old {
+        host::ui_remove(old).ok();
+    }
+    for (at, tab) in tabs.iter().enumerate() {
+        let role = if at == page { ButtonRole::Primary } else { ButtonRole::Quiet };
+        controls::set(
+            *tab,
+            Some(Control {
+                role: Role::Button(role),
+                enabled: true,
+            }),
+        )
+        .ok();
+    }
+    let list = create(UiParent::Node(root), describe("list", UiKind::Column, None, WIDTH, VIEW));
+    let mut shown = Vec::new();
+    let mut content = 0.0;
+    for (index, (name, props, height)) in PAGES[page].1.iter().enumerate() {
+        create(
+            UiParent::Node(list),
+            describe(&format!("caption-{index}"), UiKind::Text, Some(&format!("· {name}")), WIDTH - 16.0, CAPTION),
+        );
+        let node = create(
+            UiParent::Node(list),
+            describe(&format!("component-{index}"), UiKind::Block, None, WIDTH - 16.0, *height),
+        );
+        if let Err(error) = components::set(
+            node,
+            Some(&Component {
+                name: (*name).into(),
+                props: (*props).into(),
+            }),
+        ) {
+            host::log(3, &error);
+        }
+        shown.push((node, *name));
+        content += CAPTION + height;
+    }
+    scroll::configure(
+        list,
+        Some(scroll::Spec {
+            content_height: content,
+        }),
+    )
+    .ok();
+
+    PANEL.with(|p| {
+        let mut p = p.borrow_mut();
+        p.list = Some(list);
+        p.shown = shown;
+    });
+}
+
+fn close() {
+    if let Some(root) = PANEL.with(|p| std::mem::take(&mut *p.borrow_mut()).root) {
+        host::ui_remove(root).ok();
+    }
+}
+
+impl Guest for Extension {
+    fn dispatch(batch: Vec<Inbound>) -> Result<RoundStatus, HostError> {
+        for message in batch {
+            match message {
+                Inbound::RunCommand(context) => match context.command.as_str() {
+                    "example.component-gallery.open" => open(),
+                    other => host::log(1, &format!("unknown command {other}")),
+                },
+                Inbound::UiEvent(event) => {
+                    if matches!(event.payload, UiEventPayload::Click) {
+                        let (closes, page) = PANEL.with(|p| {
+                            let p = p.borrow();
+                            (p.close == Some(event.node), p.tabs.iter().position(|tab| *tab == event.node))
+                        });
+                        if closes {
+                            close();
+                        } else if let Some(page) = page {
+                            show(page);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for event in components::poll() {
+            let name = PANEL.with(|p| p.borrow().shown.iter().find(|(node, _)| *node == event.node).map(|(_, name)| *name));
+            if let Some(name) = name {
+                let which = if event.value == "null" { String::new() } else { format!(" {}", event.value) };
+                set_status(&format!("{name}: {}{which}", event.action));
+            }
+        }
+        Ok(RoundStatus::Idle)
+    }
+}
+
+export!(Extension);

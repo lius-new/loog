@@ -9,10 +9,11 @@ or its tests of application code.
 | [keys-scheme](keys-scheme) | data only | `contributes.keymaps`: a key layer |
 | [modal-keys](modal-keys) | Rust | `input.mode`, `extension.key`, `loog:input/hooks`, `loog:editor/selection` leases, a status bar node |
 | [ui-gallery](ui-gallery) | Rust | `loog:ui/style`, `rows`, `scroll`, `canvas`, `tree`, button and input events |
+| [component-gallery](component-gallery) | Rust | `loog:ui/components`: the application's own components |
 | [command-hub](command-hub) | Rust | `loog:commands/registry`: public typed commands, `when`, `host.` commands, a panel |
 | [task-list](task-list) | Rust | `loog:tasks/runnables`, the task interface, an output panel, notifications |
 
-All five interfaces are candidates at `0.1.0` and may change.
+All these interfaces are candidates at `0.1.0` and may change.
 
 ## Build
 
