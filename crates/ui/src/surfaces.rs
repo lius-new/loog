@@ -672,6 +672,16 @@ pub fn hover_panel(
     let (shown, left) = (part(target, 8001), part(target, 8002));
     let (area, _) = place(anchor, size, ui.screen, side, 6.0);
     let (x, y) = ui.hover_at();
+    // There is one card at a time: the one that has been taken over is gone at
+    // once, and what lies under an open card opens none of its own.
+    if ui.panel.is_some_and(|(owner, held)| owner != target && held.inset(-8.0).contains(x, y)) {
+        ui.set_flag(shown, false);
+        return;
+    }
+    if ui.flag(shown) && ui.panel.is_some_and(|(owner, _)| owner != target) {
+        ui.set_flag(shown, false);
+        return;
+    }
     let on_card = ui.flag(shown) && area.inset(-8.0).contains(x, y);
     // A press on the card itself leaves it; a press elsewhere, or anything
     // that comes over it, takes it away at once.
@@ -685,6 +695,9 @@ pub fn hover_panel(
         ui.set_number(left, 0.0);
         if !ui.flag(shown) && (ui.focus_ring(target) || ui.hinted(c, target, OPEN)) {
             ui.set_flag(shown, true);
+            ui.panel = Some((target, area));
+            // The one before it may already have been drawn.
+            c.animate();
         }
     } else if ui.flag(shown) {
         if ui.number(left) == 0.0 {
@@ -698,11 +711,21 @@ pub fn hover_panel(
         }
     }
     let on = ui.flag(shown);
+    if on {
+        ui.panel = Some((target, area));
+        ui.panel_seen = true;
+    } else if ui.panel.is_some_and(|(owner, _)| owner == target) {
+        ui.panel = None;
+    }
     let p = ui.fade(part(target, 8100), channel::SHOW, on, MOVE);
     if p > 0.0 {
         let name = name.to_string();
         let (dx, dy) = towards(area, anchor, 6.0);
         ui.later(move |ui, c| {
+            // Another opened later in this frame.
+            if ui.panel.is_some_and(|(owner, _)| owner != target) {
+                return;
+            }
             let was = ui.ghost;
             ui.ghost |= !on;
             ui.arriving(c, p, dx, dy, |ui, c| {
@@ -1946,3 +1969,55 @@ pub fn palette(
     PalettePlace { area, field, rows, actions, slots, arrows, end }
 }
 
+
+#[cfg(test)]
+mod hover_panel_tests {
+    use super::*;
+    use loog_render::platform::win32::{GpuPreference, Offscreen};
+    use loog_render::{App, Color, Event, FrameInfo, Role};
+
+    /// Rows one under the other, each with a card that opens above it.
+    struct Rows(Ui);
+
+    impl App for Rows {
+        fn event(&mut self, event: Event) -> bool {
+            self.0.event(event)
+        }
+
+        fn draw(&mut self, c: &mut Canvas<'_>, info: &FrameInfo<'_>) {
+            self.0.begin(info);
+            for (row, name) in ["first", "second", "third"].into_iter().enumerate() {
+                let at = Rect::new(20.0, 200.0 + row as f32 * 20.0, 160.0, 20.0);
+                let id = crate::core::id(name);
+                crate::kit::hot(&mut self.0, id, "", at);
+                hover_panel(c, &mut self.0, id, at, Side::Top, (200.0, 100.0), name, |_, c, a| c.fill(a, Color::WHITE));
+            }
+            self.0.end(c);
+        }
+    }
+
+    #[test]
+    fn one_hover_card_is_open_at_a_time() {
+        let mut rows = Rows(Ui::new(Theme::dark()));
+        let mut view = Offscreen::new(400, 400, 1.0, GpuPreference::default()).unwrap();
+        let mut time = 0.0;
+        view.frame(&mut rows, time).unwrap();
+        let mut at = |rows: &mut Rows, x: f32, y: f32| {
+            rows.event(Event::PointerMove { x, y });
+            for _ in 0..20 {
+                time += 0.1;
+                view.frame(rows, time).unwrap();
+            }
+            let mut nodes = Vec::new();
+            rows.0.access(&mut nodes);
+            nodes.into_iter().filter(|n| n.role == Role::Group).map(|n| n.name).collect::<Vec<_>>()
+        };
+        assert_eq!(at(&mut rows, 100.0, 230.0), ["second"]);
+        // Onto the card, where it lies over the row above.
+        assert_eq!(at(&mut rows, 100.0, 180.0), ["second"]);
+        assert_eq!(at(&mut rows, 100.0, 250.0), ["third"]);
+        // Over the rows its card covers: it stays the only one.
+        assert_eq!(at(&mut rows, 100.0, 210.0), ["third"]);
+        assert_eq!(at(&mut rows, 100.0, 190.0), ["third"]);
+    }
+}

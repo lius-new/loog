@@ -217,6 +217,10 @@ pub struct Ui {
     under: bool,
     /// Draw with the system's high contrast colours alone.
     pub high_contrast: bool,
+    /// The hover card that is open and where it is, and whether it was asked
+    /// for in this frame.
+    pub(crate) panel: Option<(Id, Rect)>,
+    pub(crate) panel_seen: bool,
     /// What the system last said about motion.
     system_still: bool,
     /// Seconds since the application started, and the size of the window.
@@ -283,6 +287,8 @@ impl Ui {
             spent: false,
             under: false,
             high_contrast: false,
+            panel: None,
+            panel_seen: false,
             system_still: false,
             time: 0.0,
             screen: Rect::default(),
@@ -584,6 +590,10 @@ impl Ui {
 
     pub fn begin(&mut self, info: &FrameInfo<'_>) {
         self.time = info.time;
+        // A card whose owner is no longer drawn holds nothing.
+        if !std::mem::take(&mut self.panel_seen) {
+            self.panel = None;
+        }
         self.watched.clear();
         // A change of the system's setting wins over what was chosen before.
         if info.preferences.reduced_motion != self.system_still {
