@@ -145,8 +145,8 @@ fn classify(hit: &Hit) -> Option<(Region, Role)> {
         Hit::Settings(_, SettingsHit::Search | SettingsHit::AssocField(_) | SettingsHit::ShellField(_)) | Hit::Keymap(_, keymap_page::KeymapHit::Search) | Hit::Extensions(_, extensions_page::ExtensionHit::Search) => {
             (Editor, TextField)
         }
-        Hit::Settings(_, SettingsHit::Toggle(_)) => (Editor, Switch),
-        Hit::Settings(_, SettingsHit::Choose(_)) => (Editor, ComboBox),
+        Hit::Settings(_, SettingsHit::Toggle(_) | SettingsHit::ExtensionToggle(..)) => (Editor, Switch),
+        Hit::Settings(_, SettingsHit::Choose(_) | SettingsHit::ExtensionChoose(..)) => (Editor, ComboBox),
         Hit::Keymap(_, keymap_page::KeymapHit::Row(_)) | Hit::Extensions(_, extensions_page::ExtensionHit::Row(_)) => (Editor, ListItem),
         Hit::TabClose(..)
         | Hit::Welcome(_)
@@ -259,8 +259,8 @@ fn icon_name(hit: &Hit) -> Option<&'static str> {
         Hit::ChangeTick(_) => tr("Stage"),
         Hit::ChangesTick => tr("Stage all"),
         Hit::PaletteAction(_) => tr("Row action"),
-        Hit::Settings(_, SettingsHit::Reset(_) | SettingsHit::ScaleReset) => tr("Reset"),
-        Hit::Settings(_, SettingsHit::Step(_, up) | SettingsHit::ScaleStep(up)) => {
+        Hit::Settings(_, SettingsHit::Reset(_) | SettingsHit::ScaleReset | SettingsHit::ExtensionReset(..)) => tr("Reset"),
+        Hit::Settings(_, SettingsHit::Step(_, up) | SettingsHit::ScaleStep(up) | SettingsHit::ExtensionStep(_, _, up)) => {
             if *up {
                 tr("Increase")
             } else {
@@ -419,6 +419,10 @@ impl Shell {
                 if let Some(crate::features::settings::registry::Value::Bool(on)) = on {
                     node.checked = Some(on);
                 }
+            }
+            Hit::Settings(_, SettingsHit::ExtensionToggle(section, index)) => {
+                let shown = self.pages.settings.extension_value(section, index);
+                node.checked = shown.and_then(|value| value.as_bool());
             }
             Hit::Settings(_, SettingsHit::Toggle(_) | SettingsHit::Choose(_)) => {}
             Hit::MenuRow(index) => {
@@ -673,7 +677,7 @@ impl Shell {
                     self.reach.at = None;
                     return true;
                 }
-                Hit::Settings(_, SettingsHit::Choose(_)) => {
+                Hit::Settings(_, SettingsHit::Choose(_) | SettingsHit::ExtensionChoose(..)) => {
                     let id = key_of(&hit);
                     return self.controls.ui.act(id, Action::Invoke);
                 }

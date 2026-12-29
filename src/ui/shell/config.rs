@@ -29,6 +29,7 @@ impl Shell {
         self.language.apply(&settings.language_features);
         if let Some(services) = &mut self.language.services {
             services.apply_settings(settings);
+            services.settings_changed();
         }
         crate::features::localization::select(settings.ui_language.as_deref());
         // Language associations and the projects' say over documents go on top.

@@ -160,7 +160,7 @@ impl Services {
             services.application.clone(),
             root.join("cache"),
             trust,
-            None,
+            Some(root.join("settings.json")),
         )
         .unwrap();
         for package in crate::infrastructure::extensions::state::folders(installed, false) {
@@ -389,6 +389,18 @@ impl Services {
     pub(crate) fn roll_back(&self, id: &str) {
         if let Some(host) = self.runtime.extensions() {
             host.roll_back(&self.context, id);
+        }
+    }
+
+    /// The settings extensions declare, with the values in force.
+    pub(crate) fn extension_settings(&self) -> Vec<crate::features::extensions::settings::Section> {
+        self.runtime.extensions().map(|host| host.settings_sections()).unwrap_or_default()
+    }
+
+    /// The settings files changed: running extensions are told.
+    pub(crate) fn settings_changed(&self) {
+        if let Some(host) = self.runtime.extensions() {
+            self.context.lend(|app| host.refresh_settings(app));
         }
     }
 

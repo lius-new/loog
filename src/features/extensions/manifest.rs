@@ -281,6 +281,24 @@ pub struct SettingDecl {
     pub default: serde_json::Value,
     #[serde(default)]
     pub scope: SettingScope,
+    /// What the Settings page calls it.
+    // COMPAT(extension-setting-without-title): packages written before settings were
+    // shown declare only a key, which the page then shows in its place. New packages
+    // declare a title; no removal version is scheduled.
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// For a string: the only values it takes, chosen from a list.
+    #[serde(default)]
+    pub options: Vec<SettingOption>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingOption {
+    pub value: String,
+    pub title: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -446,6 +464,8 @@ pub enum ManifestError {
     EmptySelector(String),
     /// A setting's default does not have the declared type.
     BadSettingDefault(String),
+    /// A setting's options are not distinct strings that include its default.
+    BadSettingOptions(String),
     /// A query names a grammar or a query file that does not exist.
     BadQuery(String),
     /// A network domain is not a plain host name pattern, or is declared without the capability.
@@ -495,6 +515,10 @@ impl std::fmt::Display for ManifestError {
             Self::BadSettingDefault(key) => {
                 write!(f, "the default of setting `{key}` has the wrong type")
             }
+            Self::BadSettingOptions(key) => write!(
+                f,
+                "setting `{key}` needs distinct string options that include its default"
+            ),
         }
     }
 }
@@ -914,6 +938,15 @@ impl Manifest {
             unique(&setting.key)?;
             if !super::settings::matches_kind(&setting.default, setting.kind) {
                 return Err(ManifestError::BadSettingDefault(setting.key.clone()));
+            }
+            // Options are for strings, each once, and the default is one of them.
+            let mut values = std::collections::BTreeSet::new();
+            if !setting.options.is_empty()
+                && (setting.kind != SettingKind::String
+                    || !setting.options.iter().all(|option| values.insert(option.value.as_str()))
+                    || !setting.default.as_str().is_some_and(|default| values.contains(default)))
+            {
+                return Err(ManifestError::BadSettingOptions(setting.key.clone()));
             }
         }
         Ok(())

@@ -223,7 +223,11 @@ pub fn parse_overrides(source: &str, scope: Scope) -> Result<(Overrides, Vec<Str
     let mut errors = Vec::new();
     for (key, value) in file {
         let Some(default) = defaults.get(&key) else {
-            errors.push(format!("unknown setting \"{key}\""));
+            // An extension's setting is its package id, itself dotted, and a name.
+            // Whether one declares it is for the extension host to say.
+            if key.split('.').count() < 3 {
+                errors.push(format!("unknown setting \"{key}\""));
+            }
             continue;
         };
         if scope == Scope::Project && !PROJECT_KEYS.contains(&key.as_str()) {

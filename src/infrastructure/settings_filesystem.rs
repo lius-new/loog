@@ -106,6 +106,28 @@ pub(crate) fn save_at(path: &std::path::Path, settings: &Settings) -> io::Result
     Ok(())
 }
 
+/// Set or remove one member that is not among the application's own settings,
+/// keeping the rest of the file as it is written.
+pub(crate) fn save_member_at(path: &std::path::Path, key: &str, value: Option<&serde_json::Value>) -> io::Result<()> {
+    let _guard = settings_lock().lock().expect("settings lock poisoned");
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => template(),
+        Err(error) => return Err(error),
+    };
+    let invalid = |error: String| io::Error::new(io::ErrorKind::InvalidData, error);
+    // A half-finished hand edit is never overwritten.
+    parse(&text).map_err(invalid)?;
+    let patched = crate::features::settings::jsonc::set(&text, &[key], value)
+        .ok_or_else(|| invalid("expected an object of settings".to_owned()))?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, &patched)?;
+    *last_written().lock().expect("settings lock poisoned") = Some(patched);
+    Ok(())
+}
+
 /// Whether `text` is exactly what `save` last wrote, so the watcher can
 /// skip reloading the app's own writes.
 pub fn is_own_write(text: &str) -> bool {
@@ -180,6 +202,25 @@ mod tests {
         fs::write(&path, invalid).unwrap();
         assert!(save_at(&path, &settings).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
+        let _ = fs::remove_file(path);
+    }
+}
+#[cfg(test)]
+mod member_tests {
+    use super::*;
+
+    #[test]
+    fn an_extension_setting_is_written_beside_the_rest_and_is_no_error() {
+        let path = std::env::temp_dir().join(format!("loog-member-settings-{}.json", std::process::id()));
+        fs::write(&path, "// mine\n{\n  \"smooth_caret\": false\n}\n").unwrap();
+        let value = serde_json::json!("on");
+        save_member_at(&path, "example.tools.mode", Some(&value)).unwrap();
+        let written = fs::read_to_string(&path).unwrap();
+        assert!(written.starts_with("// mine") && written.contains("\"example.tools.mode\": \"on\""));
+        let read = parse(&written).unwrap();
+        assert!(read.errors.is_empty(), "{:?}", read.errors);
+        save_member_at(&path, "example.tools.mode", None).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("example.tools.mode"));
         let _ = fs::remove_file(path);
     }
 }

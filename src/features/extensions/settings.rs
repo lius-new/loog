@@ -89,6 +89,51 @@ pub fn resolve(
     resolved
 }
 
+/// One package's settings as the Settings page shows them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Section {
+    pub id: String,
+    pub name: String,
+    pub settings: Vec<Shown>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    pub decl: SettingDecl,
+    /// The value in force.
+    pub value: Value,
+    /// The user file sets it.
+    pub changed: bool,
+    /// The open folder's file sets it, over the user's value.
+    pub from_project: bool,
+}
+
+pub fn shown(
+    decls: &[SettingDecl],
+    user: &Value,
+    project: Option<&Value>,
+    root_trusted: bool,
+) -> Vec<Shown> {
+    let resolved = resolve(decls, user, project, root_trusted);
+    decls
+        .iter()
+        .map(|decl| Shown {
+            value: resolved
+                .values
+                .get(&decl.key)
+                .and_then(|text| serde_json::from_str(text).ok())
+                .unwrap_or_else(|| decl.default.clone()),
+            changed: user.get(&decl.key).is_some(),
+            from_project: root_trusted
+                && decl.scope == SettingScope::Project
+                && project
+                    .and_then(|values| values.get(&decl.key))
+                    .is_some_and(|value| matches_kind(value, decl.kind)),
+            decl: decl.clone(),
+        })
+        .collect()
+}
+
 /// Keys whose resolved value differs between two resolutions.
 pub fn changed(old: &BTreeMap<String, String>, new: &BTreeMap<String, String>) -> Vec<String> {
     new.iter()
@@ -109,12 +154,18 @@ mod tests {
                 kind: SettingKind::Number,
                 default: json!(80),
                 scope: SettingScope::Project,
+                title: None,
+                description: None,
+                options: Vec::new(),
             },
             SettingDecl {
                 key: "example.tools.token".into(),
                 kind: SettingKind::String,
                 default: json!(""),
                 scope: SettingScope::User,
+                title: None,
+                description: None,
+                options: Vec::new(),
             },
         ]
     }
@@ -175,5 +226,27 @@ mod tests {
         let b = resolve(&decls(), &json!({ "example.tools.width": 90 }), None, true).values;
         assert_eq!(changed(&a, &b), ["example.tools.width"]);
         assert!(changed(&a, &a).is_empty());
+    }
+}
+#[cfg(test)]
+mod shown_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn what_the_page_shows_says_who_set_it() {
+        let manifest: SettingDecl = serde_json::from_value(json!({
+            "key": "example.tools.mode", "kind": "string", "default": "auto",
+            "title": "Mode", "options": [{"value": "auto", "title": "Auto"}, {"value": "on", "title": "On"}]
+        }))
+        .unwrap();
+        let decls = [manifest];
+        let plain = &shown(&decls, &json!({}), None, true)[0];
+        assert_eq!((&plain.value, plain.changed, plain.from_project), (&json!("auto"), false, false));
+        let user = json!({ "example.tools.mode": "on" });
+        let folder = json!({ "example.tools.mode": "auto" });
+        let both = &shown(&decls, &user, Some(&folder), true)[0];
+        assert_eq!((&both.value, both.changed, both.from_project), (&json!("auto"), true, true));
+        assert!(!shown(&decls, &user, Some(&folder), false)[0].from_project);
     }
 }

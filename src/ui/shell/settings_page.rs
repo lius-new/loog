@@ -17,6 +17,8 @@ use crate::features::settings::theme_id::ThemeId;
 use crate::features::terminal::ShellKind;
 use crate::infrastructure::settings_filesystem;
 use crate::features::localization::{tr, tr_with};
+use crate::features::extensions::settings::Section;
+use super::settings_extensions;
 use loog_ui::forms::{ButtonStyle, Size, Variant};
 
 const PAGE_WIDTH: f32 = 720.0;
@@ -25,10 +27,10 @@ const SEARCH_H: f32 = 28.0;
 const HINT_H: f32 = 22.0;
 const BOTTOM: f32 = 48.0;
 const ROW: f32 = 58.0;
-const CELL: f32 = 58.0;
-const CELL_GAP: f32 = 12.0;
+pub(super) const CELL: f32 = 58.0;
+pub(super) const CELL_GAP: f32 = 12.0;
 /// Between the rule of a heading and the fill of the first area under it.
-const INDEX_TOP: f32 = 8.0;
+pub(super) const INDEX_TOP: f32 = 8.0;
 const RECENT_SHOWN: usize = 5;
 const RESULTS_SHOWN: usize = 20;
 const RECENT_KEPT: usize = 20;
@@ -114,6 +116,13 @@ pub(crate) enum SettingsHit {
     ShellCancel,
     ShellRemove(u64),
     Font(FontTarget, FontAct),
+    /// The settings of an extension, by its place in the list the page holds.
+    Extension(usize),
+    ExtensionToggle(usize, usize),
+    ExtensionStep(usize, usize, bool),
+    ExtensionChoose(usize, usize),
+    ExtensionEdit(usize, usize),
+    ExtensionReset(usize, usize),
 }
 
 #[derive(Default)]
@@ -125,6 +134,10 @@ pub(crate) struct SettingsPage {
     recent: Vec<String>,
     pub(super) fonts: Fonts,
     pub(crate) cards: Cards,
+    /// What extensions declare, as of the last drawing.
+    pub(super) extensions: Vec<Section>,
+    /// The package whose settings are shown, in place of an area's.
+    pub(super) extension: Option<String>,
 }
 
 enum Item {
@@ -143,6 +156,10 @@ enum Item {
     Suggestion(usize, Suggestion),
     /// The areas, so many side by side.
     Index(Vec<Area>, usize),
+    ExtensionIndex(Vec<usize>, usize),
+    ExtensionHead(String),
+    /// A setting of an extension, and whether to say which.
+    ExtensionRow(usize, usize, bool),
 }
 
 impl Item {
@@ -156,6 +173,9 @@ impl Item {
             Item::AreaHead(_) | Item::Message(_) => 40.0,
             Item::Suggestion(..) => 32.0,
             Item::Index(areas, columns) => INDEX_TOP + areas.len().div_ceil(*columns) as f32 * (CELL + CELL_GAP),
+            Item::ExtensionIndex(sections, columns) => INDEX_TOP + sections.len().div_ceil(*columns) as f32 * (CELL + CELL_GAP),
+            Item::ExtensionHead(_) => 40.0,
+            Item::ExtensionRow(..) => ROW,
         }
     }
 }
@@ -169,6 +189,10 @@ struct Tall {
 }
 
 impl SettingsPage {
+    pub(super) fn extension_value(&self, section: usize, index: usize) -> Option<&serde_json::Value> {
+        Some(&self.extensions.get(section)?.settings.get(index)?.value)
+    }
+
     pub(crate) fn load_recent(&mut self, settings_file: &Path) {
         let text = std::fs::read_to_string(settings_file.with_file_name(RECENT_FILE));
         self.recent = text.ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -198,7 +222,8 @@ impl SettingsPage {
         if !query.is_empty() {
             let recent: Vec<&str> = self.recent.iter().map(String::as_str).collect();
             let found = search::find(&query, settings, &recent, searchable);
-            if found.is_empty() {
+            let extensions = settings_extensions::found(&self.extensions, text);
+            if found.is_empty() && extensions.is_empty() {
                 items.push(Item::Message("No settings match."));
             }
             for def in found.into_iter().take(RESULTS_SHOWN) {
@@ -206,9 +231,18 @@ impl SettingsPage {
                     push_row(&mut items, settings, tall, index, true);
                 }
             }
+            items.extend(extensions.into_iter().take(RESULTS_SHOWN).map(|(at, index)| Item::ExtensionRow(at, index, true)));
             return items;
         }
         if !items.is_empty() {
+            return items;
+        }
+        let chosen = self.extension.as_ref().and_then(|id| self.extensions.iter().position(|section| &section.id == id));
+        if let Some(at) = chosen {
+            let section = &self.extensions[at];
+            items.push(Item::Back);
+            items.push(Item::ExtensionHead(section.name.clone()));
+            items.extend((0..section.settings.len()).map(|index| Item::ExtensionRow(at, index, false)));
             return items;
         }
         let Some(area) = self.area else {
@@ -228,6 +262,10 @@ impl SettingsPage {
             }
             items.push(Item::Heading("All settings"));
             items.push(Item::Index(Area::ALL.to_vec(), tall.columns));
+            if !self.extensions.is_empty() {
+                items.push(Item::Heading("Extension settings"));
+                items.push(Item::ExtensionIndex((0..self.extensions.len()).collect(), tall.columns));
+            }
             return items;
         };
         items.push(Item::Back);
@@ -328,6 +366,7 @@ impl Shell {
             error: self.association_error(),
             columns: if width >= 480.0 { 2 } else { 1 },
         };
+        self.pages.settings.extensions = self.language.services.as_ref().map(|services| services.extension_settings()).unwrap_or_default();
         let items = self.pages.settings.items(&self.settings, &tall);
         let most = (items.iter().map(Item::height).sum::<f32>() + BOTTOM - list.h).max(0.0);
         self.pages.settings.scroll = self.pages.settings.scroll.clamp(0.0, most);
@@ -441,6 +480,13 @@ impl Shell {
                 targets.push((row, SettingsHit::Suggestion(*index)));
             }
             Item::Index(areas, columns) => self.draw_index(canvas, areas, *columns, row, targets),
+            Item::ExtensionIndex(sections, columns) => self.draw_extension_index(canvas, sections, *columns, row, targets),
+            Item::ExtensionHead(name) => {
+                canvas.font(Font::BOLD, |canvas| {
+                    canvas.text(row.x, row.y + 8.0, 18.0, c().text_bright, name);
+                });
+            }
+            Item::ExtensionRow(at, index, crumb) => self.draw_extension_setting(canvas, (*at, *index), *crumb, row, targets),
             Item::Row(index, crumb) => self.draw_setting(canvas, *index, *crumb, row, targets),
             Item::Font(index, crumb, _) => {
                 let def = &registry::defs()[*index];
@@ -593,7 +639,7 @@ impl Shell {
     }
 
     /// A number between the buttons that step it.
-    fn draw_stepper(
+    pub(super) fn draw_stepper(
         &mut self,
         canvas: &mut Canvas<'_>,
         r: Rect,
@@ -624,10 +670,19 @@ impl Shell {
             SettingsHit::Blank | SettingsHit::Search => {}
             SettingsHit::Update => self.activate_update(),
             SettingsHit::Back => {
+                self.pages.settings.extension = None;
                 self.pages.settings.area = None;
                 self.pages.settings.scroll = 0.0;
             }
+            SettingsHit::Extension(_)
+            | SettingsHit::ExtensionToggle(..)
+            | SettingsHit::ExtensionStep(..)
+            | SettingsHit::ExtensionEdit(..)
+            | SettingsHit::ExtensionReset(..) => self.extension_settings_click(hit),
+            // The list opens itself.
+            SettingsHit::ExtensionChoose(..) => {}
             SettingsHit::Area(area) => {
+                self.pages.settings.extension = None;
                 self.pages.settings.area = Some(area);
                 self.pages.settings.scroll = 0.0;
             }

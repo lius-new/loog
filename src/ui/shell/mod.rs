@@ -25,6 +25,7 @@ mod keymap_page;
 mod layout;
 mod restore;
 mod settings_cards;
+mod settings_extensions;
 mod settings_page;
 mod start;
 mod status;

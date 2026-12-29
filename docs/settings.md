@@ -147,6 +147,26 @@ of one. The terminal follows the editor while its `family` is empty:
 }
 ```
 
+## Extension settings
+
+An extension declares its settings in its manifest, and the Settings page lists them under
+*Extension settings*, one entry per extension. A setting is a top-level member of
+`settings.json` named by its key, such as `"example.tools.mode": "on"`. A trusted folder may
+set project-scoped ones in `.loog/extension-settings.json`; the page then shows the value as
+set by the folder.
+
+```json
+{ "contributes": { "settings": [ {
+  "key": "example.tools.mode", "kind": "string", "default": "auto", "scope": "user",
+  "title": "Mode", "description": "When the tool runs.",
+  "options": [ { "value": "auto", "title": "Auto" }, { "value": "on", "title": "On" } ]
+} ] } }
+```
+
+`kind` is `string`, `number` or `boolean`. A boolean is a switch, a number a stepper, a string
+with `options` a list and any other string a text. The extension reads the value in force with
+`get-setting` and is told of changes with `settings-changed`.
+
 ## File associations
 
 Loog picks a file's language from the file itself: its name and extension. To

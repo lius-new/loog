@@ -2,6 +2,11 @@
 use super::*;
 
 impl ExtensionHost {
+    /// What the Settings page lists for extensions.
+    pub(crate) fn settings_sections(&self) -> Vec<crate::features::extensions::settings::Section> {
+        self.inner.service.lock().unwrap().settings_sections()
+    }
+
     /// Read the user and project setting files again and tell running
     /// extensions which values changed. Project values only count in a trusted
     /// folder. Files are read when asked for (start, reload), not watched.

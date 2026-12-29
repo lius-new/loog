@@ -23,6 +23,8 @@ pub(crate) enum Naming {
     Branch,
     /// A tag on this commit, or on the current one.
     Tag(Option<String>),
+    /// The text of an extension's setting.
+    Setting(Box<crate::features::extensions::settings::Shown>),
 }
 
 #[derive(Clone)]
@@ -39,6 +41,7 @@ impl Shell {
         let current = match &naming {
             Naming::Rename(path) => Some(file_name(path)),
             Naming::Symbol(name) => Some(name.clone()),
+            Naming::Setting(shown) => shown.value.as_str().map(str::to_owned),
             _ => None,
         };
         if let Some(current) = current {
@@ -66,6 +69,13 @@ impl Shell {
             self.accept_clone_url(&name);
             return;
         }
+        // An empty text is a value like any other.
+        if let Naming::Setting(shown) = &prompt.naming {
+            let shown = shown.clone();
+            self.prompt = None;
+            self.change_extension_setting(&shown, Some(serde_json::Value::String(name)));
+            return;
+        }
         if name.is_empty() {
             return;
         }
@@ -85,7 +95,7 @@ impl Shell {
         let target = match &naming {
             Naming::File(folder) | Naming::Folder(folder) => folder.join(&name),
             Naming::Rename(path) => path.with_file_name(&name),
-            Naming::Symbol(_) | Naming::Clone | Naming::Branch | Naming::Tag(_) => return,
+            Naming::Symbol(_) | Naming::Clone | Naming::Branch | Naming::Tag(_) | Naming::Setting(_) => return,
         };
         let unchanged = matches!(&naming, Naming::Rename(path) if *path == target);
         // A rename that only changes the case of a letter finds itself.
@@ -105,7 +115,7 @@ impl Shell {
             Naming::File(_) => files.create_file(&target),
             Naming::Folder(_) => files.create_folder(&target),
             Naming::Rename(path) => files.rename(path, &target),
-            Naming::Symbol(_) | Naming::Clone | Naming::Branch | Naming::Tag(_) => return,
+            Naming::Symbol(_) | Naming::Clone | Naming::Branch | Naming::Tag(_) | Naming::Setting(_) => return,
         };
         self.prompt = None;
         if let Err(error) = done {
@@ -220,6 +230,7 @@ impl Shell {
             Naming::Clone => tr("Clone Repository..."),
             Naming::Branch => tr("Name of the new branch"),
             Naming::Tag(_) => tr("Name of the new tag"),
+            Naming::Setting(shown) => shown.decl.title.as_deref().unwrap_or(&shown.decl.key),
         };
         canvas.text(area.x + 12.0, area.y + 10.0, 12.0, c().text_dim, title);
         let field = Rect::new(area.x + 8.0, area.y + 32.0, width - 16.0, 30.0);

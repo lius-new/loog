@@ -232,6 +232,28 @@ impl ExtensionService {
             .map(|package| package.manifest.id.as_str())
     }
 
+    /// The settings of the loaded packages that declare any, by name.
+    pub(crate) fn settings_sections(&self) -> Vec<crate::features::extensions::settings::Section> {
+        use crate::features::extensions::settings::{Section, shown};
+        let mut sections: Vec<Section> = self
+            .packages
+            .values()
+            .filter(|package| !package.disabled && !package.manifest.contributes.settings.is_empty())
+            .map(|package| Section {
+                id: package.manifest.id.clone(),
+                name: package.manifest.name.clone().unwrap_or_else(|| package.manifest.id.clone()),
+                settings: shown(
+                    &package.manifest.contributes.settings,
+                    &self.settings.user,
+                    self.settings.project.as_ref(),
+                    self.settings.trusted,
+                ),
+            })
+            .collect();
+        sections.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
+        sections
+    }
+
     /// New contents of the settings files (design §6). Each package resolves
     /// its own keys; running ones are told which values changed.
     pub fn set_setting_sources(
