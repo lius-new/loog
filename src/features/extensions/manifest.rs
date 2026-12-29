@@ -771,6 +771,9 @@ impl Manifest {
         let Some(engines) = &self.engines else {
             return true;
         };
+        if !super::range::CHECK_ENGINES {
+            return true;
+        }
         match (
             super::range::parse_version(current),
             super::range::Range::parse(&engines.loog),

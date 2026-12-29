@@ -5,6 +5,11 @@
 //! Pre-release and build parts of a version are ignored.
 use std::cmp::Ordering;
 
+/// Whether `engines.loog` is held against this build. A development build's
+/// version is a placeholder (releases are stamped from their tag), so it takes
+/// every extension. Tests check as a release does.
+pub const CHECK_ENGINES: bool = cfg!(any(test, not(debug_assertions)));
+
 /// `major.minor.patch`, compared field by field.
 pub type Version = [u64; 3];
 

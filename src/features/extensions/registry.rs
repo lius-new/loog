@@ -385,9 +385,10 @@ impl Entry {
                     || version.api.as_deref() == Some("loog:extension@0.1.0")
             })
             .filter(|version| {
-                version.engines.as_ref().is_none_or(|engines| {
-                    Range::parse(&engines.loog).is_some_and(|range| range.matches(loog))
-                })
+                !super::range::CHECK_ENGINES
+                    || version.engines.as_ref().is_none_or(|engines| {
+                        Range::parse(&engines.loog).is_some_and(|range| range.matches(loog))
+                    })
             })
             .filter_map(|version| {
                 let artifact = version
