@@ -28,10 +28,10 @@ const ROWS: usize = 10;
 /// A question about a document as it was.
 pub(super) struct Question {
     pub(super) handle: RequestHandle,
-    pane: PaneId,
+    pub(super) pane: PaneId,
     pub(super) file: FileId,
-    version: u64,
-    offset: usize,
+    pub(super) version: u64,
+    pub(super) offset: usize,
 }
 
 struct List {
@@ -44,9 +44,9 @@ struct List {
 }
 
 pub(crate) struct Info {
-    pane: PaneId,
-    offset: usize,
-    lines: Vec<String>,
+    pub(super) pane: PaneId,
+    pub(super) offset: usize,
+    pub(super) lines: Vec<String>,
 }
 
 #[derive(Default)]
@@ -59,6 +59,7 @@ pub(crate) struct Language {
     definition: Option<Question>,
     completing: Option<Question>,
     outlining: Option<Question>,
+    pub(super) symbol_query: Option<Question>,
     pub(super) wanted: Option<(super::refactor::Want, Question)>,
     list: Option<List>,
     /// How long the pointer rests before a hover is asked for.
@@ -77,7 +78,7 @@ impl Language {
     /// When the window wants to be woken for the questions that are out.
     pub(super) fn due(&self) -> Option<Duration> {
         let out = [&self.hovering, &self.definition, &self.completing, &self.outlining];
-        if self.wanted.is_some() || out.iter().any(|question| question.is_some()) {
+        if self.wanted.is_some() || self.symbol_query.is_some() || out.iter().any(|question| question.is_some()) {
             return Some(POLL);
         }
         let delay = self.delay();
@@ -251,6 +252,12 @@ impl Shell {
     }
 
     pub(super) fn jump(&mut self, path: PathBuf, range: impl FnOnce(&str) -> Range<usize> + 'static) {
+        self.leave_mark();
+        self.arrive(path, range);
+    }
+
+    /// Goes there without remembering where from.
+    pub(super) fn arrive(&mut self, path: PathBuf, range: impl FnOnce(&str) -> Range<usize> + 'static) {
         let select: super::loading::After = Box::new(move |shell: &mut Self| {
             let pane = shell.workspace.active_pane();
             let Some(mut editor) = shell.workspace.editor_mut(pane) else { return };
@@ -431,9 +438,11 @@ impl Shell {
             cursor,
             false,
         );
+        let mut stops = Vec::new();
         let (new, select) = if insertion.snippet {
             let parsed = snippet::parse(&insertion.text, &|_| None);
             let select = parsed.stops.first().and_then(|s| s.ranges.first().cloned());
+            stops = parsed.stops;
             (parsed.text, select)
         } else {
             (insertion.text, None)
@@ -454,6 +463,15 @@ impl Shell {
             }
             editor.set_selection(Selection::spanning(start + select.start, start + select.end));
         });
+        let stops = stops
+            .into_iter()
+            .map(|stop| super::code_commands::Stop {
+                ranges: stop.ranges.into_iter().map(|r| start + r.start..start + r.end).collect(),
+                choices: stop.choices,
+                transforms: stop.transforms,
+            })
+            .collect();
+        self.start_snippet(stops);
     }
 
     /// Looks at the questions that are out.
@@ -472,6 +490,8 @@ impl Shell {
         changed |= self.poll_completion();
         changed |= self.poll_symbols();
         changed |= self.poll_wanted();
+        changed |= self.poll_code();
+        changed |= self.poll_workspace_symbols();
         changed
     }
 
@@ -602,7 +622,7 @@ impl Shell {
     }
 
     /// Where the character at `offset` of a pane is drawn: left and top.
-    fn point_of(&mut self, pane: PaneId, offset: usize) -> Option<(f32, f32)> {
+    pub(super) fn point_of(&mut self, pane: PaneId, offset: usize) -> Option<(f32, f32)> {
         let view = self.view_of(pane)?;
         let map = self.display_map(pane)?;
         let editor = self.workspace.editor(pane)?;

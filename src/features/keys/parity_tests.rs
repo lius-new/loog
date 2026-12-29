@@ -16,6 +16,37 @@ use super::session::{Step, dispatch, flush};
 
 const PARITY: &str = include_str!("tests/parity.json");
 
+/// Actions given a default key since the baseline was recorded: keys that did
+/// nothing then may run these now.
+const ADDED: &[&str] = &[
+    "ActivateNextPane", "AddFolder", "ClosePane", "DiffNextChange", "DiffPreviousChange",
+    "DiffToggleLayout", "ExplorerCopyPath", "ExplorerCopyRelativePath", "ExplorerNewFile",
+    "ExplorerNewFolder", "ExplorerReveal", "ExplorerRevealActive", "FindReplace", "GitDiscard",
+    "GitFetch", "GitOpenChanges", "GitPull", "GitPush", "GitStash", "GitSwitchBranch",
+    "GitToggleAll", "GitToggleFile", "GoToLine", "MoveItemToPaneDown", "MoveItemToPaneLeft",
+    "MoveItemToPaneRight", "MoveItemToPaneUp", "NewFile", "OpenExplorer", "OpenExtensions",
+    "OpenFile", "OpenFolder", "OpenRecent", "QuickOpen", "Quit", "SaveAll", "SaveAs",
+    "TerminalClear", "TerminalClose", "TerminalMaximize", "TerminalNew", "TerminalNext",
+    "TerminalPrevious", "TerminalRename", "TerminalSplit", "ToggleMarkdown",
+    "ToggleNotifications", "ToggleSource",
+];
+
+/// Whether `actual` differs from before only by also offering one of
+/// [`ADDED`].
+fn only_added(expected: &[Value], actual: &[Value]) -> bool {
+    let added = |a: &Value| a.as_str().is_some_and(|a| ADDED.contains(&a));
+    expected.iter().zip(actual).all(|(was, is)| {
+        let mut is = is.clone();
+        if let Some(actions) = is.get_mut("actions").and_then(Value::as_array_mut) {
+            actions.retain(|a| !added(a));
+            if actions.is_empty() {
+                is.as_object_mut().map(|step| step.remove("actions"));
+            }
+        }
+        *was == is
+    })
+}
+
 /// Differences the rewrite makes on purpose (docs/architecture/keymap.md,
 /// "Intended differences"), by context and sequence.
 fn intended(_context: &str, _sequence: &str) -> Option<&'static str> {
@@ -230,7 +261,7 @@ fn every_state_and_sequence_behaves_as_before() {
                 None => vec![Value::Object(Default::default()); sequence.len()],
             };
             checked += 1;
-            if actual != expected && intended(name, old_sequence).is_none() {
+            if actual != expected && intended(name, old_sequence).is_none() && !only_added(&expected, &actual) {
                 mismatches.push(format!(
                     "{name}: {old_sequence}\n  was:  {}\n  is:   {}",
                     serde_json::to_string(&expected).unwrap(),
@@ -279,7 +310,7 @@ fn labels_show_the_same_shortcuts() {
             .iter()
             .map(|(action, keys)| (action.clone(), normal(keys.as_str().unwrap())))
             .collect();
-        let actual: BTreeMap<String, String> = actions
+        let mut actual: BTreeMap<String, String> = actions
             .iter()
             .filter_map(|&action| {
                 keymap
@@ -287,6 +318,7 @@ fn labels_show_the_same_shortcuts() {
                     .map(|keys| (format!("{action:?}"), text(keys)))
             })
             .collect();
+        actual.retain(|action, _| expected.contains_key(action) || !ADDED.contains(&action.as_str()));
         if actual != expected {
             let differing: Vec<String> = expected
                 .keys()

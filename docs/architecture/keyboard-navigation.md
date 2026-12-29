@@ -59,3 +59,22 @@ it; any other command closes it, as before.
 - Fields are typed in as usual.
 - Sequences in `navigate` are key rules, so a leader set in an extension's own configuration
   does not reach there; bind it in `keymap.json`.
+
+## Commands for what the pointer does
+
+What a button or a context menu does has a command id too, so it is in the command palette
+and a key file can bind it: `explorer.*`, `git.*`, `diff.*`, `terminal.*`, `outline.*`,
+`output.clear`, `extensions.*` and the `editor.select_*` status bar choices. The command
+acts on what the matching control would: the row selected in the file tree while it has the
+keys, otherwise the file in front.
+
+| Keys | Command |
+| --- | --- |
+| `Ctrl+O`, `Ctrl+K Ctrl+O`, `Ctrl+N`, `Ctrl+R` | open a file, open a folder, new file, open recent |
+| `Ctrl+P`, `Ctrl+T`, `Ctrl+G` | file by name, symbol in the workspace, go to line |
+| `Ctrl+Shift+S`, `Ctrl+K S`, `Ctrl+H`, `Ctrl+Q` | save as, save all, replace, quit |
+| `Alt+G` then `S` `A` `D` `O` `F` `L` `P` `B` `Z` `V` | source control: include file, include all, discard, open changes, fetch, pull, push, branch, stash, diff layout |
+| `Alt+PageDown`, `Alt+PageUp` | next and previous change of a diff |
+| ``Ctrl+Shift+` ``, `Ctrl+Shift+5`, `Ctrl+PageDown`, `Ctrl+PageUp`, `Ctrl+Shift+J` | terminal: new, split, next, previous, maximize |
+
+While a terminal has the keys, the chords a shell reads stay with the shell.

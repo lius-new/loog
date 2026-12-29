@@ -19,6 +19,7 @@ pub(crate) enum Choice {
     /// An open tab to bring to the front.
     Tab(crate::domain::identity::PaneId, crate::domain::identity::ViewId),
     Open(PathBuf),
+    Recent(crate::domain::recent::RecentId),
     /// A display language by tag; none is the application's own text.
     Language(Option<String>),
     /// A place in the active file.

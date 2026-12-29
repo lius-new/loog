@@ -159,7 +159,7 @@ impl Shell {
         true
     }
 
-    fn apply_formatting(
+    pub(super) fn apply_formatting(
         &mut self,
         question: &Question,
         parts: &[std::sync::Arc<crate::features::providers::Part>],

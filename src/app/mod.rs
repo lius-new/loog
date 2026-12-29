@@ -19,5 +19,6 @@ pub(crate) mod extensions;
 pub(crate) mod extensions_view;
 pub(crate) mod language_services;
 pub(crate) mod workspace_edits;
+pub(crate) mod jump_history;
 pub(crate) mod multicursor;
 pub(crate) mod workspace;

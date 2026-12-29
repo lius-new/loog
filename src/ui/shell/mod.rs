@@ -1,5 +1,7 @@
 //! The window: what is open, and how input reaches it.
 
+mod app_commands;
+mod code_commands;
 mod commands;
 mod extension_input;
 mod config;
@@ -199,6 +201,7 @@ pub(crate) enum Command {
     /// Copy the selection, or with `true` cut it.
     Copy(bool),
     Paste,
+    SnippetChoice(String),
     CopyText(String),
     TerminalAt(PathBuf),
     Terminal(terminal::TerminalAct),
@@ -485,6 +488,10 @@ pub(crate) struct Shell {
     /// Folders whose trust has been asked about since the window opened.
     asked: Vec<PathBuf>,
     offered: refactor::Offered,
+    /// Questions, cards and snippet stops of the code commands.
+    code_state: code_commands::CodeState,
+    /// Where jumps were made from, for going back.
+    places: crate::app::jump_history::History,
     clipped: Option<(PathBuf, bool)>,
     pub(crate) palette: Option<Palette>,
     /// Commands run lately from the list, the latest first.
@@ -613,6 +620,8 @@ impl Shell {
             settings: Default::default(),
             asked: Vec::new(),
             offered: Vec::new(),
+            code_state: Default::default(),
+            places: Default::default(),
             clipped: None,
             palette: None,
             palette_recent: Vec::new(),
@@ -1195,7 +1204,7 @@ impl App for Shell {
 
     fn wake(&self) -> Wake {
         let keys = self.pending_keys.map(|(at, _)| at.saturating_duration_since(Instant::now()));
-        match keys.into_iter().chain(self.language.due()).chain(self.terminal_due()).chain(self.outline.due()).min() {
+        match keys.into_iter().chain(self.language.due().into_iter().chain(self.code_waiting().then(|| std::time::Duration::from_millis(16)))).chain(self.terminal_due()).chain(self.outline.due()).min() {
             Some(after) => Wake::After(after),
             None => Wake::Idle,
         }

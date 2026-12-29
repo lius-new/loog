@@ -3,7 +3,7 @@
 use crate::domain::notification_center::Severity;
 use crate::features::localization::{tr, tr_with};
 use super::super::keys;
-use super::super::palette::{self, Choice, Item, Palette};
+use super::super::palette::{Choice, Item, Palette};
 use crate::features::palette as catalog;
 use super::*;
 use crate::app::multicursor;
@@ -61,10 +61,10 @@ impl Shell {
                 && self.workspace.active_editor().is_some(),
             menu: self.popup.is_some(),
             popup: false,
-            snippet: false,
-            snippet_choice: false,
-            signature: false,
-            language_peek: false,
+            snippet: self.filling_snippet().0,
+            snippet_choice: self.filling_snippet().1,
+            signature: self.signature_shown(),
+            language_peek: self.peek_shown(),
             input_mode: self.input_mode.clone(),
             navigate: self.navigating(),
         }
@@ -412,8 +412,10 @@ impl Shell {
         self.palette = None;
         match choice {
             Choice::Run(action) => self.run(Command::Do(action)),
+            Choice::Recent(id) => self.run(Command::OpenRecent(id)),
             Choice::Open(path) => self.open_path(path, OpenMode::Permanent),
             Choice::Offset(offset) => {
+                self.leave_mark();
                 let pane = self.workspace.active_pane();
                 if let Some(mut editor) = self.workspace.editor_mut(pane) {
                     let offset = offset.min(editor.buffer().text().len());
@@ -560,11 +562,6 @@ impl Shell {
         self.palette = Some(Palette::commands(items, tr("Search commands"), &self.palette_recent));
     }
 
-    fn open_quick(&mut self) {
-        if let Some(root) = self.explorer.root() {
-            self.palette = Some(Palette::new(palette::files(root), tr("Type a file name")));
-        }
-    }
 
     fn movement(&mut self, movement: Movement, extend: bool) {
         if self.move_over_rows(movement, extend) {
@@ -786,6 +783,7 @@ impl Shell {
             Command::Open(path) => self.open_path(path, OpenMode::Permanent),
             Command::Copy(cut) => self.copied = loog_render::App::copy(self, cut),
             Command::Paste => self.requests.push(Request::Paste),
+            Command::SnippetChoice(value) => self.choose_snippet_value(&value),
             Command::CopyText(text) => self.copied = Some(text),
             Command::GoToOffset(at) => {
                 self.select_range(at..at);
@@ -976,7 +974,7 @@ impl Shell {
             A::SearchToggleWord => self.toggle_search_option(1),
             A::SearchToggleRegex => self.toggle_search_option(2),
             A::OpenCommandPalette => self.open_commands(),
-            A::ToggleProjectSymbols => self.open_quick(),
+            A::ToggleProjectSymbols => self.prompt_name(files::Naming::WorkspaceSymbol),
             A::CloseOverlay => {
                 self.palette = None;
                 self.popup = None;
@@ -1223,7 +1221,11 @@ impl Shell {
             | Action::PreviousNotification
             | Action::DismissNotification
             | Action::RunNotification) => self.notice_action(action),
-            other => self.tell(Severity::Info, tr_with("Not supported yet: {name}", &[("name", &other.name())])),
+            other => {
+                if !self.code_command(other) && !self.app_command(other) {
+                    self.tell(Severity::Info, tr_with("Not supported yet: {name}", &[("name", &other.name())]));
+                }
+            }
         }
     }
 }

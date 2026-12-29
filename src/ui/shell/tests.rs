@@ -878,6 +878,18 @@ fn the_file_list_makes_and_renames_files() {
     assert!(shell.dialog.is_some() && folder.0.join("renamed.txt").is_file());
 }
 
+fn range(line: u32, from: u32, to: u32) -> serde_json::Value {
+    serde_json::json!({ "start": { "line": line, "character": from }, "end": { "line": line, "character": to } })
+}
+
+fn item(path: &Path) -> serde_json::Value {
+    serde_json::json!({
+        "name": "caller", "kind": 12,
+        "uri": crate::features::language_service::uri::file_uri(path).unwrap(),
+        "range": range(1, 0, 7), "selectionRange": range(1, 3, 7),
+    })
+}
+
 /// A language server that answers at once with fixed replies.
 struct Fake(PathBuf);
 
@@ -926,6 +938,20 @@ impl crate::app::language_services::ExternalAnswers for Fake {
                     "newText": "// noted\n",
                 }]}},
             }]),
+            Feature::Declaration => serde_json::json!({
+                "uri": crate::features::language_service::uri::file_uri(&self.0).unwrap(),
+                "range": range(1, 3, 7),
+            }),
+            Feature::SelectionRange => serde_json::json!([{ "range": range(2, 8, 14), "parent": { "range": range(2, 4, 19) } }]),
+            Feature::RangeFormatting => serde_json::json!([{ "range": range(2, 4, 4), "newText": "// ranged\n    " }]),
+            Feature::SignatureHelp => serde_json::json!({ "signatures": [{ "label": "f(a)" }, { "label": "f(a, b)" }] }),
+            Feature::PrepareCallHierarchy => serde_json::json!([item(&self.0)]),
+            Feature::IncomingCalls => serde_json::json!([{ "from": item(&self.0), "fromRanges": [] }]),
+            Feature::CodeLens => serde_json::json!([{ "range": range(1, 0, 0), "command": { "title": "Run main", "command": "fake.run" } }]),
+            Feature::WorkspaceSymbol => serde_json::json!([{ "name": "main", "kind": 12, "location": {
+                "uri": crate::features::language_service::uri::file_uri(&self.0).unwrap(),
+                "range": range(1, 3, 7),
+            }}]),
             _ => serde_json::Value::Null,
         };
         sink.deliver(Some(Part {
@@ -3450,4 +3476,103 @@ fn moving_about_a_question_does_not_answer_it() {
     shell.run(Command::Do(A::NavigateDown));
     shell.run(Command::Do(A::FocusLeft));
     assert!(shell.dialog.is_some());
+}
+
+#[test]
+fn code_commands_go_places_and_back_select_list_and_fill_snippets() {
+    let folder = Folder::new("code-commands");
+    let main = folder.0.join("src/main.rs");
+    let mut shell = shell();
+    let services = crate::ui::services::Services::offline();
+    services.language().set_external(std::sync::Arc::new(Fake(main.clone())));
+    shell.language.services = Some(services);
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    frame(&mut view, &mut shell);
+    shell.open_path(main, OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    let run = |shell: &mut Shell, action: Action| {
+        shell.run(Command::Do(action));
+        shell.event(Event::Tick);
+        shell.event(Event::Tick);
+    };
+    let cursor = |shell: &Shell| shell.workspace.active_editor().unwrap().cursor();
+    let selected = |shell: &Shell| shell.workspace.active_editor().unwrap().selected_text().map(str::to_owned);
+    let text = |shell: &Shell| shell.workspace.active_editor().unwrap().buffer().text().to_owned();
+
+    // To a line, to what a server names, and back the way it came.
+    run(&mut shell, Action::GoToLine);
+    for typed in "3:9".chars() {
+        shell.event(Event::Text(typed));
+    }
+    chord(&mut shell, Key::Enter, false, false);
+    let start = cursor(&shell);
+    assert_eq!(text(&shell)[start..].split(' ').next(), Some("answer"));
+    run(&mut shell, Action::GoToDeclaration);
+    assert_eq!(selected(&shell).as_deref(), Some("main"));
+    run(&mut shell, Action::GoBack);
+    assert_eq!(cursor(&shell), start);
+    run(&mut shell, Action::GoForward);
+    assert_ne!(cursor(&shell), start);
+    run(&mut shell, Action::GoBack);
+
+    run(&mut shell, Action::SelectLargerSyntaxNode);
+    assert_eq!(selected(&shell).as_deref(), Some("answer"));
+    run(&mut shell, Action::SelectLargerSyntaxNode);
+    assert_eq!(selected(&shell).as_deref(), Some("let answer = 42"));
+    run(&mut shell, Action::SelectSmallerSyntaxNode);
+    assert_eq!(selected(&shell).as_deref(), Some("answer"));
+
+    run(&mut shell, Action::PeekDefinition);
+    assert!(shell.peek_shown());
+    run(&mut shell, Action::ClosePeek);
+    assert!(!shell.peek_shown());
+    run(&mut shell, Action::ShowSignatureHelp);
+    assert!(shell.signature_shown());
+    run(&mut shell, Action::NextSignature);
+    chord(&mut shell, Key::Escape, false, false);
+
+    run(&mut shell, Action::ShowCallHierarchy);
+    assert!(shell.palette.is_some());
+    chord(&mut shell, Key::Escape, false, false);
+    run(&mut shell, Action::ShowCodeLenses);
+    assert!(shell.palette.is_some());
+    chord(&mut shell, Key::Escape, false, false);
+    run(&mut shell, Action::ToggleProjectSymbols);
+    for typed in "main".chars() {
+        shell.event(Event::Text(typed));
+    }
+    chord(&mut shell, Key::Enter, false, false);
+    shell.event(Event::Tick);
+    assert!(shell.palette.is_some());
+    chord(&mut shell, Key::Escape, false, false);
+
+    run(&mut shell, Action::SelectLargerSyntaxNode);
+    run(&mut shell, Action::FormatSelections);
+    assert!(text(&shell).contains("// ranged\n"), "{}", text(&shell));
+
+    // Two stops and a mirror: Tab goes on and copies what was typed.
+    let pane = shell.workspace.active_pane();
+    let at = text(&shell).len();
+    shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(at));
+    shell.focus = Focus::Text;
+    for typed in "a=b;a".chars() {
+        shell.edit(|editor| {
+            let caret = editor.cursor();
+            let _ = editor.replace(caret..caret, &typed.to_string(), loog_editor_core::text::EditKind::Other);
+        });
+    }
+    let stop = |ranges: &[std::ops::Range<usize>]| super::code_commands::Stop {
+        ranges: ranges.iter().map(|r| at + r.start..at + r.end).collect(),
+        choices: Vec::new(),
+        transforms: vec![None; ranges.len()],
+    };
+    shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::spanning(at, at + 1));
+    shell.start_snippet(vec![stop(&[0..1, 4..5]), stop(&[2..3]), stop(&[5..5])]);
+    shell.event(Event::Text('x'));
+    shell.event(Event::Text('y'));
+    chord(&mut shell, Key::Tab, false, false);
+    assert!(text(&shell).ends_with("xy=b;xy"), "{}", text(&shell));
+    assert_eq!(selected(&shell).as_deref(), Some("b"));
+    chord(&mut shell, Key::Tab, false, false);
+    assert_eq!(cursor(&shell), text(&shell).len());
 }

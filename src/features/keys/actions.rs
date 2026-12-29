@@ -276,6 +276,75 @@ actions! {
 
     GitCommit => "git.commit", "Commit the staged changes";
 
+OpenFolder => "workspace.open_folder", "Open a folder";
+    OpenFile => "workspace.open_file", "Open files";
+    NewFile => "workspace.new_file", "New untitled file";
+    AddFolder => "workspace.add_folder", "Add a folder to the workspace";
+    RemoveFolder => "workspace.remove_folder", "Remove the selected folder from the workspace";
+    OpenRecent => "workspace.open_recent", "Open a recent folder or file";
+    QuickOpen => "workspace.quick_open", "Open a workspace file by name";
+    Quit => "workspace.quit", "Close the window";
+    SaveAs => "editor.save_as", "Save the file under another name";
+    SaveAll => "editor.save_all", "Save every changed file";
+    GoToLine => "editor.go_to_line", "Go to a line of the file";
+
+    ExplorerNewFile => "explorer.new_file", "New file in the selected folder";
+    ExplorerNewFolder => "explorer.new_folder", "New folder in the selected folder";
+    ExplorerCut => "explorer.cut", "Cut the selected file or folder";
+    ExplorerCopy => "explorer.copy", "Copy the selected file or folder";
+    ExplorerPaste => "explorer.paste", "Paste into the selected folder";
+    ExplorerRename => "explorer.rename", "Rename the selected file or folder";
+    ExplorerDelete => "explorer.delete", "Move the selected file or folder to the Recycle Bin";
+    ExplorerCopyPath => "explorer.copy_path", "Copy the full path";
+    ExplorerCopyRelativePath => "explorer.copy_relative_path", "Copy the path within the workspace";
+    ExplorerReveal => "explorer.reveal_in_file_manager", "Show in the system file manager";
+    ExplorerOpenTerminal => "explorer.open_in_terminal", "Open a terminal in this folder";
+    ExplorerRefresh => "explorer.refresh", "Read the folders again";
+    ExplorerRevealActive => "explorer.reveal_active_file", "Show the file in front in the file tree";
+
+    GitToggleFile => "git.toggle_file_included", "Include or leave out the current file in the commit";
+    GitToggleAll => "git.toggle_all_included", "Include or leave out every change in the commit";
+    GitDiscard => "git.discard_file", "Discard the changes of the current file";
+    GitOpenChanges => "git.open_changes", "Show the changes of the current file";
+    GitFetch => "git.fetch", "Fetch from the remote";
+    GitPull => "git.pull", "Pull from the remote";
+    GitPush => "git.push", "Push to the remote";
+    GitSwitchBranch => "git.switch_branch", "Switch to another branch";
+    GitStash => "git.stash_all", "Stash all changes";
+    GitUndoCommit => "git.undo_last_commit", "Undo the last commit";
+    GitToggleAmend => "git.toggle_amend", "Amend the last commit";
+    GitAcceptCurrent => "git.keep_current_side", "Resolve the current file with our side";
+    GitAcceptIncoming => "git.take_incoming_side", "Resolve the current file with their side";
+    GitMarkResolved => "git.mark_resolved", "Mark the current file as resolved";
+
+    DiffNextChange => "diff.next_change", "Go to the next change";
+    DiffPreviousChange => "diff.previous_change", "Go to the previous change";
+    DiffToggleLayout => "diff.toggle_layout", "Switch between side by side and one column";
+
+    TerminalNew => "terminal.new", "New terminal";
+    TerminalSplit => "terminal.split", "Split the terminal";
+    TerminalClose => "terminal.close", "Close the terminal";
+    TerminalNext => "terminal.activate_next", "Next terminal";
+    TerminalPrevious => "terminal.activate_previous", "Previous terminal";
+    TerminalRename => "terminal.rename", "Rename the terminal";
+    TerminalClear => "terminal.clear", "Clear the terminal output";
+    TerminalMaximize => "terminal.toggle_maximized", "Maximize or restore the terminals";
+    TerminalStop => "terminal.interrupt", "Stop what runs in the terminal";
+
+    OutputClear => "output.clear", "Clear the output channel";
+    OutlineExpandAll => "outline.expand_all", "Expand the whole outline";
+    OutlineCollapseAll => "outline.collapse_all", "Collapse the whole outline";
+    OutlineSort => "outline.toggle_sort", "Sort the outline by name or by position";
+
+    SelectIndentation => "editor.select_indentation", "Choose the indentation";
+    SelectEncoding => "editor.select_encoding", "Choose the file encoding";
+    SelectLineEnding => "editor.select_line_ending", "Choose the line ending";
+    SelectLanguage => "editor.select_language", "Choose the language of the file";
+
+    ExtensionToggle => "extensions.toggle_enabled", "Enable or disable the selected extension";
+    ExtensionInstall => "extensions.install", "Install or update the selected extension";
+    ExtensionUninstall => "extensions.uninstall", "Uninstall the selected extension";
+
     DialogConfirm => "dialog.confirm", "Confirm the open dialog";
     DialogCancel => "dialog.cancel", "Dismiss the open dialog";
     DialogSecondary => "dialog.secondary", "Choose the dialog's secondary option";
