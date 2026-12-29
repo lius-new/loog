@@ -845,7 +845,7 @@ pub fn pagination(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, count: usiz
     }
     let width = 72.0 * 2.0 + shown.len() as f32 * 36.0;
     let row = flip(ui, Rect::new(at.x, at.y, width, 36.0), at);
-    ui.add(Node::new(part(id, 9003), Role::Group, "分页", row, Behaviour::Still));
+    ui.add(Node::new(part(id, 9003), Role::Group, "Pagination", row, Behaviour::Still));
     let mut x = row.x;
     let mut place_next = |ui: &Ui, w: f32| {
         let r = flip(ui, Rect::new(x, row.y, w, 36.0), row);
@@ -861,13 +861,13 @@ pub fn pagination(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, count: usiz
         c.outline(frame.inset(2.0), t.radius, 1.0, t.background, t.border);
     }
     let r = place_next(ui, 72.0);
-    button(c, ui, previous, r, "上一页", ButtonStyle { disabled: page == 1, ..quiet });
+    button(c, ui, previous, r, "Previous", ButtonStyle { disabled: page == 1, ..quiet });
     for (i, n) in shown.iter().enumerate() {
         let r = place_next(ui, 36.0);
         match *n {
             Some(n) => {
                 let on = n == page;
-                let name = format!("第 {n} 页");
+                let name = format!("Page {n}");
                 let mut node = Node::new(part(id, n), Role::Link, &name, r, Behaviour::Pick(id, n));
                 node.selected = on;
                 let look = ui.add(node);
@@ -879,13 +879,13 @@ pub fn pagination(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, count: usiz
                 ring(c, ui, r, t.radius, look.ring);
             }
             None => {
-                ui.add(Node::new(part(id, 9100 + i), Role::Text, "更多页", r, Behaviour::Still));
+                ui.add(Node::new(part(id, 9100 + i), Role::Text, "More pages", r, Behaviour::Still));
                 icon(c, r, Icon::Dots, 16.0, t.muted_foreground);
             }
         }
     }
     let r = place_next(ui, 72.0);
-    button(c, ui, next, r, "下一页", ButtonStyle { disabled: page == count, ..quiet });
+    button(c, ui, next, r, "Next", ButtonStyle { disabled: page == count, ..quiet });
     page
 }
 
@@ -893,7 +893,7 @@ pub fn pagination(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, count: usiz
 /// opens `hidden`. Returns the link pressed.
 pub fn breadcrumb(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, steps: &[&str], slash: bool, hidden: &'static [Menu]) -> Option<usize> {
     let t = ui.theme;
-    ui.add(Node::new(part(id, 9003), Role::Group, "面包屑", Rect::new(at.x, at.y, at.w, 28.0), Behaviour::Still));
+    ui.add(Node::new(part(id, 9003), Role::Group, "Breadcrumb", Rect::new(at.x, at.y, at.w, 28.0), Behaviour::Still));
     let mut pressed = None;
     let mut x = at.x;
     for (i, &name) in steps.iter().enumerate() {
@@ -903,7 +903,7 @@ pub fn breadcrumb(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, steps: &[&s
         x += w;
         if name == "…" {
             let popup = part(id, 100);
-            let mut node = Node::new(part(id, i), Role::Button, "展开省略的层级", r, Behaviour::Open(popup));
+            let mut node = Node::new(part(id, i), Role::Button, "Show hidden levels", r, Behaviour::Open(popup));
             node.expanded = Some(ui.is_open(popup));
             let look = ui.add(node);
             icon(c, r, Icon::Dots, 16.0, t.muted_foreground);
@@ -940,11 +940,11 @@ pub fn breadcrumb(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, steps: &[&s
 
 // ---- C29 Navigation Menu --------------------------------------------------------
 
-pub type Links = &'static [(&'static str, &'static str)];
+pub type Links<'a> = &'a [(&'a str, &'a str)];
 
 /// A row of entries; those with links open a panel of them. The text of `id`
 /// is the link last followed.
-pub fn navigation_menu(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, entries: &[(&'static str, Links)]) {
+pub fn navigation_menu(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, entries: &[(&str, Links<'_>)]) {
     let t = ui.theme;
     let mut x = at.x;
     for (i, &(name, links)) in entries.iter().enumerate() {
@@ -975,10 +975,11 @@ pub fn navigation_menu(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, entrie
         }
         ring(c, ui, r, t.radius, look.ring);
         if ui.showing(popup) {
+            let links: Vec<(String, String)> = links.iter().map(|l| (l.0.to_string(), l.1.to_string())).collect();
             let area = beside(ui, r, (300.0, links.len() as f32 * 52.0 + 12.0), Side::Bottom);
             ui.popup(popup, area, move |ui, c| {
                 backing(c, ui, popup, area);
-                for (j, &(title, about)) in links.iter().enumerate() {
+                for (j, (title, about)) in links.iter().enumerate() {
                     let r = Rect::new(area.x + 6.0, area.y + 6.0 + j as f32 * 52.0, area.w - 12.0, 50.0);
                     let link = part(popup, j);
                     let mut node = Node::new(link, Role::ListItem, title, r, Behaviour::Press);
@@ -999,11 +1000,11 @@ pub fn navigation_menu(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, entrie
 // ---- C22 Command ----------------------------------------------------------------
 
 /// A group of commands: its heading, and each name with its shortcut.
-pub type Commands = &'static [(&'static str, &'static [(&'static str, &'static str)])];
+pub type Commands<'a> = &'a [(&'a str, &'a [(&'a str, &'a str)])];
 
 /// A search box over a list of commands. The text of `id` is the one run;
 /// `closes` is the dialog it is in, if any.
-pub fn command(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, groups: Commands, closes: Option<Id>) {
+pub fn command(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, groups: Commands<'_>, closes: Option<Id>) {
     let t = ui.theme;
     framed(c, &t, r, t.radius, t.card);
     let search = part(id, 1);
@@ -1038,7 +1039,7 @@ pub fn command(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, groups: Command
     let field = flip(ui, Rect::new(r.x + 36.0, r.y + 6.0, r.w - 48.0, 28.0), r);
     let glass = flip(ui, Rect::new(r.x + 10.0, r.y + 6.0, 20.0, 28.0), r);
     icon(c, glass, Icon::Search, 15.0, t.muted_foreground);
-    let entry = Entry { name: "命令", placeholder: "输入命令…", ..Default::default() };
+    let entry = Entry { name: "Command", placeholder: "Type a command…", ..Default::default() };
     forms::editable(c, ui, search, field, entry, list.clone());
     let shown = ui.focus_ring(search);
     ring(c, ui, field, 4.0, shown);
@@ -1047,7 +1048,7 @@ pub fn command(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, groups: Command
     let marked = (ui.number(part(search, 1)) as usize).min(names.len().saturating_sub(1));
     let marked_row = names.get(marked).and_then(|m| rows.iter().position(|row| !row.3 && row.0 == m.0));
     if names.is_empty() {
-        centered(c, Rect::new(below.x, below.y, below.w, 40.0), TEXT, t.muted_foreground, "没有结果");
+        centered(c, Rect::new(below.x, below.y, below.w, 40.0), TEXT, t.muted_foreground, "No results");
     }
     let shown = rows.clone();
     forms::choices(c, ui, store, below, &shown, closes, false, 0, marked_row);
@@ -1116,15 +1117,15 @@ pub enum Collapse {
     Never,
 }
 
-pub struct Section {
-    pub title: &'static str,
+pub struct Section<'a> {
+    pub title: &'a str,
     /// Name, icon, badge, and what folds out under it.
-    pub items: &'static [(&'static str, Icon, &'static str, &'static [&'static str])],
+    pub items: &'a [(&'a str, Icon, &'a str, &'a [&'a str])],
 }
 
 /// A navigation column inside `area`; Ctrl+B folds it. Returns what is left of
 /// `area`. The text of `id` is the entry chosen.
-pub fn sidebar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, area: Rect, sections: &[Section], collapse: Collapse, right: bool) -> Rect {
+pub fn sidebar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, area: Rect, sections: &[Section<'_>], collapse: Collapse, right: bool) -> Rect {
     let t = ui.theme;
     let toggle = part(id, 1);
     let folded = collapse != Collapse::Never && ui.flag(toggle);
@@ -1157,7 +1158,7 @@ pub fn sidebar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, area: Rect, sections: &[
     }
     if width > 1.0 {
         c.outline(column, t.radius, 1.0, t.card, t.border);
-        ui.add(Node::new(part(id, 3), Role::Group, "侧边栏", column, Behaviour::Still));
+        ui.add(Node::new(part(id, 3), Role::Group, "Sidebar", column, Behaviour::Still));
     }
     let mut y = column.y + 6.0;
     let mut index = 0;
@@ -1247,7 +1248,7 @@ pub fn sidebar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, area: Rect, sections: &[
     if collapse != Collapse::Never {
         let x = if at_right { rest.x + rest.w - 36.0 } else { rest.x + 8.0 };
         let r = Rect::new(x, rest.y + 4.0, 28.0, 28.0);
-        let mut node = Node::new(toggle, Role::Button, "收起侧边栏", r, Behaviour::Toggle);
+        let mut node = Node::new(toggle, Role::Button, "Collapse sidebar", r, Behaviour::Toggle);
         node.checked = Some(folded);
         let look = ui.add(node);
         if look.glow > 0.0 {

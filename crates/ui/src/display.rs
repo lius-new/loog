@@ -30,7 +30,7 @@ pub fn turning(c: &mut Canvas<'_>, ui: &Ui, x: f32, y: f32, radius: f32, color: 
 // ---- C37 Accordion, C45 Collapsible ----------------------------------------------
 
 /// Title, what it reveals, and whether it is disabled.
-pub type Fold = (&'static str, &'static str, bool);
+pub type Fold<'a> = (&'a str, &'a str, bool);
 
 /// Returns the height used. Without \`multiple\`, opening one closes the rest.
 pub fn accordion(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, items: &[Fold], multiple: bool, bordered: bool) -> f32 {
@@ -557,8 +557,8 @@ pub fn carousel(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, count: usize, 
     };
     ui.set_number(id, index as f32);
 
-    let mut node = Node::new(area, Role::Group, "轮播", r, Behaviour::Press);
-    node.value = Some(format!("第 {} 页，共 {count} 页", index + 1));
+    let mut node = Node::new(area, Role::Group, "Carousel", r, Behaviour::Press);
+    node.value = Some(format!("Slide {} of {count}", index + 1));
     let (before, after) = match (o.vertical, ui.rtl) {
         (true, _) => (Key::Up, Key::Down),
         (false, false) => (Key::Left, Key::Right),
@@ -599,7 +599,7 @@ pub fn carousel(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, count: usize, 
         (false, false) => [Icon::ChevronLeft, Icon::ChevronRight],
         (false, true) => [Icon::ChevronRight, Icon::ChevronLeft],
     };
-    for (first, button_id, name, mark) in [(true, previous, "上一张", arrows[0]), (false, next, "下一张", arrows[1])] {
+    for (first, button_id, name, mark) in [(true, previous, "Previous slide", arrows[0]), (false, next, "Next slide", arrows[1])] {
         let stuck = !o.wraps && if first { index == 0 } else { index + 1 == count };
         let at = side(first);
         let mut node = Node::new(button_id, Role::Button, name, at, Behaviour::Press);

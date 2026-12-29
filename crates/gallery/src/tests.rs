@@ -622,12 +622,12 @@ fn goal_c21_breadcrumb() {
     b.click("组件");
     assert_eq!(b.text("crumb.last"), "组件");
     assert_eq!(b.access("组件").role, Role::Link);
-    let current = b.access("面包屑");
+    let current = b.access("Breadcrumb");
     assert!(current.role == Role::Text || current.role == Role::Group);
     b.tab_to("首页");
     b.key(Key::Enter);
     assert_eq!(b.text("crumb.last"), "首页");
-    b.click("展开省略的层级");
+    b.click("Show hidden levels");
     b.click("主题");
     assert_eq!(loog_ui::surfaces::last_choice(&b.app.ui, part(id("crumb"), 100)), "主题");
     assert!(!b.has("文档"), "choosing closes the menu");
@@ -636,7 +636,7 @@ fn goal_c21_breadcrumb() {
 #[test]
 fn goal_c22_command() {
     let mut b = Bench::open("Command");
-    b.click("命令");
+    b.click("Command");
     b.write("账");
     assert!(b.has("账单") && !b.has("日历"));
     b.key(Key::Enter);
@@ -863,19 +863,19 @@ fn goal_c29_navigation_menu() {
 fn goal_c30_pagination() {
     let mut b = Bench::open("Pagination");
     let page = |b: &Bench| b.number("pages");
-    assert!(b.node("第 12 页").rect.x > b.node("第 2 页").rect.x);
-    assert!(b.has("更多页") && !b.has("第 6 页"));
-    b.click("第 2 页");
+    assert!(b.node("Page 12").rect.x > b.node("Page 2").rect.x);
+    assert!(b.has("More pages") && !b.has("Page 6"));
+    b.click("Page 2");
     assert_eq!(page(&b), 2.0);
-    assert!(b.access("第 2 页").selected);
-    let next: Vec<Node> = b.app.ui.nodes().iter().filter(|n| n.name == "下一页").cloned().collect();
+    assert!(b.access("Page 2").selected);
+    let next: Vec<Node> = b.app.ui.nodes().iter().filter(|n| n.name == "Next").cloned().collect();
     b.click_at(next[0].rect.center().0, next[0].rect.center().1);
     assert_eq!(page(&b), 3.0);
-    b.tab_to("第 12 页");
+    b.tab_to("Page 12");
     b.key(Key::Enter);
     assert_eq!(page(&b), 12.0);
-    assert!(b.node("第 11 页").rect.w > 0.0);
-    let next: Vec<Node> = b.app.ui.nodes().iter().filter(|n| n.name == "下一页").cloned().collect();
+    assert!(b.node("Page 11").rect.w > 0.0);
+    let next: Vec<Node> = b.app.ui.nodes().iter().filter(|n| n.name == "Next").cloned().collect();
     assert!(next[0].disabled && !next[1].disabled);
     b.click_at(next[1].rect.center().0, next[1].rect.center().1);
     assert_eq!(b.number("pages.arrows"), 2.0);
@@ -942,7 +942,7 @@ fn goal_c33_sidebar() {
     assert_eq!(b.text("sb.icons"), "历史");
     b.chord(Key::Char('B'), CTRL);
     assert!(first(&b, "模型").unwrap().rect.w < 44.0, "down to icons");
-    let toggles: Vec<Node> = b.app.ui.nodes().iter().filter(|n| n.name == "收起侧边栏").cloned().collect();
+    let toggles: Vec<Node> = b.app.ui.nodes().iter().filter(|n| n.name == "Collapse sidebar").cloned().collect();
     assert_eq!(toggles.len(), 2);
     b.click_at(toggles[1].rect.center().0, toggles[1].rect.center().1);
     let models = b.app.ui.nodes().iter().filter(|n| n.name == "模型").count();
@@ -1641,7 +1641,7 @@ fn goal_c43_carousel() {
     assert_eq!(b.number("car.row"), 2.0, "pulled to the next");
     b.drag((x, y), (x - 20.0, y));
     assert_eq!(b.number("car.row"), 2.0, "too short a pull springs back");
-    assert_eq!(b.at(part(row, 3)).value.as_deref(), Some("第 3 页，共 5 页"));
+    assert_eq!(b.at(part(row, 3)).value.as_deref(), Some("Slide 3 of 5"));
     b.click_id(part(column, 1));
     assert_eq!(b.number("car.column"), 2.0, "wraps to the last");
     b.click_id(part(column, 3));

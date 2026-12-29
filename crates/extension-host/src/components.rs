@@ -123,6 +123,88 @@ pub enum Addon {
     Spinner,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tab {
+    pub text: String,
+    #[serde(default)]
+    pub icon: Option<Mark>,
+    #[serde(default)]
+    pub disabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    pub title: String,
+    #[serde(default)]
+    pub about: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NavEntry {
+    pub text: String,
+    /// What opens under it; without links it is one itself.
+    #[serde(default)]
+    pub links: Vec<Link>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Command {
+    pub name: String,
+    /// The shortcut shown beside it.
+    #[serde(default)]
+    pub keys: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandGroup {
+    pub title: String,
+    pub commands: Vec<Command>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fold {
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub disabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SidebarItem {
+    pub name: String,
+    #[serde(default)]
+    pub icon: Mark,
+    #[serde(default)]
+    pub badge: String,
+    #[serde(default)]
+    pub children: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SidebarSection {
+    pub title: String,
+    pub items: Vec<SidebarItem>,
+}
+
+/// How a sidebar folds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Collapse {
+    #[default]
+    Never,
+    Icons,
+    Away,
+}
+
 /// A day, written `2026-12-28`.
 pub fn day(text: &str) -> Option<(i32, u32, u32)> {
     let mut parts = text.split('-');
@@ -574,6 +656,93 @@ pub enum Component {
         #[serde(default)]
         dropdowns: bool,
     },
+    // Ways around, and boxes that hold text.
+    Tabs {
+        items: Vec<Tab>,
+        #[serde(default)]
+        selected: usize,
+        #[serde(default)]
+        line: bool,
+        #[serde(default)]
+        vertical: bool,
+    },
+    Pagination {
+        count: usize,
+        #[serde(default = "first")]
+        page: usize,
+        /// Previous and next only.
+        #[serde(default)]
+        arrows: bool,
+    },
+    Breadcrumb {
+        steps: Vec<String>,
+        #[serde(default)]
+        slash: bool,
+    },
+    NavigationMenu {
+        entries: Vec<NavEntry>,
+    },
+    Command {
+        groups: Vec<CommandGroup>,
+    },
+    Accordion {
+        items: Vec<Fold>,
+        #[serde(default)]
+        open: Vec<usize>,
+        #[serde(default)]
+        multiple: bool,
+        #[serde(default)]
+        bordered: bool,
+    },
+    Collapsible {
+        text: String,
+        lines: Vec<String>,
+        #[serde(default)]
+        open: bool,
+    },
+    Carousel {
+        count: usize,
+        #[serde(default)]
+        index: usize,
+        #[serde(default)]
+        vertical: bool,
+        #[serde(default)]
+        wraps: bool,
+    },
+    Resizable {
+        name: String,
+        #[serde(default)]
+        vertical: bool,
+        #[serde(default)]
+        first: String,
+        #[serde(default)]
+        second: String,
+        /// Percent of the room the first pane has.
+        #[serde(default = "half")]
+        split: f32,
+    },
+    ScrollArea {
+        name: String,
+        lines: Vec<String>,
+    },
+    Sidebar {
+        sections: Vec<SidebarSection>,
+        #[serde(default)]
+        selected: String,
+        #[serde(default)]
+        collapse: Collapse,
+    },
+    FadeText {
+        text: String,
+    },
+}
+
+fn first() -> usize {
+    1
+}
+
+fn half() -> f32 {
+    50.0
 }
 
 fn one() -> f32 {
@@ -667,6 +836,28 @@ impl Component {
             Self::Calendar { disabled, booked, .. } if disabled.iter().chain(booked).any(|d| day(d).is_none()) => {
                 Err("days are written 2026-12-28")
             }
+            Self::Tabs { items, selected, .. } if *selected >= items.len() || items.len() > 16 => {
+                Err("tabs have 1 to 16 items, and selected must name one")
+            }
+            Self::Pagination { count, page, .. } if !(1..=10_000).contains(count) || !(1..=*count).contains(page) => {
+                Err("count must be between 1 and 10000, and page between 1 and count")
+            }
+            // A step of three dots opens a menu, which cannot be given yet.
+            Self::Breadcrumb { steps, .. } if steps.is_empty() || steps.iter().any(|s| s == "…") => {
+                Err("a breadcrumb needs steps, none of them `…`")
+            }
+            Self::Accordion { items, open, multiple, .. }
+                if items.is_empty()
+                    || items.len() > 64
+                    || open.iter().any(|at| *at >= items.len())
+                    || (!multiple && open.len() > 1) =>
+            {
+                Err("an accordion has 1 to 64 items; open must name them, only one unless multiple")
+            }
+            Self::Carousel { count, index, .. } if !(1..=50).contains(count) || index >= count => {
+                Err("count must be between 1 and 50, and index below it")
+            }
+            Self::Resizable { split, .. } if !(15.0..=85.0).contains(split) => Err("split must be between 15 and 85"),
             _ => Ok(()),
         }
     }

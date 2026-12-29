@@ -2844,7 +2844,7 @@ fn the_components_an_extension_asks_for_are_drawn_and_answer() {
             (Component::parse(name, props).unwrap_or_else(|error| panic!("{error}")), height)
         })
         .collect();
-    assert_eq!(listed.len(), 50);
+    assert_eq!(listed.len(), 62);
 
     let node = |id: u64, parent: Option<u64>, width: f32, height: Option<f32>, component: Option<Component>| FlatNode {
         node: id,
@@ -3002,4 +3002,83 @@ fn a_form_component_tells_what_was_made_of_it() {
     press(&mut shell, light);
     frame(&mut view, &mut shell);
     assert_eq!(shell.widgets.told[3..], [told("1")]);
+}
+
+/// The ways around tell which was taken, and what scrolls keeps the wheel.
+#[test]
+fn a_navigation_component_tells_where_it_was_taken() {
+    use crate::features::extensions::ui::*;
+    use loog_extension_host::components::Component;
+    let node = |id: u64, parent: Option<u64>, height: f32, component: Option<(&str, &str)>| FlatNode {
+        node: id,
+        parent,
+        attachment: match parent {
+            Some(_) => Attachment::Detached,
+            None => Attachment::Relative { target: "window.overlays".into(), relation: Relation::Append, order: 0 },
+        },
+        properties: Properties {
+            id: format!("n{id}").into(),
+            kind: Kind::Column,
+            text: None,
+            icon: None,
+            foreground: None,
+            background: None,
+            width: Some(360.0),
+            height: parent.map(|_| height),
+            padding: 12.0 * f32::from(u8::from(parent.is_none())),
+            gap: 12.0,
+            visible: true,
+            label: None,
+            cursor: None,
+            style: Style::default(),
+            control: None,
+            component: component.map(|(name, props)| std::sync::Arc::new(Component::parse(name, props).unwrap())),
+            list: Listing::default(),
+        },
+        motion: Default::default(),
+    };
+    let lines: Vec<String> = (0..30).map(|at| format!("\"row {at}\"")).collect();
+    let scroll = format!(r#"{{"name":"Rows","lines":[{}]}}"#, lines.join(","));
+    let nodes = vec![
+        node(1, None, 0.0, None),
+        node(2, Some(1), 40.0, Some(("tabs", r#"{"items":[{"text":"Account"},{"text":"Password"}]}"#))),
+        node(3, Some(1), 80.0, Some(("accordion", r#"{"items":[{"title":"Animated?","body":"Yes"}]}"#))),
+        node(4, Some(1), 36.0, Some(("navigation-menu", r#"{"entries":[{"text":"Products","links":[{"title":"Editor"}]}]}"#))),
+        node(5, Some(1), 100.0, Some(("scroll-area", &scroll))),
+    ];
+    let mut model = Model::default();
+    model.begin_session(1);
+    model.replace(1, "test.ways".into(), 1, nodes);
+    let changed = |value: &str| Payload::Component { action: "change", value: value.into() };
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.widgets.roots = model.roots();
+    frame(&mut view, &mut shell);
+    let press = |view: &mut Offscreen, shell: &mut Shell, name: &str| {
+        let found = shell.controls.ui.nodes().iter().find(|node| node.name == name).expect("drawn").rect;
+        let (x, y) = (found.x + found.w * 0.5, found.y + found.h * 0.5);
+        shell.event(Event::PointerMove { x, y });
+        shell.event(Event::press(x, y));
+        shell.event(Event::release(x, y));
+        frame(view, shell);
+    };
+
+    press(&mut view, &mut shell, "Password");
+    press(&mut view, &mut shell, "Animated?");
+    assert_eq!(shell.widgets.told, [changed("1"), changed("[0]")]);
+    press(&mut view, &mut shell, "Products");
+    press(&mut view, &mut shell, "Editor");
+    assert_eq!(shell.widgets.told[2..], [Payload::Component { action: "press", value: "[0,0]".into() }]);
+
+    let rows = shell.controls.ui.nodes().iter().find(|node| node.name == "Rows").expect("drawn").rect;
+    let (x, y) = (rows.x + 20.0, rows.y + rows.h * 0.5);
+    shell.event(Event::PointerMove { x, y });
+    frame(&mut view, &mut shell);
+    shot(&view, "components-unscrolled");
+    let before = view.pixels().unwrap();
+    assert!(shell.event(Event::Wheel { x, y, delta: 3.0 }), "the rows take the wheel");
+    frame(&mut view, &mut shell);
+    shot(&view, "components-scrolled");
+    assert_ne!(before, view.pixels().unwrap());
 }

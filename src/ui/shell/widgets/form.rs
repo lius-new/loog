@@ -3,6 +3,7 @@
 //! person makes of it is read back and told to the extension.
 
 use super::components::{icon, variant, Done};
+use super::nav;
 use loog_extension_host::components::{day, month, Addon as Set, Choice, Component};
 use loog_render::{Canvas, Rect};
 use loog_ui::core::{part, Id, Ui};
@@ -95,6 +96,18 @@ fn given(component: &Component) -> Option<Value> {
             let days: Vec<String> = selected.iter().filter_map(|d| days(d)).map(forms::format_date).collect();
             json!(days)
         }
+        C::Tabs { selected, .. } => json!(selected),
+        C::Pagination { page, .. } => json!(page),
+        C::Accordion { open, .. } => {
+            let mut open = open.clone();
+            open.sort_unstable();
+            open.dedup();
+            json!(open)
+        }
+        C::Collapsible { open, .. } => json!(open),
+        C::Carousel { index, .. } => json!(index),
+        C::Resizable { split, .. } => json!(split.round() as u32),
+        C::Sidebar { selected, .. } => json!(selected),
         _ => return None,
     })
 }
@@ -146,6 +159,17 @@ fn write(ui: &mut Ui, id: Id, component: &Component, value: &Value) {
                 ui.set_number(part(calendar, 200), (year * 12 + month as i32 - 1) as f32);
             }
         }
+        C::Tabs { .. } | C::Pagination { .. } | C::Carousel { .. } => {
+            ui.set_number(id, value.as_u64().unwrap_or(0) as f32);
+        }
+        C::Accordion { items, .. } => {
+            for at in 0..items.len() {
+                ui.set_flag(part(id, at), numbers().any(|open| open == at as u64));
+            }
+        }
+        C::Collapsible { .. } => ui.set_flag(id, value == &json!(true)),
+        C::Resizable { vertical, .. } => ui.set_number(id, nav::stored(*vertical, value.as_f64().unwrap_or(50.0) as f32)),
+        C::Sidebar { .. } => ui.set_text(id, value.as_str().unwrap_or_default()),
         _ => {}
     }
 }
@@ -179,6 +203,18 @@ fn read(ui: &mut Ui, id: Id, component: &Component) -> Value {
             let days: Vec<String> = from.into_iter().chain(to).map(forms::format_date).collect();
             json!(days)
         }
+        C::Tabs { .. } | C::Carousel { .. } => json!(ui.number(id) as u32),
+        C::Pagination { .. } => json!((ui.number(id) as u32).max(1)),
+        C::Accordion { items, .. } => {
+            let open: Vec<usize> = (0..items.len()).filter(|at| ui.flag(part(id, *at))).collect();
+            json!(open)
+        }
+        C::Collapsible { .. } => json!(ui.flag(id)),
+        C::Resizable { vertical, .. } => {
+            let stored = ui.number_or(id, 50.0);
+            json!(nav::stored(*vertical, stored).round() as u32)
+        }
+        C::Sidebar { .. } => json!(ui.text(id)),
         _ => Value::Null,
     }
 }
@@ -204,6 +240,7 @@ pub(super) fn lists(id: Id, component: &Component) -> Vec<Id> {
         C::Select { .. } | C::NativeSelect { .. } | C::Combobox { .. } => vec![id],
         C::Calendar { .. } => dropdowns(id).to_vec(),
         C::DatePicker { .. } => [id].into_iter().chain(dropdowns(part(id, 110))).collect(),
+        C::NavigationMenu { entries } => (0..entries.len()).map(|at| part(id, at)).collect(),
         _ => Vec::new(),
     }
 }

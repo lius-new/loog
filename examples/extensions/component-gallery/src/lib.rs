@@ -36,6 +36,8 @@ const PAGES: &[(&str, &[Shown])] = &[
     ("Choices", CHOICES),
     ("Text", TEXT),
     ("Pickers", PICKERS),
+    ("Navigate", NAVIGATE),
+    ("Boxes", BOXES),
 ];
 
 /// A component: its name, what it is told and the height it is given.
@@ -50,10 +52,10 @@ const DISPLAY: &[Shown] = &[
     ("badge", r#"{"text":"Verified","icon":"check"}"#, 22.0),
     ("badge", r#"{"text":"Syncing","variant":"secondary","spinner":true}"#, 22.0),
     ("badge", r#"{"text":"Blocked","variant":"destructive"}"#, 22.0),
-    ("card", r#"{"title":"Project","description":"A card with an action and a footer","action":"Edit","footer":["Deploy","Cancel"]}"#, 154.0),
 ];
 
 const DATA: &[Shown] = &[
+    ("card", r#"{"title":"Project","description":"A card with an action and a footer","action":"Edit","footer":["Deploy","Cancel"]}"#, 154.0),
     ("chart", r#"{"labels":["Jan","Feb","Mar","Apr"],"series":[{"name":"Desktop","values":[186,305,237,173]},{"name":"Mobile","values":[80,200,120,190]}]}"#, 200.0),
     ("empty", r#"{"icon":"folder","title":"No projects yet","text":"Create one to get started.","actions":["Create project","Import"]}"#, 180.0),
     ("item", r#"{"title":"Release notes","text":"Press the row","link":true,"surface":"outline","icon":"file"}"#, 58.0),
@@ -107,6 +109,24 @@ const PICKERS: &[Shown] = &[
     ("combobox", r#"{"name":"Languages","placeholder":"Choose languages","options":[{"text":"Rust"},{"text":"TypeScript"},{"text":"Go"}],"multiple":true,"selected":[0]}"#, 36.0),
     ("date-picker", r#"{"name":"Due","month":"2026-12"}"#, 36.0),
     ("calendar", r#"{"month":"2026-12","selected":["2026-12-28"],"disabled":["2026-12-25"],"dropdowns":true}"#, 292.0),
+];
+
+const NAVIGATE: &[Shown] = &[
+    ("tabs", r#"{"items":[{"text":"Account"},{"text":"Password"},{"text":"Billing","disabled":true}]}"#, 40.0),
+    ("pagination", r#"{"count":9,"page":4}"#, 36.0),
+    ("breadcrumb", r#"{"steps":["Home","Projects","Loog"]}"#, 28.0),
+    ("navigation-menu", r#"{"entries":[{"text":"Products","links":[{"title":"Editor","about":"Write code"},{"title":"Terminal","about":"Run it"}]},{"text":"Docs"}]}"#, 36.0),
+    ("command", r#"{"groups":[{"title":"File","commands":[{"name":"New File","keys":"Ctrl+N"},{"name":"Open File","keys":"Ctrl+O"}]},{"title":"View","commands":[{"name":"Toggle Terminal"}]}]}"#, 250.0),
+];
+
+const BOXES: &[Shown] = &[
+    ("accordion", r#"{"items":[{"title":"Is it accessible?","body":"Yes, with the keyboard too."},{"title":"Is it animated?","body":"It folds and unfolds."}],"open":[0]}"#, 116.0),
+    ("collapsible", r#"{"text":"Three recent files","lines":["src/main.rs","Cargo.toml","README.md"]}"#, 36.0),
+    ("carousel", r#"{"count":4}"#, 140.0),
+    ("resizable", r#"{"name":"Split","first":"Left pane","second":"Right pane","split":40}"#, 100.0),
+    ("scroll-area", r#"{"name":"Releases","lines":["v1.9.0","v1.8.0","v1.7.0","v1.6.0","v1.5.0","v1.4.0","v1.3.0","v1.2.0","v1.1.0","v1.0.0"]}"#, 120.0),
+    ("sidebar", r#"{"sections":[{"title":"Workspace","items":[{"name":"Files","icon":"folder","children":["Recent","Starred"]},{"name":"Search","icon":"search","badge":"3"}]}],"selected":"Search","collapse":"icons"}"#, 200.0),
+    ("fade-text", r#"{"text":"A line much longer than the room it has fades out at its end instead of being cut off or closed with dots."}"#, 22.0),
 ];
 
 #[derive(Default)]
@@ -186,7 +206,7 @@ fn open() {
     if PANEL.with(|p| p.borrow().root.is_some()) {
         return;
     }
-    let mut frame = describe("components", UiKind::Column, None, WIDTH + 24.0, VIEW + 90.0);
+    let mut frame = describe("components", UiKind::Column, None, WIDTH + 24.0, VIEW + 124.0);
     frame.padding = 12.0;
     frame.gap = GAP;
     let root = create(UiParent::Mount("ui.detached".into()), frame);
@@ -208,16 +228,21 @@ fn open() {
     );
     paint(title, Some(Weight::Bold), Some(ColorRole::Accent), None);
     let close = button(header, "close", "Close", 72.0, ButtonRole::Secondary);
-    let mut row = describe("pages", UiKind::Row, None, WIDTH, 26.0);
-    row.gap = GAP;
-    let pages = create(UiParent::Node(root), row);
+    // The pages' buttons, four to a row.
+    let rows: Vec<u64> = (0..PAGES.len().div_ceil(4))
+        .map(|at| {
+            let mut row = describe(&format!("pages-{at}"), UiKind::Row, None, WIDTH, 26.0);
+            row.gap = GAP;
+            create(UiParent::Node(root), row)
+        })
+        .collect();
     let tabs = PAGES
         .iter()
         .enumerate()
         // Their look is set by `show`, which says which page is open.
         .map(|(at, (title, _))| {
-            let width = (WIDTH - GAP * 5.0) / 6.0;
-            create(UiParent::Node(pages), describe(&format!("page-{at}"), UiKind::Block, Some(title), width, 26.0))
+            let width = (WIDTH - GAP * 3.0) / 4.0;
+            create(UiParent::Node(rows[at / 4]), describe(&format!("page-{at}"), UiKind::Block, Some(title), width, 26.0))
         })
         .collect();
     let status = create(

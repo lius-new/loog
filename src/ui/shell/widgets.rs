@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 mod components;
 mod form;
+mod nav;
 
 type Heights = HashMap<Arc<str>, f32>;
 
@@ -83,6 +84,8 @@ pub(super) struct Widgets {
     pub(super) parts: Vec<(u64, usize)>,
     /// What each component that is filled in was given and holds.
     held: HashMap<std::sync::Arc<str>, Option<form::Held>>,
+    /// The spots of components that scroll their own content.
+    scrolling: Vec<usize>,
     /// The popups of the components drawn, by what opens them.
     lists: Vec<u64>,
 }
@@ -542,6 +545,9 @@ impl Widgets {
         let key = node.origin.public_id();
         let id = loog_ui::core::id(&format!("component {key}"));
         self.lists.extend(form::lists(id, component));
+        if nav::scrolls(component) {
+            self.scrolling.push(spot);
+        }
         let held = self.held.entry(node.origin.public_id()).or_default();
         let mut changes: Vec<_> = form::give(held, ui, id, component).into_iter().collect();
         let before = ui.nodes().len();
@@ -711,6 +717,7 @@ impl Shell {
         self.widgets.spots.clear();
         self.widgets.parts.clear();
         self.widgets.lists.clear();
+        self.widgets.scrolling.clear();
         self.widgets.pointer = self.pointer;
     }
 
@@ -841,6 +848,11 @@ impl Shell {
     }
 
     pub(super) fn wheel_widget(&mut self, spot: usize, across: f32, down: f32) -> bool {
+        // A component that scrolls keeps the wheel, at its ends too.
+        if self.widgets.scrolling.contains(&spot) {
+            let (x, y) = self.pointer;
+            return self.controls.ui.event(Event::Wheel { x, y, delta: down });
+        }
         // A row or a button inside a list scrolls the list behind it.
         let Some(under) = self.widgets.spots.get(spot).map(|s| (s.rect.x + s.rect.w / 2.0, s.rect.y + s.rect.h / 2.0)) else {
             return false;

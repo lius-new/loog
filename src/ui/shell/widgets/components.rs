@@ -3,6 +3,7 @@
 //! does with them goes back to it.
 
 use super::form;
+use super::nav;
 use loog_extension_host::components::{
     Block, Component, Ground, Look as Wanted, Mark as Sign, MarkerKind, Step, Tone, Upload,
 };
@@ -84,6 +85,18 @@ pub(super) fn size(canvas: &mut Canvas<'_>, component: &Component, drawn: Option
         C::Table { rows, .. } => (360.0, 30.0 * (rows.len() + 2) as f32 + 26.0),
         C::Trace { lines } => (360.0, drawn.unwrap_or(30.0 * lines.len() as f32)),
         C::Typography { .. } => (360.0, drawn.unwrap_or(160.0)),
+        C::Tabs { .. }
+        | C::Pagination { .. }
+        | C::Breadcrumb { .. }
+        | C::NavigationMenu { .. }
+        | C::Command { .. }
+        | C::Accordion { .. }
+        | C::Collapsible { .. }
+        | C::Carousel { .. }
+        | C::Resizable { .. }
+        | C::ScrollArea { .. }
+        | C::Sidebar { .. }
+        | C::FadeText { .. } => nav::size(component, drawn),
         _ => form::size(canvas, component),
     }
 }
@@ -265,6 +278,18 @@ pub(super) fn draw(
                 .collect();
             used = Some(display::typography(canvas, ui, id, r, &blocks));
         }
+        C::Tabs { .. }
+        | C::Pagination { .. }
+        | C::Breadcrumb { .. }
+        | C::NavigationMenu { .. }
+        | C::Command { .. }
+        | C::Accordion { .. }
+        | C::Collapsible { .. }
+        | C::Carousel { .. }
+        | C::Resizable { .. }
+        | C::ScrollArea { .. }
+        | C::Sidebar { .. }
+        | C::FadeText { .. } => (done, used) = nav::draw(canvas, ui, id, r, component),
         _ => done = form::draw(canvas, ui, id, r, component),
     }
     (done, used)
