@@ -14,7 +14,7 @@ mod keys;
 mod kit;
 mod palette;
 mod search;
-mod services;
+pub(crate) mod services;
 mod cloning;
 pub(crate) mod recents;
 mod shell;

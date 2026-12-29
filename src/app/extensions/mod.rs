@@ -715,3 +715,7 @@ pub use self::package::*;
 mod ask_helpers;
 mod service_impl;
 use self::ask_helpers::*;
+#[cfg(test)]
+pub(crate) mod tests;
+#[cfg(test)]
+mod package_tests;

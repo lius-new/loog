@@ -421,6 +421,7 @@ impl Shell {
         if self.drag_widget(x, y, PointerPhase::Move) || self.surface_moved(x, y, false) {
             return true;
         }
+        self.hover_widget(x, y);
         let hover = self.hits.at(x, y);
         let changed = before != hover;
         // The pointer chooses the row it moves onto; a list scrolled under it

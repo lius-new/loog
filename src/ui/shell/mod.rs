@@ -837,7 +837,7 @@ impl Shell {
         }
         match self.hits.at(x, y) {
             Some(Hit::Surface(pane)) => self.surface_wheel(pane, across, down),
-            Some(Hit::Widget(spot)) => self.wheel_widget(spot, down),
+            Some(Hit::Widget(spot)) => self.wheel_widget(spot, across, down),
             Some(Hit::Settings(..)) => {
                 // The drawing keeps both within their pages.
                 let scroll = &mut self.pages.settings.scroll;

@@ -80,6 +80,8 @@ struct Typed {
 
 const BAR_GAP: f32 = 8.0;
 const LINE: f32 = 18.0;
+/// What one notch of the wheel is to a canvas, in pixels.
+const NOTCH: f32 = 36.0;
 
 /// Puts every root in the place it names, or inside the root it names.
 pub(super) fn place(roots: &[Arc<Node>]) -> Placed {
@@ -193,7 +195,8 @@ fn face(node: &Node) -> (f32, Font) {
     };
     let font = Font {
         bold: matches!(style.weight, Some(Weight::Bold | Weight::Semibold)),
-        mono: style.family == Some(Family::Mono),
+        // Extension views are set in the code face unless they ask otherwise.
+        mono: style.family != Some(Family::Sans),
         ..Font::default()
     };
     (size, font)
@@ -707,6 +710,19 @@ impl Shell {
         }
     }
 
+    /// The pointer moved over a canvas with nothing held down.
+    pub(super) fn hover_widget(&mut self, x: f32, y: f32) {
+        if self.widgets.dragging.is_some() || self.drag.is_some() {
+            return;
+        }
+        let Some(Hit::Widget(spot)) = self.hits.at(x, y) else { return };
+        let Some(Spot { origin, rect, does: Does::Canvas { width, height } }) = self.widgets.spots.get(spot) else {
+            return;
+        };
+        let (origin, (x, y)) = (origin.clone(), in_surface(*rect, *width, *height, x, y));
+        self.widget_says(origin, Payload::Pointer { x, y, phase: PointerPhase::Move, button: None });
+    }
+
     /// The pointer moved, or was let go after a press on a canvas.
     pub(super) fn drag_widget(&mut self, x: f32, y: f32, phase: PointerPhase) -> bool {
         let Some(spot) = self.widgets.dragging else { return false };
@@ -721,7 +737,7 @@ impl Shell {
         true
     }
 
-    pub(super) fn wheel_widget(&mut self, spot: usize, down: f32) -> bool {
+    pub(super) fn wheel_widget(&mut self, spot: usize, across: f32, down: f32) -> bool {
         // A row or a button inside a list scrolls the list behind it.
         let Some(under) = self.widgets.spots.get(spot).map(|s| (s.rect.x + s.rect.w / 2.0, s.rect.y + s.rect.h / 2.0)) else {
             return false;
@@ -738,7 +754,7 @@ impl Shell {
             }
             _ => {
                 let origin = origin.clone();
-                self.widget_says(origin, Payload::Wheel(0.0, down * ROW_H * 3.0));
+                self.widget_says(origin, Payload::Wheel(across * NOTCH, down * NOTCH));
                 true
             }
         }

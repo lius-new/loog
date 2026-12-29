@@ -30,6 +30,8 @@ pub(crate) struct Services {
     application: ApplicationHandle,
     /// What the copy was last made from.
     mirrored: u64,
+    /// Where its carets were.
+    carets: u64,
 }
 
 /// What the services asked of the window.
@@ -60,7 +62,7 @@ use loog_extension_host::PaletteEvent;
 use crate::domain::identity::FileId;
 use crate::features::extensions::ui::{Node, Origin, Payload};
 
-fn preferences(settings: &Settings) -> Model {
+pub(crate) fn preferences(settings: &Settings) -> Model {
     let settings = settings.clone();
     Model::new(Values {
         editor: settings.editor,
@@ -98,7 +100,19 @@ fn signature(workspace: &Workspace, roots: &[PathBuf]) -> u64 {
         document.meta.lang.name().hash(&mut hasher);
     }
     let pane = workspace.active_pane();
-    format!("{:?}", workspace.pane_document(pane)).hash(&mut hasher);
+    format!("{pane:?} {:?}", workspace.pane(pane).and_then(|pane| pane.active())).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Changes when the carets of the document being edited do, which changes
+/// nothing else the services look at.
+fn caret_signature(workspace: &Workspace) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    if let Some(editor) = workspace.active_editor() {
+        for selection in editor.selections() {
+            (selection.cursor, selection.anchor).hash(&mut hasher);
+        }
+    }
     hasher.finish()
 }
 
@@ -128,7 +142,7 @@ impl Services {
             // The window looks at what the start had to say.
             loading.1.post(|| {});
         });
-        Services { context, runtime, application, mirrored: 0 }
+        Services { context, runtime, application, mirrored: 0, carets: 0 }
     }
 
     /// The real host over the packages in `installed`, with its cache in `root`.
@@ -161,7 +175,7 @@ impl Services {
         let runtime = Arc::new(AppRuntime::new(Arc::new(TrustStore::default())));
         let context = AppContext::new(AppState::new(preferences(&Settings::default())), &runtime);
         let application = ApplicationHandle::new(|| {});
-        Services { context, runtime, application, mirrored: 0 }
+        Services { context, runtime, application, mirrored: 0, carets: 0 }
     }
 
     #[cfg(test)]
@@ -172,15 +186,35 @@ impl Services {
     /// Lets the services see the documents and folders as they are now.
     pub(crate) fn mirror(&mut self, workspace: &Workspace, roots: &[PathBuf]) {
         let signature = signature(workspace, roots);
+        let carets = caret_signature(workspace);
         if signature == self.mirrored {
+            if carets != self.carets {
+                self.carets = carets;
+                self.follow_carets(workspace);
+            }
             return;
         }
         self.mirrored = signature;
+        self.carets = carets;
         self.runtime.trust().set_workspace(roots);
         self.context.update(|app| {
             app.workspace = workspace.clone();
             if app.explorer.model.roots() != roots {
                 app.explorer.model.restore(roots.to_vec(), Vec::new());
+            }
+        });
+    }
+
+    /// Moves the carets of the copy and tells the extensions, without the rest
+    /// of what a change of the documents sets off.
+    fn follow_carets(&mut self, workspace: &Workspace) {
+        let pane = workspace.active_pane();
+        let Some(view) = workspace.pane(pane).and_then(|pane| pane.active()) else { return };
+        let Some(seen) = workspace.core.views.get(&view) else { return };
+        self.context.lend(|app| {
+            app.workspace.core.views.insert(view, seen.clone());
+            if let Some(extensions) = self.runtime.extensions() {
+                extensions.observe(app);
             }
         });
     }
@@ -594,6 +628,19 @@ pub(crate) fn lsp_stamp(stamp: &crate::domain::document::DocumentStamp) -> Stamp
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_caret_that_only_moved_reaches_the_services() {
+        let mut services = Services::offline();
+        let mut workspace = Workspace::new();
+        workspace.open_path("caret.txt".into(), "some text".into());
+        services.mirror(&workspace, &[]);
+        workspace.active_editor_mut().unwrap().set_cursor(4);
+        services.mirror(&workspace, &[]);
+        let mut seen = None;
+        services.context.lend(|app| seen = app.workspace.active_editor().map(|editor| editor.cursor()));
+        assert_eq!(seen, Some(4));
+    }
 
     /// Starts the real host on the packages of `LOOG_TEST_EXTENSIONS`, with its
     /// cache and trust list in a temporary folder, and waits for a language
