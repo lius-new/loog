@@ -40,6 +40,28 @@ pub(super) const HOST_COMMANDS: &[&str] = &[
     "editor.find_all_references",
     "editor.hover",
     "editor.format_selections",
+    // Moving about the window. `navigate.*` is not here: working a control stays with a
+    // key the person pressed.
+    "workspace.focus_left",
+    "workspace.focus_right",
+    "workspace.focus_up",
+    "workspace.focus_down",
+    "workspace.show_open_tabs",
+    "workspace.toggle_drawer",
+    "workspace.open_explorer",
+    "workspace.open_search",
+    "workspace.open_outline",
+    "workspace.toggle_source_control",
+    "workspace.toggle_git_panel",
+    "workspace.toggle_output",
+    "workspace.toggle_problems",
+    "workspace.toggle_terminal",
+    "workspace.open_command_palette",
+    "workspace.open_settings",
+    "workspace.open_keymap",
+    "workspace.open_extensions",
+    "symbols.toggle",
+    "outline.toggle",
 ];
 
 /// A call that has been routed and not yet answered.

@@ -23,6 +23,7 @@ pub const SCOPES: &[(&str, &[&str])] = &[
     ("signature_help", &[]),
     ("language_peek", &[]),
     ("popup", &[]),
+    ("navigate", &["region"]),
     ("menu", &[]),
     ("dialog", &[]),
     ("trust_prompt", &[]),
@@ -38,7 +39,7 @@ pub const SCOPES: &[(&str, &[&str])] = &[
 ];
 
 /// Facts that are always available.
-pub const GLOBALS: &[&str] = &["os", "surface"];
+pub const GLOBALS: &[&str] = &["os", "surface", "input_owner"];
 
 /// What key files may refer to.
 #[derive(Clone, Copy)]
@@ -112,6 +113,8 @@ pub struct ContextFacts {
     /// An extension owns the input mode: its id and the mode's name. Generic: the engine
     /// reads two strings and knows nothing about who sets them.
     pub input_mode: Option<(String, String)>,
+    /// The part of the window that has the keys while they are not in text.
+    pub navigate: Option<&'static str>,
 }
 
 pub fn os_name() -> &'static str {
@@ -151,10 +154,19 @@ pub fn focus_path(facts: &ContextFacts) -> FocusPath {
     let mut path = FocusPath::new()
         .global("os", os_name())
         .global("surface", facts.surface);
+    if let Some((owner, _)) = &facts.input_mode {
+        path = path.global("input_owner", owner);
+    }
+    let navigate = |path: &mut FocusPath| {
+        if let Some(region) = facts.navigate {
+            path.push(Scope::new("navigate").with("region", region));
+        }
+    };
     if let Some(kind) = dialog_kind(facts) {
         // A dialog is a root of its own: workspace rules never reach through it.
         path.push(Scope::new("dialog"));
         path.push(Scope::new(kind));
+        navigate(&mut path);
         return path;
     }
     path.push(Scope::new("workspace"));
@@ -206,6 +218,7 @@ pub fn focus_path(facts: &ContextFacts) -> FocusPath {
             }
         }
     }
+    navigate(&mut path);
     if facts.menu {
         path.push(Scope::new("menu"));
     }
@@ -266,6 +279,7 @@ mod tests {
             signature: false,
             language_peek: false,
             input_mode: None,
+            navigate: None,
         }
     }
 

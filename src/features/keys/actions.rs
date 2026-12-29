@@ -244,6 +244,23 @@ actions! {
     ToggleOutline => "outline.toggle", "Go to a symbol in this file";
     ToggleProjectSymbols => "symbols.toggle", "Go to a symbol in the workspace";
 
+    NavigateUp => "navigate.up", "Move up in the part of the window with the keys";
+    NavigateDown => "navigate.down", "Move down in the part of the window with the keys";
+    NavigateLeft => "navigate.left", "Move left, or fold what has the keys";
+    NavigateRight => "navigate.right", "Move right, or unfold what has the keys";
+    NavigateFirst => "navigate.first", "Move to the first item";
+    NavigateLast => "navigate.last", "Move to the last item";
+    NavigatePageUp => "navigate.page_up", "Move up one page";
+    NavigatePageDown => "navigate.page_down", "Move down one page";
+    NavigateActivate => "navigate.activate", "Work the control that has the keys";
+    NavigateOpenMenu => "navigate.open_menu", "Open the menu of what has the keys";
+    NavigateBack => "navigate.back", "Leave what has the keys";
+    FocusLeft => "workspace.focus_left", "Focus the pane or part of the window to the left";
+    FocusRight => "workspace.focus_right", "Focus the pane or part of the window to the right";
+    FocusUp => "workspace.focus_up", "Focus the pane or part of the window above";
+    FocusDown => "workspace.focus_down", "Focus the pane or part of the window below";
+    ShowOpenTabs => "workspace.show_open_tabs", "Choose one of the open tabs from a list";
+
     TerminalCopy => "terminal.copy", "Copy the terminal selection";
     TerminalCopyOrInterrupt => "terminal.copy_or_interrupt", "Copy the selection, or send Ctrl+C without one";
     TerminalPaste => "terminal.paste", "Paste into the terminal";

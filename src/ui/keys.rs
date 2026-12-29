@@ -41,6 +41,14 @@ pub(crate) fn pressed(key: Key, mods: Modifiers) -> Option<Keystroke> {
     Keystroke::from_key(input, held)
 }
 
+/// A typed character as a key of its own, where nothing is being typed: a capital
+/// is the letter with Shift, as key files write it.
+pub(crate) fn command(c: char) -> Option<Keystroke> {
+    let text = c.to_string();
+    let input = if c == ' ' { KeyInput::Named("space") } else { KeyInput::Character(&text) };
+    Keystroke::from_key(input, Held { shift: c.is_uppercase(), ..Held::default() })
+}
+
 /// A typed character, for a sequence that waits for one.
 pub(crate) fn typed(c: char) -> Option<Keystroke> {
     let text = c.to_string();

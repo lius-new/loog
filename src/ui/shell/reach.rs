@@ -49,6 +49,19 @@ impl Region {
             Region::Over => tr("Popup"),
         }
     }
+
+    /// The name key files know the part by.
+    fn id(self) -> &'static str {
+        match self {
+            Region::Title => "title",
+            Region::Side => "side",
+            Region::Editor => "editor",
+            Region::Git => "git",
+            Region::Panel => "panel",
+            Region::Status => "status",
+            Region::Over => "over",
+        }
+    }
 }
 
 pub(super) struct Entry {
@@ -78,6 +91,8 @@ pub(super) struct Reach {
     heard: Option<u64>,
     counted: usize,
     offered: Option<String>,
+    /// A command is pressing a key on the person's behalf.
+    replaying: bool,
 }
 
 fn key_of(hit: &Hit) -> u64 {
@@ -338,8 +353,13 @@ impl Shell {
         let places: Vec<(Rect, Hit)> = self.hits.iter().map(|(r, hit)| (r, *hit)).collect();
         let mut seen = HashSet::new();
         let mut entries = Vec::new();
+        // Extensions draw in several places; what stands in the status bar is of it.
+        let status = places.iter().find(|(_, hit)| *hit == Hit::Manage).map(|(rect, _)| rect.y);
         for (rect, hit) in places {
-            let Some((region, role)) = classify(&hit) else { continue };
+            let Some((mut region, role)) = classify(&hit) else { continue };
+            if matches!(hit, Hit::Widget(_)) && status.is_some_and(|y| (rect.y - y).abs() < 4.0) {
+                region = Region::Status;
+            }
             // What lies under something open is not to be had.
             if over && region != Region::Over && !(self.prompt.is_some() && matches!(role, Role::TextField)) {
                 continue;
@@ -766,5 +786,190 @@ impl Shell {
             _ => {}
         }
         true
+    }
+
+    /// The part of the window that has the keys while they are not in text, which
+    /// is where key rules get what is typed.
+    pub(super) fn navigating(&self) -> Option<&'static str> {
+        if self.palette.is_some() || self.prompt.is_some() || self.highlighting.is_some() {
+            return None;
+        }
+        if self.popup.is_some() || self.dialog.is_some() || self.language_panel || self.notices.open {
+            return Some("over");
+        }
+        if let Some(at) = self.reach.at {
+            let (region, role) = classify(&at)?;
+            return (role != Role::TextField).then_some(region.id());
+        }
+        match self.focus {
+            Focus::Tree | Focus::Results => Some("side"),
+            Focus::Nowhere => Some("editor"),
+            // A diff, a document being read and the welcome screen take no text.
+            Focus::Text => {
+                let page = self.workspace.core.pane_page(self.workspace.active_pane());
+                (self.diff_shown().is_some() || self.reading() || (page.is_none() && self.workspace.active_editor().is_none()))
+                    .then_some("editor")
+            }
+            _ => None,
+        }
+    }
+
+    /// Does what `key` does where the keys are.
+    pub(super) fn navigate(&mut self, key: Key, shift: bool) {
+        // A rule that names the key itself would come back here.
+        if std::mem::replace(&mut self.reach.replaying, true) {
+            return;
+        }
+        let mods = Modifiers { shift, ..Modifiers::default() };
+        let listed = self.reach.at.is_some() || self.focus == Focus::Tree;
+        // The tree's menu is the menu of its chosen row.
+        if key == Key::F(10) && self.reach.at.is_none() && self.focus == Focus::Tree {
+            let chosen = self.explorer.selected.as_ref();
+            let row = self.explorer.rows.iter().position(|row| Some(&row.path) == chosen);
+            self.reach.at = row.map(Hit::Tree);
+        }
+        match key {
+            // Lists with no pages of their own go ten at a time.
+            Key::PageUp | Key::PageDown if listed && self.popup.is_none() => {
+                let step = if key == Key::PageUp { Key::Up } else { Key::Down };
+                for _ in 0..10 {
+                    self.key(step, mods);
+                }
+            }
+            _ => {
+                // Where nothing has the keys yet, the first of them is taken.
+                if !self.key(key, mods) && matches!(key, Key::Up | Key::Down) {
+                    let region = match self.focus {
+                        Focus::Nowhere | Focus::Text => Region::Editor,
+                        _ => Region::Side,
+                    };
+                    self.reach.at = self.first_of(region);
+                }
+            }
+        }
+        self.reach.replaying = false;
+    }
+
+    /// Where a part of the window is entered: its first list row, else what
+    /// stands highest, furthest left.
+    fn first_of(&self, region: Region) -> Option<Hit> {
+        let order = |e: &&Entry| (e.node.role != Role::ListItem, e.rect.y as i32, e.rect.x as i32);
+        self.reach.entries.iter().filter(|e| e.region == region).min_by_key(order).map(|e| e.hit)
+    }
+
+    fn region_rect(&self, region: Region) -> Option<Rect> {
+        self.reach.entries.iter().filter(|e| e.region == region).map(|e| e.rect).reduce(|a, b| {
+            let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+            Rect::new(x, y, (a.x + a.w).max(b.x + b.w) - x, (a.y + a.h).max(b.y + b.h) - y)
+        })
+    }
+
+    fn region_with_keys(&self) -> Region {
+        if let Some((region, _)) = self.reach.at.and_then(|at| classify(&at)) {
+            return region;
+        }
+        match self.focus {
+            Focus::Tree | Focus::Query | Focus::SearchReplace | Focus::SearchInclude | Focus::SearchExclude | Focus::Results => Region::Side,
+            Focus::Terminal | Focus::TerminalFind | Focus::TerminalRename | Focus::LogFilter => Region::Panel,
+            Focus::Commit => Region::Git,
+            _ => Region::Editor,
+        }
+    }
+
+    /// The pane that way, and past the last pane the part of the window that way.
+    pub(super) fn focus_toward(&mut self, way: crate::domain::pane_layout::Direction) {
+        use crate::domain::pane_layout::Direction;
+        if self.under_something() {
+            return;
+        }
+        let now = self.region_with_keys();
+        if now == Region::Editor && self.workspace.core.activate_neighbor(way) {
+            (self.focus, self.reach.at) = (Focus::Text, None);
+            return;
+        }
+        let Some(from) = self.region_rect(now).or_else(|| self.region_rect(Region::Editor)) else { return };
+        // How far a part lies that way, and how much of this one it is beside.
+        let lies = |to: Rect| {
+            let across = |a: f32, along: f32, b: f32, other: f32| (a + along).min(b + other) - a.max(b);
+            let (gap, beside) = match way {
+                Direction::Left => (from.x - (to.x + to.w), across(from.y, from.h, to.y, to.h)),
+                Direction::Right => (to.x - (from.x + from.w), across(from.y, from.h, to.y, to.h)),
+                Direction::Up => (from.y - (to.y + to.h), across(from.x, from.w, to.x, to.w)),
+                Direction::Down => (to.y - (from.y + from.h), across(from.x, from.w, to.x, to.w)),
+            };
+            (gap > -8.0 && beside > 0.0).then_some((gap, beside))
+        };
+        let sideways = matches!(way, Direction::Left | Direction::Right);
+        let next = [Region::Title, Region::Side, Region::Editor, Region::Git, Region::Panel, Region::Status]
+            .into_iter()
+            // The strips along the top and bottom are not to either side.
+            .filter(|&region| region != now && !(sideways && matches!(region, Region::Title | Region::Status)))
+            .filter_map(|region| Some((region, lies(self.region_rect(region)?)?)))
+            .min_by(|(_, a), (_, b)| a.0.total_cmp(&b.0).then(b.1.total_cmp(&a.1)))
+            .map(|(region, _)| region);
+        if let Some(region) = next {
+            self.enter_region(region);
+        }
+    }
+
+    fn enter_region(&mut self, region: Region) {
+        let pane = self.workspace.active_pane();
+        match region {
+            Region::Editor if self.hits.rect_of(&Hit::Code(pane)).is_some() => {
+                (self.focus, self.reach.at) = (Focus::Text, None);
+                return;
+            }
+            Region::Side => {
+                // The tree has keys of its own, which fold and unfold.
+                let shown = self.reach.entries.iter().any(|e| matches!(e.hit, Hit::Tree(_)));
+                if shown {
+                    let rows = &self.explorer.rows;
+                    let chosen = self.explorer.selected.as_ref().filter(|path| rows.iter().any(|row| row.path == **path));
+                    if chosen.is_none() {
+                        self.explorer.selected = rows.first().map(|row| row.path.clone());
+                    }
+                    (self.focus, self.reach.at) = (Focus::Tree, None);
+                    return;
+                }
+            }
+            Region::Panel => {
+                let terminal = self.reach.entries.iter().find(|e| matches!(e.hit, Hit::TerminalGrid(_))).map(|e| e.hit);
+                if let Some(terminal) = terminal {
+                    self.reach.at = None;
+                    self.work(terminal, Button::Primary);
+                    return;
+                }
+            }
+            _ => {}
+        }
+        if let Some(first) = self.first_of(region) {
+            // Text must not keep the keys while a control has them.
+            self.focus = Focus::Nowhere;
+            self.reach.at = Some(first);
+        }
+    }
+
+    /// A list of every open tab.
+    pub(super) fn show_open_tabs(&mut self) {
+        let mut items = Vec::new();
+        for pane in self.workspace.core.pane_ids() {
+            let Some(state) = self.workspace.pane(pane) else { continue };
+            let mut labels = self.workspace.tab_labels(pane);
+            for &view in state.items() {
+                let mut title = labels.remove(&view).unwrap_or_default();
+                if self.workspace.core.page(view).is_some() {
+                    title = crate::features::localization::tr_dynamic(&title);
+                }
+                items.push(crate::ui::palette::Item {
+                    title,
+                    category: String::new(),
+                    detail: String::new(),
+                    shortcut: String::new(),
+                    choice: crate::ui::palette::Choice::Tab(pane, view),
+                });
+            }
+        }
+        self.popup = None;
+        self.palette = Some(crate::ui::palette::Palette::new(items, tr("Type a tab name")));
     }
 }

@@ -16,6 +16,8 @@ const MOST_FILES: usize = 20_000;
 #[derive(Clone)]
 pub(crate) enum Choice {
     Run(Action),
+    /// An open tab to bring to the front.
+    Tab(crate::domain::identity::PaneId, crate::domain::identity::ViewId),
     Open(PathBuf),
     /// A display language by tag; none is the application's own text.
     Language(Option<String>),

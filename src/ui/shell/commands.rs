@@ -66,6 +66,7 @@ impl Shell {
             signature: false,
             language_peek: false,
             input_mode: self.input_mode.clone(),
+            navigate: self.navigating(),
         }
     }
 
@@ -123,7 +124,14 @@ impl Shell {
     }
 
     pub(super) fn typed(&mut self, c: char) -> bool {
-        // On a control, what the keys type goes nowhere.
+        // Away from text, a character is a key for the rules.
+        if self.navigating().is_some()
+            && !self.recording_keys()
+            && keys::command(c).is_some_and(|stroke| self.stroke(stroke))
+        {
+            return true;
+        }
+        // On a control, what else the keys type goes nowhere.
         if self.reach.at.is_some() && self.popup.is_none() && self.palette.is_none() && self.dialog.is_none() && self.prompt.is_none() {
             return false;
         }
@@ -413,6 +421,10 @@ impl Shell {
                     self.focus = Focus::Text;
                     self.follow = true;
                 }
+            }
+            Choice::Tab(pane, view) => {
+                self.workspace.core.activate(pane, view);
+                (self.focus, self.reach.at, self.follow) = (Focus::Text, None, true);
             }
             Choice::Branch { name, remote } => self.switch_branch(name, remote),
             Choice::Location(path, span) => self.jump(path, move |text| span.bytes(text)),
@@ -728,7 +740,28 @@ impl Shell {
         if matches!(command, Command::AllowLink(..)) && self.link_guarded() {
             return;
         }
-        if !matches!(command, Command::Dismiss) {
+        // Moving about a question is not answering it.
+        let moves = matches!(
+            command,
+            Command::Do(
+                A::NavigateUp
+                    | A::NavigateDown
+                    | A::NavigateLeft
+                    | A::NavigateRight
+                    | A::NavigateFirst
+                    | A::NavigateLast
+                    | A::NavigatePageUp
+                    | A::NavigatePageDown
+                    | A::NavigateActivate
+                    | A::NavigateOpenMenu
+                    | A::NavigateBack
+                    | A::FocusLeft
+                    | A::FocusRight
+                    | A::FocusUp
+                    | A::FocusDown
+            )
+        );
+        if !moves && !matches!(command, Command::Dismiss) {
             self.dialog = None;
         }
         match command {
@@ -1005,6 +1038,22 @@ impl Shell {
             A::ActivatePrevPane => {
                 self.workspace.core.activate_next_pane(false);
             }
+            A::NavigateUp => self.navigate(Key::Up, false),
+            A::NavigateDown => self.navigate(Key::Down, false),
+            A::NavigateLeft => self.navigate(Key::Left, false),
+            A::NavigateRight => self.navigate(Key::Right, false),
+            A::NavigateFirst => self.navigate(Key::Home, false),
+            A::NavigateLast => self.navigate(Key::End, false),
+            A::NavigatePageUp => self.navigate(Key::PageUp, false),
+            A::NavigatePageDown => self.navigate(Key::PageDown, false),
+            A::NavigateActivate => self.navigate(Key::Enter, false),
+            A::NavigateOpenMenu => self.navigate(Key::F(10), true),
+            A::NavigateBack => self.navigate(Key::Escape, false),
+            A::FocusLeft => self.focus_toward(Direction::Left),
+            A::FocusRight => self.focus_toward(Direction::Right),
+            A::FocusUp => self.focus_toward(Direction::Up),
+            A::FocusDown => self.focus_toward(Direction::Down),
+            A::ShowOpenTabs => self.show_open_tabs(),
             A::ActivateNextItem => self.workspace.core.next(),
             A::ActivatePrevItem => self.workspace.core.prev(),
             A::ActivateLastItem => {

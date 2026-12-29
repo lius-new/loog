@@ -3411,3 +3411,43 @@ fn an_extension_captures_typing_and_writes_text_and_selections() {
     write(&mut shell, WriteAction::DiscardAndClose);
     assert_ne!(shell.workspace.active_document(), Some(file));
 }
+
+/// What an extension's key rules reach outside text: the tree, the open tabs and
+/// the way back, with no extension loaded.
+#[test]
+fn keys_move_about_the_window_outside_text() {
+    use crate::features::keys::actions::Action as A;
+    let folder = Folder::new("navigate");
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.open_path(folder.0.join("notes.txt"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+
+    assert_eq!(shell.navigating(), None, "text takes what is typed");
+    shell.run(Command::Do(A::FocusLeft));
+    assert!(shell.focus == Focus::Tree, "the tree is left of the only pane");
+    assert_eq!(shell.navigating(), Some("side"));
+    shell.run(Command::Do(A::NavigateFirst));
+    let first = shell.explorer.selected.clone();
+    shell.run(Command::Do(A::NavigateDown));
+    assert_ne!(shell.explorer.selected, first);
+    frame(&mut view, &mut shell);
+    shell.run(Command::Do(A::FocusRight));
+    assert!(shell.focus == Focus::Text);
+
+    shell.run(Command::Do(A::ShowOpenTabs));
+    assert!(shell.palette.is_some());
+    assert_eq!(shell.navigating(), None, "a list that is typed into takes what is typed");
+}
+
+#[test]
+fn moving_about_a_question_does_not_answer_it() {
+    use crate::features::keys::actions::Action as A;
+    let mut shell = shell();
+    shell.dialog = Some(Dialog { title: String::new().into(), message: String::new(), buttons: Vec::new(), selected: 0 });
+    assert_eq!(shell.navigating(), Some("over"));
+    shell.run(Command::Do(A::NavigateDown));
+    shell.run(Command::Do(A::FocusLeft));
+    assert!(shell.dialog.is_some());
+}
