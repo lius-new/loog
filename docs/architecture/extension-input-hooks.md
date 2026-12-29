@@ -1,6 +1,7 @@
 # Input hooks (P3.1, P3.3)
 
-Status: design, awaiting review. Nothing here is implemented. Candidate contract.
+Status: implemented, candidate contract. The "Design" section is the first proposal and is
+kept for its reasons; what was built is under "P3.2" and "Capture and writes".
 
 ## Measurement first
 
@@ -112,7 +113,7 @@ editor draws its carets, for the extension that owns input and holds `input`.
 **Clipboard and view.** The write actions `copy` and `read-clipboard` also need the
 `clipboard` capability; a read is answered once the window has the text. A change may say
 where the view puts the primary caret (`reveal`), and every answer says how many lines the
-view shows (`rows`).
+view shows (`rows`) and which line of the document is at its top (`top`).
 
 **Marks, saving and closing.** `highlight` marks ranges as search matches are marked, until
 the text changes. `save`, `save-all` and `save-and-close` run the application's own saving
@@ -123,9 +124,15 @@ and also need `workspace.files.write`; `close` asks the person before losing cha
 `workspace.files.read`, and only a file that is already open or lies inside one of the
 window's folders is opened. The application commands an extension may call
 (`commands.call`) now include moving between panes and tabs, splitting, going back and
-forward, and asking the language servers about the symbol at the caret.
+forward, formatting the selection, and asking the language servers about the symbol at the
+caret.
 
-Nothing has been tried in a real window.
+**Status bar.** A node placed at `statusbar.left` stands at the left of the status bar. A
+dropdown there may be `quiet`, which draws it as a plain status item, and it opens the
+application's own menu; an item of that menu may be `checked`.
+
+The host path is checked offscreen in the real extension host; the clipboard and the window
+itself are only partly tried by hand.
 
 The first extension using them is Vim, kept in its own project (`loog-vim`): its modes are
 its own engine, and it tests the built component in this host against a simulated window.

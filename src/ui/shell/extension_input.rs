@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::features::extensions::input::Write;
-use loog_editor_core::text::{normalize_endings, Edit, Selection};
+use loog_editor_core::text::{normalize_endings, Assoc, Edit, Selection};
 use loog_extension_host::{
     WriteAction, WriteApplied, WriteCaret, WriteGroup, WriteRange, WriteRejection, WriteReveal, WriteStatus,
 };
@@ -83,8 +83,27 @@ impl Shell {
         let pane = self.workspace.active_pane();
         let line_height = self.code.line_height.max(1.0);
         let rows = self.pane_area_of(pane).map_or(0, |area| (area.h / line_height) as u32);
+        let top = self.top_line(pane);
         let selections = self.written_selections();
-        self.answer(write, WriteStatus::Applied(WriteApplied { version, selections, rows, clipboard }));
+        self.answer(write, WriteStatus::Applied(WriteApplied { version, selections, rows, top, clipboard }));
+    }
+
+    /// The line of the document at the top of the pane's view.
+    fn top_line(&mut self, pane: PaneId) -> u32 {
+        let (Some(map), Some(editor)) = (self.display_map(pane), self.workspace.editor(pane)) else { return 0 };
+        let row = (self.workspace.scroll(pane).1 / self.code.line_height.max(1.0)).ceil() as usize;
+        let buffer = editor.buffer();
+        // The first line whose caret is in view: folds and wrapping set rows and lines apart.
+        let (mut low, mut high) = (0, buffer.line_count().saturating_sub(1));
+        while low < high {
+            let line = (low + high) / 2;
+            if map.caret_row(buffer, buffer.line_start(line), Assoc::After) < row {
+                low = line + 1;
+            } else {
+                high = line;
+            }
+        }
+        low as u32
     }
 
     fn answer(&mut self, write: &Write, status: WriteStatus) {

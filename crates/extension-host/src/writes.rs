@@ -93,7 +93,7 @@ mod tests {
         assert!(writes.submit(request(Action::Undo)).is_err());
         assert_eq!(writes.take_requests().len(), MAX_PENDING);
         assert!(!writes.has_events());
-        let applied = || Status::Applied(Applied { version: 3, selections: Vec::new(), rows: 0, clipboard: None });
+        let applied = || Status::Applied(Applied { version: 3, selections: Vec::new(), rows: 0, top: 0, clipboard: None });
         writes.answer(1, applied());
         assert!(writes.has_events());
         assert_eq!(writes.poll().len(), 1);

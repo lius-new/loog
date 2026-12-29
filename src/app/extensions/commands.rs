@@ -39,6 +39,7 @@ pub(super) const HOST_COMMANDS: &[&str] = &[
     "editor.go_to_implementation",
     "editor.find_all_references",
     "editor.hover",
+    "editor.format_selections",
 ];
 
 /// A call that has been routed and not yet answered.

@@ -149,6 +149,8 @@ interface write {
         selections: list<caret>,
         /// How many lines of text the view shows.
         rows: u32,
+        /// The line of the document, from 0, at the top of the view.
+        top: u32,
         /// The clipboard's text, for `read-clipboard`; its line endings are `\n`.
         clipboard: option<string>,
     }
