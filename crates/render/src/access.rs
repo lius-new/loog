@@ -22,6 +22,8 @@ pub enum Role {
     Separator,
     Group,
     Dialog,
+    /// Text of many lines that is read and written in: an editor.
+    Document,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -40,6 +42,23 @@ pub struct AccessNode {
     pub focused: bool,
     /// Logical pixels.
     pub rect: Rect,
+    /// The group it is part of, or 0 for the window itself.
+    pub parent: u64,
+    /// The least and most of what `value` can be, for sliders and scrollbars.
+    pub range: Option<(f64, f64)>,
+    /// What can be read through line by line.
+    pub text: Option<std::sync::Arc<AccessText>>,
+}
+
+/// The text of a control and where its caret is. A very long document gives the
+/// part around what shows; offsets are bytes of `text`.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct AccessText {
+    pub text: String,
+    pub anchor: usize,
+    pub caret: usize,
+    /// Where each line that shows starts, and its place on screen.
+    pub lines: Vec<(usize, Rect)>,
 }
 
 impl Role {
@@ -63,6 +82,7 @@ impl Role {
             Role::Separator => "separator",
             Role::Group => "group",
             Role::Dialog => "dialog",
+            Role::Document => "document",
         }
     }
 }
@@ -114,4 +134,6 @@ pub enum Action {
     Invoke,
     Focus,
     SetValue(String),
+    /// Selects part of a control's text, in bytes of its [`AccessText`].
+    Select { anchor: usize, caret: usize },
 }

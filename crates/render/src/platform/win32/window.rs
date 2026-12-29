@@ -180,6 +180,8 @@ struct State {
     preference: GpuPreference,
     hwnd: HWND,
     scale: f32,
+    /// How much larger than the system asks the application draws.
+    zoom: f32,
     start: Instant,
     /// The display a rebuild is replacing, still on screen.
     retired: Option<Display>,
@@ -697,7 +699,7 @@ impl State {
                     DefWindowProcW(self.hwnd, msg, wparam, lparam);
                     // A maximized window hangs over the screen by its frame.
                     let over = if IsZoomed(self.hwnd) != 0 {
-                        let dpi = (self.scale * 96.0) as u32;
+                        let dpi = (self.scale / self.zoom * 96.0) as u32;
                         GetSystemMetricsForDpi(33, dpi) + GetSystemMetricsForDpi(92, dpi)
                     } else {
                         0
@@ -818,6 +820,8 @@ impl State {
                 None
             }
             uia::WM_GETOBJECT if uia::wants(lparam) => {
+                // The application gathers more for it from the next frame.
+                self.dirty |= !self.accessible;
                 self.accessible = true;
                 self.describe();
                 Some(uia::respond(self.hwnd, wparam, lparam))
@@ -885,7 +889,7 @@ impl State {
                 None
             }
             WM_DPICHANGED => {
-                self.scale = (wparam & 0xffff) as f32 / 96.0;
+                self.scale = (wparam & 0xffff) as f32 / 96.0 * self.zoom;
                 self.engine.invalidate();
                 self.dirty = true;
                 None
@@ -1105,6 +1109,7 @@ fn run_window(app: Box<dyn App>, config: Config, title: &str) -> Result<(), Stri
             preference: config.gpu,
             hwnd,
             scale: GetDpiForWindow(hwnd) as f32 / 96.0,
+            zoom: 1.0,
             start: Instant::now(),
             minimized: false,
             dirty: true,
@@ -1219,6 +1224,22 @@ fn perform(state: &RefCell<State>, request: Request, others: &mut Vec<std::threa
         Request::Minimize => unsafe {
             ShowWindow(hwnd, 6);
         },
+        Request::Zoom(zoom) => {
+            let mut s = state.borrow_mut();
+            let zoom = zoom.clamp(0.5, 3.0);
+            if zoom != s.zoom {
+                s.scale = s.scale / s.zoom * zoom;
+                s.zoom = zoom;
+                s.engine.invalidate();
+                s.dirty = true;
+            }
+        }
+        Request::Announce(text) => {
+            let heard = state.borrow().accessible;
+            if heard {
+                uia::announce(hwnd, &text);
+            }
+        }
         // SW_RESTORE or SW_MAXIMIZE
         Request::ToggleMaximize => unsafe {
             ShowWindow(hwnd, if IsZoomed(hwnd) != 0 { 9 } else { 3 });

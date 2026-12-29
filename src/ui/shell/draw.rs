@@ -192,6 +192,7 @@ impl Shell {
         }
         self.draw_prompt(canvas);
         self.draw_dialog(canvas);
+        self.survey(canvas);
         self.set_cursor(canvas);
     }
 

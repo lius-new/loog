@@ -63,6 +63,11 @@ impl<T: Clone + PartialEq> Hits<T> {
         self.0.iter().rev().find(|(r, _)| contains(*r, x, y)).map(|(r, _)| *r)
     }
 
+    /// Every place, in the order drawn.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (Rect, &T)> {
+        self.0.iter().map(|(r, t)| (*r, t))
+    }
+
     pub(crate) fn rect_of(&self, target: &T) -> Option<Rect> {
         self.0.iter().rev().find(|(_, t)| t == target).map(|(r, _)| *r)
     }

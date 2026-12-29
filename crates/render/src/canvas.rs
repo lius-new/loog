@@ -48,6 +48,9 @@ pub struct Canvas<'a> {
     shift: [i16; 2],
     /// Whether words that do not fit fade out rather than end in an ellipsis.
     fade_overflow: bool,
+    /// Where each run of words drawn in this frame starts, and the words.
+    words: Vec<(f32, f32, String)>,
+    keep_words: bool,
 }
 
 /// How far in the end of words cut short in `width` fades.
@@ -104,6 +107,8 @@ impl<'a> Canvas<'a> {
             alpha: 1.0,
             shift: [0, 0],
             fade_overflow: false,
+            words: Vec::new(),
+            keep_words: false,
         }
     }
 
@@ -574,8 +579,43 @@ impl<'a> Canvas<'a> {
     /// Draws one line of text in a line box `LINE` times `size` high whose
     /// top-left corner is at (x, y), and returns the advance width.
     pub fn text(&mut self, x: f32, y: f32, size: f32, color: Color, text: &str) -> f32 {
+        self.note(x, y, size, text);
         let color = self.tinted(color);
         self.glyphs(x, y, size, text, GlyphEffect::Plain, color, 0, paint::SOLID, 0) / self.scale
+    }
+
+    /// Remembers the words drawn from here on, for [`Canvas::words_in`].
+    pub fn keep_words(&mut self, on: bool) {
+        self.keep_words = on;
+    }
+
+    fn note(&mut self, x: f32, y: f32, size: f32, text: &str) {
+        if self.keep_words && !text.trim().is_empty() && self.alpha > 0.0 && self.visible(Rect::new(x, y, 1.0, size)) {
+            let [dx, dy] = self.shift.map(|v| f32::from(v) * 0.25 / self.scale);
+            self.words.push((x + dx, y + dy + size * 0.5, text.to_owned()));
+        }
+    }
+
+    /// The words drawn in this frame that start inside `r`, as one line: what
+    /// someone who sees the window reads there.
+    pub fn words_in(&self, r: Rect) -> String {
+        let mut found = String::new();
+        for (x, y, text) in &self.words {
+            if r.contains(*x, *y) {
+                if !found.is_empty() {
+                    found.push(' ');
+                }
+                found.push_str(text.trim());
+            }
+        }
+        found
+    }
+
+    /// Words cut short are known in full.
+    fn note_whole(&mut self, from: usize, text: &str) {
+        if let Some(word) = self.words.get_mut(from) {
+            text.clone_into(&mut word.2);
+        }
     }
 
     /// Draws a shaped line with its left end at `x` and its baseline at
@@ -650,6 +690,7 @@ impl<'a> Canvas<'a> {
         // The paint moves with the glyphs.
         let [dx, dy] = self.shift.map(|v| f32::from(v) * 0.25);
         let area = [area[0] + dx, area[1] + dy, area[2], area[3]];
+        self.note(x, y, size, text);
         let mut data = Vec::new();
         let (color, color2, kind) = self.paint_args(p, area, &mut data);
         let data = if data.is_empty() { 0 } else { self.list.block(&data) };
@@ -704,13 +745,16 @@ impl<'a> Canvas<'a> {
     /// One line, cut short if wider than `width`: with an ellipsis, or fading
     /// out at its end after [`Canvas::fade_overflow`].
     pub fn text_fit(&mut self, x: f32, y: f32, width: f32, size: f32, color: Color, text: &str) {
+        let from = self.words.len();
         if self.fade_overflow {
-            return self.text_fading(x, y, width, size, color, text);
+            self.text_fading(x, y, width, size, color, text);
+            return self.note_whole(from, text);
         }
         let px = self.pixel_size(size);
         let mut before = None;
         let shown = crate::text::ellipsize(text, width * self.scale, |c| self.step(&mut before, c, px));
         self.text(x, y, size, color, &shown);
+        self.note_whole(from, text);
     }
 
     fn text_fading(&mut self, x: f32, y: f32, width: f32, size: f32, color: Color, text: &str) {

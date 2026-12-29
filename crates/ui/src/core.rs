@@ -1334,12 +1334,20 @@ impl Ui {
                 disabled: n.disabled,
                 focused: self.focus.has(n.id),
                 rect: n.rect,
+                parent: 0,
+                range: match n.behaviour {
+                    Behaviour::Slide { min, max, .. } => Some((f64::from(min), f64::from(max))),
+                    _ => None,
+                },
+                text: None,
             });
         }
     }
 
     pub fn act(&mut self, id: Id, action: Action) -> bool {
         match action {
+            // A field's selection is the person's to make.
+            Action::Select { .. } => false,
             Action::Invoke => self.activate(id),
             Action::Focus => {
                 let can = self.node(id).is_some_and(|n| n.focusable());

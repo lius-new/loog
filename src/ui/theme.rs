@@ -2,7 +2,7 @@
 //! theme in use: the built-in one, or one an extension package contributes.
 
 use crate::features::highlighting::{HighlightId, HighlightModifiers, HighlightStyle, StyleTable};
-use loog_render::Color;
+use loog_render::{Color, Contrast};
 use std::cell::Cell;
 use std::sync::RwLock;
 
@@ -286,9 +286,75 @@ thread_local! {
     static CURRENT: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The colours of the theme in use.
+/// The colours of the theme in use, unless the system asks for high contrast.
 pub(crate) fn c() -> &'static Palette {
-    &ThemeId::from_index(CURRENT.get()).theme().palette
+    CONTRAST.get().map_or_else(|| &ThemeId::from_index(CURRENT.get()).theme().palette, |(_, palette)| palette)
+}
+
+thread_local! {
+    static CONTRAST: Cell<Option<(Contrast, &'static Palette)>> = const { Cell::new(None) };
+}
+
+/// Draws with nothing but the colours of the system's high contrast theme,
+/// whichever theme is chosen; with none, with the chosen one again.
+pub(crate) fn set_contrast(contrast: Option<Contrast>) {
+    let next = contrast.map(|contrast| match CONTRAST.get() {
+        Some((known, palette)) if known == contrast => (known, palette),
+        // The system's theme changes a handful of times in a run.
+        _ => (contrast, &*Box::leak(Box::new(high_contrast(contrast)))),
+    });
+    CONTRAST.set(next);
+}
+
+fn high_contrast(system: Contrast) -> Palette {
+    let Contrast { background, foreground, highlight, highlight_text, disabled, link } = system;
+    let marked = background.mix(highlight, 0.45);
+    Palette {
+        bg: background,
+        sidebar: background,
+        surface: background,
+        border: foreground,
+        active_line: background,
+        active_tab: marked,
+        selection: marked,
+        accent: highlight,
+        accent_hover: highlight,
+        on_accent: highlight_text,
+        scrollbar: foreground,
+        shadow_alpha: 0,
+        text_bright: foreground,
+        text: foreground,
+        text_soft: foreground,
+        text_muted: foreground,
+        text_dim: foreground,
+        text_faint: foreground,
+        text_ghost: disabled,
+        error: foreground,
+        error_text: foreground,
+        warning: link,
+        syntax: StyleTable { classes: &[], modifiers: &[] },
+        diff: DiffColors {
+            add_bg: background,
+            add_fg: foreground,
+            add_mark: highlight,
+            del_bg: background,
+            del_fg: link,
+            del_mark: link,
+            mod_mark: highlight,
+        },
+        conflict: ConflictColors { incoming_bg: background, marker_bg: marked },
+        git: GitColors {
+            added: foreground,
+            added_text: foreground,
+            modified: foreground,
+            deleted: link,
+            staged: foreground,
+            ignored: disabled,
+        },
+        badge: BadgeColors { csharp: foreground, rust: foreground, typescript: foreground, javascript: foreground, diff: foreground },
+        ansi: AURA_DARK.ansi,
+        ansi_backgrounds: [None; 16],
+    }
 }
 
 /// Draw with `id` from now on.
@@ -310,3 +376,48 @@ pub(crate) const SIDEBAR_MIN: f32 = 160.0;
 pub(crate) const SIDEBAR_MAX: f32 = 400.0;
 /// The size of everything that is not code.
 pub(crate) const UI_SIZE: f32 = 12.0;
+
+#[cfg(test)]
+mod contrast_tests {
+    use super::*;
+
+    /// WCAG contrast ratio.
+    fn ratio(a: Color, b: Color) -> f32 {
+        let light = |color: Color| {
+            let channel = |shift: u32| {
+                let v = ((color.hex() >> shift) & 0xff) as f32 / 255.0;
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        };
+        let (a, b) = (light(a) + 0.05, light(b) + 0.05);
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn the_words_of_the_built_in_theme_stand_out() {
+        let p = &AURA_DARK;
+        for behind in [p.bg, p.sidebar, p.surface] {
+            for text in [p.text_bright, p.text, p.text_soft, p.text_muted] {
+                assert!(ratio(text, behind) >= 4.5, "{text:?} on {behind:?}: {}", ratio(text, behind));
+            }
+            assert!(ratio(p.text_dim, behind) >= 3.0);
+        }
+    }
+
+    #[test]
+    fn high_contrast_uses_the_colours_of_the_system() {
+        let system = Contrast {
+            background: Color::rgb(0x000000),
+            foreground: Color::rgb(0xffffff),
+            highlight: Color::rgb(0x1aebff),
+            highlight_text: Color::rgb(0x000000),
+            disabled: Color::rgb(0x3ff23f),
+            link: Color::rgb(0xffff00),
+        };
+        set_contrast(Some(system));
+        assert!(c().text_dim == system.foreground && c().bg == system.background);
+        set_contrast(None);
+        assert!(c().bg == AURA_DARK.bg);
+    }
+}

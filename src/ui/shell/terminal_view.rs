@@ -445,6 +445,9 @@ impl Shell {
             terminal.resize(size);
         }
         let snapshot = terminal.snapshot_with_palette(&colors());
+        if chosen {
+            self.note_screen(id, &snapshot);
+        }
         let focused = chosen && self.focus == Focus::Terminal && !self.covered() && !self.terminals.away;
         let lit = self.caret_lit();
         self.terminals.blink_on = lit;

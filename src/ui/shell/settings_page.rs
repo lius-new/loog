@@ -36,7 +36,8 @@ const RECENT_FILE: &str = "recent_settings.json";
 
 /// The settings something in the window acts on. The page says so of the rest
 /// rather than offering a control that seems to work.
-const EFFECTIVE: [&str; 30] = [
+const EFFECTIVE: [&str; 31] = [
+    "ui_scale",
     "smooth_caret",
     "caret_motion",
     "caret_blink",

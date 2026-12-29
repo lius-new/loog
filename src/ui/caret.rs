@@ -168,6 +168,7 @@ impl CaretMotion {
         // The blink is counted from when it was sent.
         let rest = age;
         match manner.blink {
+            CaretBlink::Off => {}
             CaretBlink::Blink => {
                 let turns = (rest / BLINK).floor();
                 if shown.ring.is_none() {

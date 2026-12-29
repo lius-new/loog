@@ -126,6 +126,10 @@ impl Shell {
     }
 
     pub(super) fn typed(&mut self, c: char) -> bool {
+        // On a control, what the keys type goes nowhere.
+        if self.reach.at.is_some() && self.popup.is_none() && self.palette.is_none() && self.dialog.is_none() && self.prompt.is_none() {
+            return false;
+        }
         if self.recording_keys() {
             return self.keymap_typed(c);
         }
@@ -165,6 +169,9 @@ impl Shell {
         // Escape lets a dragged terminal go back where it was.
         if key == Key::Escape && self.terminal_map.take().is_some() {
             self.drag = None;
+            return true;
+        }
+        if self.reach_key(key, mods) {
             return true;
         }
         if self.notice_key(key) {

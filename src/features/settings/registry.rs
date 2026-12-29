@@ -381,7 +381,7 @@ macro_rules! number {
 }
 
 const CARET_MOTIONS: &[(&str, &str)] = &[("glide", "Glide"), ("trail", "Trail"), ("spring", "Spring"), ("arc", "Arc")];
-const CARET_BLINKS: &[(&str, &str)] = &[("blink", "Blink"), ("breathe", "Breathe")];
+const CARET_BLINKS: &[(&str, &str)] = &[("blink", "Blink"), ("breathe", "Breathe"), ("off", "Off")];
 const COMPLETION_KEYS: &[(&str, &str)] = &[
     ("enter_and_tab", "Enter and Tab"),
     ("enter", "Enter"),

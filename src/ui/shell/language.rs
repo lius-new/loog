@@ -386,6 +386,14 @@ impl Shell {
     }
 
     /// Keys the open list takes before the editor does.
+    /// The completion the list has marked, for a screen reader to say.
+    pub(super) fn offered_completion(&self) -> Option<String> {
+        let shown = self.shown();
+        let list = self.language.list.as_ref()?;
+        let marked = shown.get(list.selected.min(shown.len().checked_sub(1)?))?;
+        list.completion.entries.get(marked.entry).map(|entry| entry.item.label.clone())
+    }
+
     pub(super) fn completion_key(&mut self, key: Key) -> bool {
         let shown = self.shown();
         if shown.is_empty() || self.focus != Focus::Text {

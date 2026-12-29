@@ -2731,3 +2731,94 @@ fn the_caret_travels_breathes_and_rings_in_the_chosen_manner() {
     });
     assert!(seen[0] != seen[1] && seen[1] != seen[2] && seen[0] != seen[2]);
 }
+
+#[test]
+fn everything_is_read_out_and_reached_from_the_keyboard() {
+    use loog_render::{Action, App, Role};
+    let folder = Folder::new("reach");
+    std::fs::write(folder.0.join("alpha.rs"), "fn alpha() {}\nlet second = 2;\n").unwrap();
+    std::fs::write(folder.0.join("beta.rs"), "fn beta() {}\n").unwrap();
+    let mut shell = shell();
+    let mut view = Offscreen::new(1100, 640, 1.0, GpuPreference::default()).unwrap();
+    shell.add_folder(folder.0.clone());
+    shell.open_path(folder.0.join("alpha.rs"), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+
+    let tree = |shell: &Shell| {
+        let mut nodes = Vec::new();
+        shell.access(&mut nodes);
+        nodes
+    };
+    // Words and text are gathered from when a screen reader first asks.
+    assert!(tree(&shell).iter().all(|n| n.text.is_none()));
+    frame(&mut view, &mut shell);
+    let nodes = tree(&shell);
+    for part in ["Title bar", "Side bar", "Editor", "Status bar"] {
+        assert!(nodes.iter().any(|n| n.role == Role::Group && n.name == part), "no {part}");
+    }
+    let unnamed: Vec<_> = nodes.iter().filter(|n| n.name.is_empty()).map(|n| n.rect).collect();
+    assert!(unnamed.is_empty(), "nameless: {unnamed:?}");
+    assert!(nodes.iter().any(|n| n.role == Role::Button && n.name == "Close window"));
+    let text = nodes.iter().find(|n| n.role == Role::Document).unwrap();
+    assert!(text.focused && text.name == "alpha.rs");
+    assert!(text.text.as_ref().unwrap().text.contains("let second = 2;"));
+
+    // What a screen reader invokes is what a click does.
+    let beta = nodes.iter().find(|n| n.role == Role::ListItem && n.name.contains("beta.rs")).unwrap().id;
+    assert!(shell.act(beta, Action::Invoke));
+    frame(&mut view, &mut shell);
+    let opened = |shell: &Shell| shell.workspace.meta(shell.workspace.pane_document(shell.workspace.active_pane()).unwrap()).unwrap().name.clone();
+    assert_eq!(opened(&shell), "beta.rs");
+
+    // F6 leaves the text for the next part, Tab goes through it, Escape returns.
+    let on = |shell: &Shell| tree(shell).into_iter().find(|n| n.focused).map(|n| n.name);
+    let mut parts = std::collections::HashSet::new();
+    for _ in 0..6 {
+        chord(&mut shell, Key::F(6), false, false);
+        frame(&mut view, &mut shell);
+        parts.insert(on(&shell));
+    }
+    assert!(parts.len() >= 4, "{parts:?}");
+    for _ in 0..8 {
+        if matches!(shell.reach.at, Some(Hit::SideTab(_) | Hit::Tree(_))) {
+            break;
+        }
+        chord(&mut shell, Key::F(6), false, false);
+        frame(&mut view, &mut shell);
+    }
+    assert!(matches!(shell.reach.at, Some(Hit::SideTab(_) | Hit::Tree(_))), "F6 never reached the side bar: {:?}", shell.reach.entries.iter().map(|e| (e.hit, e.region, e.node.name.clone())).collect::<Vec<_>>());
+    let first = on(&shell);
+    chord(&mut shell, Key::Tab, false, false);
+    frame(&mut view, &mut shell);
+    assert_ne!(on(&shell), first);
+    shot(&view, "reach-ring");
+    // On a control, typing writes nothing.
+    let before = tree(&shell).into_iter().find_map(|n| n.text).unwrap().text.clone();
+    shell.typed('x');
+    frame(&mut view, &mut shell);
+    assert_eq!(tree(&shell).into_iter().find_map(|n| n.text).unwrap().text, before);
+    // A file of the tree is opened with Enter.
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        if on(&shell).is_some_and(|name| name.contains("alpha.rs")) && matches!(shell.reach.at, Some(Hit::Tree(_))) {
+            break;
+        }
+        chord(&mut shell, Key::Tab, false, false);
+        frame(&mut view, &mut shell);
+        seen.push((shell.reach.at, on(&shell)));
+    }
+    assert!(matches!(shell.reach.at, Some(Hit::Tree(_))), "Tab never reached the file: {seen:?}");
+    chord(&mut shell, Key::Enter, false, false);
+    frame(&mut view, &mut shell);
+    assert_eq!(opened(&shell), "alpha.rs");
+    chord(&mut shell, Key::Escape, false, false);
+    assert!(shell.reach.at.is_none());
+
+    // Selecting through the screen reader.
+    frame(&mut view, &mut shell);
+    let text = tree(&shell).into_iter().find(|n| n.role == Role::Document).unwrap();
+    assert!(shell.act(text.id, Action::Select { anchor: 0, caret: 2 }));
+    let editor = shell.workspace.editor(shell.workspace.active_pane()).unwrap();
+    assert_eq!(editor.selected_text(), Some("fn"));
+}

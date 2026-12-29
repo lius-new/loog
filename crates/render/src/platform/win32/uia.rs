@@ -20,10 +20,10 @@ pub const WM_GETOBJECT: u32 = 0x003D;
 pub const WM_ACCESS_ACTION: u32 = 0x8000 + 2;
 const ROOT_OBJECT_ID: i32 = -25;
 
-const E_NOINTERFACE: HRESULT = 0x8000_4002u32 as i32;
+pub(super) const E_NOINTERFACE: HRESULT = 0x8000_4002u32 as i32;
 const E_POINTER: HRESULT = 0x8000_4003u32 as i32;
 const E_NOT_ENABLED: HRESULT = 0x8004_0200u32 as i32;
-const E_NOT_AVAILABLE: HRESULT = 0x8004_0201u32 as i32;
+pub(super) const E_NOT_AVAILABLE: HRESULT = 0x8004_0201u32 as i32;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -34,11 +34,17 @@ pub struct UiaRect {
     height: f64,
 }
 
+impl UiaRect {
+    pub(super) fn parts(&self) -> [f64; 4] {
+        [self.left, self.top, self.width, self.height]
+    }
+}
+
 #[repr(C)]
 pub struct Variant {
-    kind: u16,
-    reserved: [u16; 3],
-    data: [u64; 2],
+    pub(super) kind: u16,
+    pub(super) reserved: [u16; 3],
+    pub(super) data: [u64; 2],
 }
 
 const VT_I4: u16 = 3;
@@ -51,11 +57,13 @@ extern "system" {
     fn UiaHostProviderFromHwnd(hwnd: HWND, out: *mut *mut c_void) -> HRESULT;
     fn UiaRaiseAutomationEvent(provider: *mut c_void, event: i32) -> HRESULT;
     fn UiaClientsAreListening() -> i32;
+    fn UiaRaiseNotificationEvent(provider: *mut c_void, kind: i32, processing: i32, words: *mut u16, activity: *mut u16) -> HRESULT;
 }
 
 #[link(name = "oleaut32")]
 extern "system" {
     fn SysAllocStringLen(text: *const u16, length: u32) -> *mut u16;
+    fn SysFreeString(text: *mut u16);
     fn SafeArrayCreateVector(kind: u16, lower: i32, count: u32) -> *mut c_void;
     fn SafeArrayPutElement(array: *mut c_void, index: *const i32, value: *const c_void) -> HRESULT;
 }
@@ -84,9 +92,18 @@ pub fn publish(hwnd: HWND, nodes: Vec<AccessNode>, scale: f32) {
     let focus = |nodes: &[AccessNode]| nodes.iter().find(|n| n.focused).map(|n| n.id);
     let focused = focus(&nodes);
     let moved = old.as_ref().is_some_and(|o| focus(&o.nodes) != focused);
-    let changed = old.is_some_and(|o| {
+    let changed = old.as_ref().is_some_and(|o| {
         o.nodes.len() != nodes.len() || o.nodes.iter().zip(&nodes).any(|(a, b)| a.id != b.id)
     });
+    // What was written and where the caret went, in the control with the keys.
+    let (mut written, mut moved_within) = (false, false);
+    if let Some(now) = nodes.iter().find(|n| n.focused && n.text.is_some()) {
+        let before = old.as_ref().and_then(|o| o.nodes.iter().find(|n| n.id == now.id)?.text.as_ref());
+        if let (Some(before), Some(text)) = (before, &now.text) {
+            written = before.text != text.text;
+            moved_within = (before.anchor, before.caret) != (text.anchor, text.caret);
+        }
+    }
     TREES.with(|t| t.borrow_mut().insert(hwnd as usize, Rc::new(Tree { nodes, scale })));
     if unsafe { UiaClientsAreListening() } == 0 {
         return;
@@ -102,6 +119,65 @@ pub fn publish(hwnd: HWND, nodes: Vec<AccessNode>, scale: f32) {
     if let Some(id) = focused.filter(|_| moved) {
         raise(Some(id), 20005); // focus changed
     }
+    if written {
+        raise(focused, 20015); // text changed
+    }
+    if moved_within {
+        raise(focused, 20014); // text selection changed
+    }
+}
+
+/// Has a screen reader say `words` once it is free to.
+pub fn announce(hwnd: HWND, words: &str) {
+    unsafe {
+        if UiaClientsAreListening() == 0 {
+            return;
+        }
+        let element = Element::new(hwnd, None);
+        let (said, activity) = (bstr(words), bstr("announce"));
+        // NotificationKind_Other, NotificationProcessing_All
+        UiaRaiseNotificationEvent(element, 4, 2, said, activity);
+        SysFreeString(said);
+        SysFreeString(activity);
+        release(element);
+    }
+}
+
+pub(super) fn node(hwnd: HWND, id: u64) -> Option<AccessNode> {
+    tree(hwnd)?.nodes.iter().find(|n| n.id == id).cloned()
+}
+
+/// A new `IRawElementProviderSimple` for a control.
+pub(super) fn simple(hwnd: HWND, id: u64) -> *mut c_void {
+    Element::new(hwnd, Some(id))
+}
+
+pub(super) fn post(hwnd: HWND, id: u64, action: Action) -> HRESULT {
+    let element = Element { tables: [std::ptr::null(); INTERFACES], references: AtomicU32::new(1), hwnd, id: Some(id) };
+    element.post(action)
+}
+
+/// Where a rectangle of the window is on the screen.
+pub(super) fn on_screen(hwnd: HWND, rect: crate::Rect) -> UiaRect {
+    let Some(tree) = tree(hwnd) else { return UiaRect::default() };
+    let mut origin = POINT { x: 0, y: 0 };
+    unsafe { ClientToScreen(hwnd, &mut origin) };
+    let s = f64::from(tree.scale);
+    UiaRect {
+        left: f64::from(origin.x) + f64::from(rect.x) * s,
+        top: f64::from(origin.y) + f64::from(rect.y) * s,
+        width: f64::from(rect.w) * s,
+        height: f64::from(rect.h) * s,
+    }
+}
+
+/// A point of the screen in the window's logical pixels.
+pub(super) fn to_window(hwnd: HWND, x: f64, y: f64) -> (f32, f32) {
+    let Some(tree) = tree(hwnd) else { return (0.0, 0.0) };
+    let mut origin = POINT { x: 0, y: 0 };
+    unsafe { ClientToScreen(hwnd, &mut origin) };
+    let s = f64::from(tree.scale);
+    (((x - f64::from(origin.x)) / s) as f32, ((y - f64::from(origin.y)) / s) as f32)
 }
 
 /// The window is going away.
@@ -140,7 +216,10 @@ const TOGGLE: usize = 4;
 const VALUE: usize = 5;
 const SELECTION: usize = 6;
 const EXPAND: usize = 7;
-const INTERFACES: usize = 8;
+const RANGE: usize = 8;
+const INTERFACES: usize = 9;
+/// Handed out as an object of its own.
+const TEXT: usize = INTERFACES;
 
 const IIDS: [GUID; INTERFACES] = [
     guid(0xd6dd68d1_86fd_4332_8666_9abedea2d24c),
@@ -151,8 +230,9 @@ const IIDS: [GUID; INTERFACES] = [
     guid(0xc7935180_6fb3_4201_b174_7df73adbf64a),
     guid(0x2acad808_b2d4_452d_a407_91ff1ad167b2),
     guid(0xd847d3a5_cab0_4a98_8c32_ecb45c59ad24),
+    guid(0x36dc7aef_33e6_4691_afe1_2be7274b3d33),
 ];
-const IID_UNKNOWN: GUID = guid(0x00000000_0000_0000_c000_000000000046);
+pub(super) const IID_UNKNOWN: GUID = guid(0x00000000_0000_0000_c000_000000000046);
 
 /// One element: the window itself (`id` none) or one control.
 #[repr(C)]
@@ -175,6 +255,7 @@ impl Element {
             &VALUE_TABLE as *const ValueTable as *const c_void,
             &SELECTION_TABLE as *const SelectionTable as *const c_void,
             &EXPAND_TABLE as *const ExpandTable as *const c_void,
+            &RANGE_TABLE as *const RangeTable as *const c_void,
         ];
         Box::into_raw(Box::new(Element { tables, references: AtomicU32::new(1), hwnd, id })).cast()
     }
@@ -255,17 +336,17 @@ unsafe extern "system" fn release_of<const WHICH: usize>(this: *mut c_void) -> u
 }
 
 #[repr(C)]
-struct Unknown {
-    query: unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
-    add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
-    release: unsafe extern "system" fn(*mut c_void) -> u32,
+pub(super) struct Unknown {
+    pub(super) query: unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
+    pub(super) add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+    pub(super) release: unsafe extern "system" fn(*mut c_void) -> u32,
 }
 
 const fn unknown<const WHICH: usize>() -> Unknown {
     Unknown { query: query::<WHICH>, add_ref: add_ref::<WHICH>, release: release_of::<WHICH> }
 }
 
-type Out<T> = unsafe extern "system" fn(*mut c_void, *mut T) -> HRESULT;
+pub(super) type Out<T> = unsafe extern "system" fn(*mut c_void, *mut T) -> HRESULT;
 type Do = unsafe extern "system" fn(*mut c_void) -> HRESULT;
 
 #[repr(C)]
@@ -360,8 +441,80 @@ static SELECTION_TABLE: SelectionTable = SelectionTable {
 };
 static EXPAND_TABLE: ExpandTable =
     ExpandTable { unknown: unknown::<EXPAND>(), expand, collapse, state: expand_state };
+static RANGE_TABLE: RangeTable = RangeTable {
+    unknown: unknown::<RANGE>(),
+    set: set_number,
+    value: number_value,
+    read_only: number_read_only,
+    most: number_most,
+    least: number_least,
+    large: number_step,
+    small: number_step,
+};
 
-fn text(value: &str) -> *mut u16 {
+#[repr(C)]
+struct RangeTable {
+    unknown: Unknown,
+    set: unsafe extern "system" fn(*mut c_void, f64) -> HRESULT,
+    value: Out<f64>,
+    read_only: Out<i32>,
+    most: Out<f64>,
+    least: Out<f64>,
+    large: Out<f64>,
+    small: Out<f64>,
+}
+
+unsafe extern "system" fn set_number(this: *mut c_void, value: f64) -> HRESULT {
+    element::<RANGE>(this).post(Action::SetValue(value.to_string()))
+}
+
+fn range_of(e: &Element) -> (f64, f64, f64) {
+    let node = e.node();
+    let (least, most) = node.as_ref().and_then(|n| n.range).unwrap_or((0.0, 0.0));
+    let value = node.and_then(|n| n.value?.parse().ok()).unwrap_or(least);
+    (least, most, value)
+}
+
+unsafe extern "system" fn number_value(this: *mut c_void, out: *mut f64) -> HRESULT {
+    *out = range_of(element::<RANGE>(this)).2;
+    0
+}
+
+unsafe extern "system" fn number_least(this: *mut c_void, out: *mut f64) -> HRESULT {
+    *out = range_of(element::<RANGE>(this)).0;
+    0
+}
+
+unsafe extern "system" fn number_most(this: *mut c_void, out: *mut f64) -> HRESULT {
+    *out = range_of(element::<RANGE>(this)).1;
+    0
+}
+
+unsafe extern "system" fn number_step(this: *mut c_void, out: *mut f64) -> HRESULT {
+    let (least, most, _) = range_of(element::<RANGE>(this));
+    *out = (most - least) / 20.0;
+    0
+}
+
+unsafe extern "system" fn number_read_only(this: *mut c_void, out: *mut i32) -> HRESULT {
+    *out = i32::from(element::<RANGE>(this).node().is_none_or(|n| n.disabled || n.role != Role::Slider));
+    0
+}
+
+pub(super) fn wide(value: *const u16) -> String {
+    let mut length = 0;
+    unsafe {
+        while !value.is_null() && *value.add(length) != 0 {
+            length += 1;
+        }
+        if length == 0 {
+            return String::new();
+        }
+        String::from_utf16_lossy(std::slice::from_raw_parts(value, length))
+    }
+}
+
+pub(super) fn bstr(value: &str) -> *mut u16 {
     let units: Vec<u16> = value.encode_utf16().collect();
     unsafe { SysAllocStringLen(units.as_ptr(), units.len() as u32) }
 }
@@ -382,6 +535,8 @@ fn supports(n: &AccessNode, which: usize) -> bool {
         }
         SELECTION => radio || n.role == Role::Tab,
         EXPAND => n.expanded.is_some(),
+        RANGE => n.range.is_some(),
+        TEXT => n.text.is_some(),
         _ => false,
     }
 }
@@ -404,6 +559,7 @@ fn control_type(role: Role) -> i32 {
         Role::Group => 50026,
         Role::Separator => 50038,
         Role::Dialog => 50033,
+        Role::Document => 50030,
     }
 }
 
@@ -417,6 +573,8 @@ unsafe extern "system" fn pattern(this: *mut c_void, id: i32, out: *mut *mut c_v
     let e = element::<SIMPLE>(this);
     let which = match id {
         10000 => INVOKE,
+        10003 => RANGE,
+        10014 => TEXT,
         10002 => VALUE,
         10005 => EXPAND,
         10010 => SELECTION,
@@ -424,7 +582,11 @@ unsafe extern "system" fn pattern(this: *mut c_void, id: i32, out: *mut *mut c_v
         _ => SIMPLE,
     };
     let has = e.node().is_some_and(|n| supports(&n, which));
-    *out = if has { e.face(which) } else { null_mut() };
+    *out = match e.id {
+        Some(id) if has && which == TEXT => super::uia_text::provider(e.hwnd, id),
+        _ if has => e.face(which),
+        _ => null_mut(),
+    };
     0
 }
 
@@ -436,7 +598,7 @@ unsafe extern "system" fn property(this: *mut c_void, id: i32, out: *mut Variant
         let data = [if v { 0xffff } else { 0 }, 0];
         out.write(Variant { kind: VT_BOOL, reserved: [0; 3], data })
     };
-    let string = |v: &str| out.write(Variant { kind: VT_BSTR, reserved: [0; 3], data: [text(v) as u64, 0] });
+    let string = |v: &str| out.write(Variant { kind: VT_BSTR, reserved: [0; 3], data: [bstr(v) as u64, 0] });
     let Some(n) = e.node() else {
         // The window's own name and type come from the host provider.
         return 0;
@@ -469,14 +631,17 @@ unsafe extern "system" fn navigate(this: *mut c_void, direction: i32, out: *mut 
     let Some(tree) = tree(e.hwnd) else {
         return 0;
     };
-    // The tree is one level: the window and its controls.
+    // Controls are the children of their group, and groups of the window.
     let at = e.id.and_then(|id| tree.nodes.iter().position(|n| n.id == id));
-    let found = match (e.id, direction) {
-        (Some(_), 0) => Some(None),
-        (Some(_), 1) => at.and_then(|i| tree.nodes.get(i + 1)).map(|n| Some(n.id)),
-        (Some(_), 2) => at.and_then(|i| i.checked_sub(1)).map(|i| Some(tree.nodes[i].id)),
-        (None, 3) => tree.nodes.first().map(|n| Some(n.id)),
-        (None, 4) => tree.nodes.last().map(|n| Some(n.id)),
+    let parent = at.map_or(0, |i| tree.nodes[i].parent);
+    let beside = |n: &&AccessNode| n.parent == parent;
+    let child = |n: &&AccessNode| n.parent == e.id.unwrap_or(0);
+    let found = match direction {
+        0 => at.map(|_| Some(parent).filter(|&p| p != 0)),
+        1 => at.and_then(|i| tree.nodes[i + 1..].iter().find(beside)).map(|n| Some(n.id)),
+        2 => at.and_then(|i| tree.nodes[..i].iter().rev().find(beside)).map(|n| Some(n.id)),
+        3 => tree.nodes.iter().find(child).map(|n| Some(n.id)),
+        4 => tree.nodes.iter().rev().find(child).map(|n| Some(n.id)),
         _ => None,
     };
     if let Some(id) = found {
@@ -582,21 +747,12 @@ unsafe extern "system" fn toggle_state(this: *mut c_void, out: *mut i32) -> HRES
 }
 
 unsafe extern "system" fn set_value(this: *mut c_void, value: *const u16) -> HRESULT {
-    let mut length = 0;
-    while !value.is_null() && *value.add(length) != 0 {
-        length += 1;
-    }
-    let text = if length == 0 {
-        String::new()
-    } else {
-        String::from_utf16_lossy(std::slice::from_raw_parts(value, length))
-    };
-    element::<VALUE>(this).post(Action::SetValue(text))
+    element::<VALUE>(this).post(Action::SetValue(wide(value)))
 }
 
 unsafe extern "system" fn get_value(this: *mut c_void, out: *mut *mut u16) -> HRESULT {
     let value = element::<VALUE>(this).node().and_then(|n| n.value);
-    *out = text(value.as_deref().unwrap_or(""));
+    *out = bstr(value.as_deref().unwrap_or(""));
     0
 }
 

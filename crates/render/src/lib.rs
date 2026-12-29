@@ -8,6 +8,7 @@
 //! * Off-screen layers, blur and backdrops cost nothing until they are used.
 
 pub mod access;
+pub mod access_text;
 pub mod atlas;
 pub mod canvas;
 pub mod damage;
@@ -26,7 +27,7 @@ pub mod style;
 pub mod text;
 pub mod vector;
 
-pub use access::{to_json, AccessNode, Action, Role};
+pub use access::{to_json, AccessNode, AccessText, Action, Role};
 pub use preferences::{Contrast, Preferences};
 pub use atlas::{ColorGlyph, Font, GlyphMetrics, Rasterizer};
 pub use canvas::Canvas;

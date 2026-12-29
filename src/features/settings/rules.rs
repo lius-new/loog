@@ -202,6 +202,8 @@ pub enum CaretBlink {
     Blink,
     /// Fading out and in.
     Breathe,
+    /// Always shown.
+    Off,
 }
 
 fn default_true() -> bool {

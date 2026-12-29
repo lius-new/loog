@@ -7,6 +7,7 @@ mod clipboard;
 mod gdi;
 mod sfnt;
 mod uia;
+mod uia_text;
 mod system;
 mod dialogs;
 mod dwrite;

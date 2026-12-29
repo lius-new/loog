@@ -38,6 +38,7 @@ mod notices;
 mod panels;
 mod pointer;
 mod preview;
+mod reach;
 mod projects;
 mod refactor;
 mod replace_all;
@@ -542,6 +543,10 @@ pub(crate) struct Shell {
     chunks: syntax_window::Chunks,
     loading: loading::Loading,
     quitting: bool,
+    /// Keyboard and screen reader access to what is on screen.
+    reach: reach::Reach,
+    /// How much larger than the system asks the window was last told to draw.
+    zoom: f32,
 }
 
 impl Shell {
@@ -634,6 +639,8 @@ impl Shell {
             chunks: Default::default(),
             loading: Default::default(),
             quitting: false,
+            reach: Default::default(),
+            zoom: 1.0,
         })
     }
 
@@ -1098,8 +1105,27 @@ impl App for Shell {
         served || changed
     }
 
+    fn access(&self, out: &mut Vec<loog_render::AccessNode>) {
+        self.access_tree(out);
+    }
+
+    fn act(&mut self, id: u64, action: loog_render::Action) -> bool {
+        let done = self.access_act(id, action);
+        self.settle_terminals();
+        let served = self.serve();
+        self.configure_documents();
+        served || done
+    }
+
     fn draw(&mut self, canvas: &mut Canvas<'_>, info: &FrameInfo<'_>) {
         theme::set(self.shown_theme());
+        theme::set_contrast(info.preferences.contrast);
+        let zoom = crate::features::settings::scale::clamped(self.settings.ui_scale).map_or(1.0, |percent| f32::from(percent) / 100.0);
+        if zoom != self.zoom {
+            self.zoom = zoom;
+            canvas.request(Request::Zoom(zoom));
+        }
+        canvas.keep_words(self.reach.asked.get());
         self.controls.begin(info);
         // Words that do not fit fade out, unless nothing may be hard to read.
         canvas.fade_overflow(!self.controls.ui.high_contrast);
@@ -1156,6 +1182,7 @@ impl Shell {
             Event::Text(c) => self.typed(c),
             Event::Key { key, mods } => self.key(key, mods),
             Event::PointerDown { x, y, button, mods, clicks } => {
+                self.reach.at = None;
                 self.close_completion();
                 self.language.info = None;
                 self.ctrl_held = mods.ctrl;

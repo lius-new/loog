@@ -63,6 +63,10 @@ pub enum Request {
     PickSave { tag: u32, suggested: String, filters: Vec<Filter> },
     Minimize,
     ToggleMaximize,
+    /// Draws everything this many times as large as the system asks.
+    Zoom(f32),
+    /// Has a screen reader say this, without moving to it.
+    Announce(String),
     /// As the close button does: [`crate::App::close`] is asked first.
     Close,
     Title(String),
