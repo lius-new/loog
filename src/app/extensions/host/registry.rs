@@ -677,7 +677,7 @@ impl ExtensionHost {
                             }
                         }
                         // Repaint with the new index, and say what it offers to update.
-                        let host = ExtensionHost { inner };
+                        let host = ExtensionHost::borrowed(inner);
                         let announcing = context.clone();
                         context.update(move |app| host.announce_updates(&announcing, app));
                     });
@@ -832,10 +832,8 @@ impl ExtensionHost {
         });
     }
 
-    fn clone_handle(&self) -> ExtensionHost {
-        ExtensionHost {
-            inner: self.inner.clone(),
-        }
+    pub(super) fn clone_handle(&self) -> ExtensionHost {
+        ExtensionHost::borrowed(self.inner.clone())
     }
 
     fn install_now(&self, context: &AppContext, app: &mut AppState, id: &str) {
@@ -892,7 +890,7 @@ impl ExtensionHost {
                 let application = inner.application.clone();
                 application.post(move || {
                     context.update(|app| {
-                        ExtensionHost { inner }.finish_install(app, &ids, result);
+                        ExtensionHost::borrowed(inner).finish_install(app, &ids, result);
                     });
                 });
             });

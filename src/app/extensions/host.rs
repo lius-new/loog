@@ -329,10 +329,22 @@ impl ExternalAnswers for LanguageHook {
 /// The running extension subsystem of one mounted application.
 pub(crate) struct ExtensionHost {
     inner: Arc<Inner>,
+    /// Set on the handle `start` returned; dropping that one ends the session.
+    owner: bool,
+}
+
+impl ExtensionHost {
+    /// Another handle on the running subsystem, for work that finishes later.
+    fn borrowed(inner: Arc<Inner>) -> Self {
+        Self { inner, owner: false }
+    }
 }
 
 impl Drop for ExtensionHost {
     fn drop(&mut self) {
+        if !self.owner {
+            return;
+        }
         let session = self.inner.service.lock().unwrap().ui_session;
         let context = self.inner.context.clone();
         let saves = std::mem::take(&mut *self.inner.saves.lock().unwrap());
@@ -569,3 +581,25 @@ impl ExtensionHost {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_owning_handle_ends_the_session() {
+        let root = std::env::temp_dir().join(format!("loog-host-handle-{}", std::process::id()));
+        let runtime = Arc::new(crate::app::runtime::AppRuntime::new(Arc::default()));
+        let context = AppContext::new(AppState::new(crate::ui::services::preferences(&Default::default())), &runtime);
+        let application = ApplicationHandle::new(|| {});
+        let host = ExtensionHost::start(context, application.clone(), root.join("cache"), Arc::default(), None).unwrap();
+        application.take();
+
+        drop(host.clone_handle());
+        assert!(application.take().is_empty(), "a borrowed handle tore the session down");
+
+        drop(host);
+        assert_eq!(application.take().len(), 1);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}

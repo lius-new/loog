@@ -43,7 +43,7 @@ impl ExtensionHost {
         // the executor, processes and watches even with queued UI callbacks.
         let executor = Executor::spawn(Self::event_sink(&inner, context, application))?;
         let _ = inner.executor.set(executor);
-        let host = Self { inner };
+        let host = Self { inner, owner: true };
         host.attach_language_hook();
         Ok(host)
     }
