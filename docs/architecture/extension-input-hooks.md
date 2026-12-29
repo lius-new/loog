@@ -106,12 +106,29 @@ that keeps keys while a write is pending must drain the queue each round.
 
 Changes made by a command's `apply-edit` are now made in the window's documents as well.
 
-Not built: caret shape, clipboard, and a way to scroll without writing. Nothing has been
-tried in a real window.
+**Caret shape.** The context key `input.caret` (`block` or `underline`) changes how the
+editor draws its carets, for the extension that owns input and holds `input`.
 
-The first extension using them is Vim, kept in its own project (`loog-vim`): its Normal
-and Insert modes are its own engine, and it tests the built component in this host
-against a simulated window.
+**Clipboard and view.** The write actions `copy` and `read-clipboard` also need the
+`clipboard` capability; a read is answered once the window has the text. A change may say
+where the view puts the primary caret (`reveal`), and every answer says how many lines the
+view shows (`rows`).
+
+**Marks, saving and closing.** `highlight` marks ranges as search matches are marked, until
+the text changes. `save`, `save-all` and `save-and-close` run the application's own saving
+and also need `workspace.files.write`; `close` asks the person before losing changes, and
+`discard-and-close` does not.
+
+**Places.** `open` shows a file with the caret at a line and column; it needs
+`workspace.files.read`, and only a file that is already open or lies inside one of the
+window's folders is opened. The application commands an extension may call
+(`commands.call`) now include moving between panes and tabs, splitting, going back and
+forward, and asking the language servers about the symbol at the caret.
+
+Nothing has been tried in a real window.
+
+The first extension using them is Vim, kept in its own project (`loog-vim`): its modes are
+its own engine, and it tests the built component in this host against a simulated window.
 
 ## P3.3: Vim
 

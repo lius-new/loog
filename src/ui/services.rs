@@ -54,6 +54,7 @@ pub(crate) struct Delivered {
     /// The extension that owns input, and its mode.
     pub(crate) input_mode: Option<(String, String)>,
     pub(crate) input_capture: Option<String>,
+    pub(crate) input_caret: crate::features::extensions::input::CaretShape,
     pub(crate) committed: Vec<TextTransaction>,
     pub(crate) writes: Vec<crate::features::extensions::input::Write>,
     pub(crate) retired_previews: Vec<Option<String>>,
@@ -247,6 +248,7 @@ impl Services {
             delivered.saves_ready = std::mem::take(&mut app.saves_ready);
             delivered.input_mode = app.extension_input.mode.clone();
             delivered.input_capture = app.extension_input.capture.clone();
+            delivered.input_caret = app.extension_input.caret;
             delivered.committed = std::mem::take(&mut app.committed);
             delivered.writes = std::mem::take(&mut app.writes);
             delivered.retired_previews = std::mem::take(&mut app.retired_previews);

@@ -9,6 +9,7 @@ use super::indent::Spacing;
 use loog_editor_core::text::{Assoc, DisplayMap, Editor, Selection, TextBuffer};
 use super::caret::{CaretMotion, Within};
 use crate::domain::identity::PaneId;
+use crate::features::extensions::input::CaretShape;
 use loog_render::{platform::win32::TextShaper, Canvas, Color, Line, Rect};
 use std::{collections::HashMap, ops::Range, rc::Rc};
 
@@ -50,6 +51,8 @@ pub(crate) struct Code {
     /// Marks blanks.
     pub(crate) whitespace: bool,
     pub(crate) caret: CaretMotion,
+    /// How the carets are drawn, as whatever owns input asks.
+    pub(crate) shape: CaretShape,
 }
 
 /// Where a pane's text is shown.
@@ -108,6 +111,7 @@ impl Code {
             brackets: true,
             whitespace: false,
             caret: CaretMotion::default(),
+            shape: CaretShape::default(),
         };
         code.set_size(size);
         Ok(code)
@@ -551,8 +555,23 @@ impl Code {
                     if !holds(selection) {
                         continue;
                     }
-                    let x = origin + line.x_of(cursor - range.start) / scale;
-                    let caret = Rect::new(x - 0.5, top + 1.0, 2.0, self.line_height - 2.0);
+                    let mut at = cursor - range.start;
+                    // A block sits on a character: after a selection made forwards, on
+                    // the last one it took.
+                    let forwards = selection.anchor.is_some_and(|anchor| anchor < cursor);
+                    if self.shape == CaretShape::Block && forwards {
+                        at = text[..at].char_indices().next_back().map_or(0, |(i, _)| i);
+                    }
+                    let x = origin + line.x_of(at) / scale;
+                    // The character's width, or a column past the end of the line.
+                    let wide = text[at..].chars().next().map_or(self.column, |c| {
+                        (line.x_of(at + c.len_utf8()) / scale - line.x_of(at) / scale).max(2.0)
+                    });
+                    let caret = match self.shape {
+                        CaretShape::Line => Rect::new(x - 0.5, top + 1.0, 2.0, self.line_height - 2.0),
+                        CaretShape::Block => Rect::new(x, top + 1.0, wide, self.line_height - 2.0),
+                        CaretShape::Underline => Rect::new(x, top + self.line_height - 3.0, wide, 2.0),
+                    };
                     carets.push((index, caret));
                     if index == 0 {
                         canvas.text_input(caret);
@@ -567,10 +586,12 @@ impl Code {
 
     /// Paints the carets as they show at this moment; the first one leads.
     fn draw_carets(&mut self, canvas: &mut Canvas<'_>, buffer: &TextBuffer, view: View, text_area: Rect, pane: PaneId, carets: &[(usize, Rect)]) {
+        // A block covers its character, which has to stay readable.
+        let color = if self.shape == CaretShape::Block { c().text_bright.fade(0.45) } else { c().text_bright };
         let Some(&(_, lead)) = carets.iter().find(|(index, _)| *index == 0) else {
             // Out of sight: nothing is left to glide from when it is back.
             self.caret.lose();
-            canvas.clip(text_area, |canvas| carets.iter().for_each(|&(_, caret)| canvas.fill(caret, c().text_bright)));
+            canvas.clip(text_area, |canvas| carets.iter().for_each(|&(_, caret)| canvas.fill(caret, color)));
             return;
         };
         // Where it is in the text, which scrolling does not change.
@@ -581,10 +602,10 @@ impl Code {
             // The others blink with the first and stay where they are.
             for &(index, caret) in carets {
                 if index != 0 && shown.visible() {
-                    canvas.fill(caret, c().text_bright);
+                    canvas.fill(caret, color);
                 }
             }
-            shown.paint(canvas, left, top, c().text_bright);
+            shown.paint(canvas, left, top, color);
         });
     }
 }

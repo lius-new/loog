@@ -8,8 +8,9 @@ use loog_extension_host::{CommandDelivery, CommandRequest, When};
 /// Calls nest at most this deep, so a cycle ends with a refusal.
 const MAX_DEPTH: u8 = 4;
 
-/// Application commands extensions may call: view toggles that take no arguments. Each is an
-/// action id of the key engine, so the name is the same one key files use.
+/// Application commands extensions may call: ones that take no arguments and only change what
+/// is shown (closing a tab asks before losing changes). Each is an action id of the key
+/// engine, so the name is the same one key files use.
 pub(super) const HOST_COMMANDS: &[&str] = &[
     "workspace.toggle_drawer",
     "workspace.open_explorer",
@@ -20,6 +21,24 @@ pub(super) const HOST_COMMANDS: &[&str] = &[
     "workspace.open_settings",
     "workspace.open_keymap",
     "workspace.open_extensions",
+    "workspace.activate_pane_left",
+    "workspace.activate_pane_right",
+    "workspace.activate_pane_up",
+    "workspace.activate_pane_down",
+    "workspace.activate_next_pane",
+    "pane.activate_next_item",
+    "pane.activate_prev_item",
+    "pane.close_active_item",
+    "pane.split_right",
+    "pane.split_down",
+    "pane.go_back",
+    "pane.go_forward",
+    "editor.go_to_definition",
+    "editor.go_to_declaration",
+    "editor.go_to_type_definition",
+    "editor.go_to_implementation",
+    "editor.find_all_references",
+    "editor.hover",
 ];
 
 /// A call that has been routed and not yet answered.

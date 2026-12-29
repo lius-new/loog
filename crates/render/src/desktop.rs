@@ -72,6 +72,8 @@ pub enum Request {
     Title(String),
     /// Pastes what is on the clipboard, as Ctrl+V does: [`crate::App::paste`].
     Paste,
+    /// Answered by [`crate::App::clipboard_read`] with the clipboard's text.
+    ReadClipboard,
 }
 
 /// Whether an address is one to hand to the system: opening anything else

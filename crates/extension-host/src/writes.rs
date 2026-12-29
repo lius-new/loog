@@ -9,6 +9,8 @@ use crate::bindings::loog::editor::write::{Action, Outcome, Request, Status};
 pub const MAX_PENDING: usize = 64;
 pub const MAX_EDITS: usize = 256;
 pub const MAX_SELECTIONS: usize = 256;
+pub const MAX_HIGHLIGHTS: usize = 10_000;
+const MAX_PATH: usize = 4096;
 /// New text of one write, in bytes.
 pub const MAX_TEXT: usize = 1 << 20;
 
@@ -25,14 +27,27 @@ impl Writes {
         if self.unanswered >= MAX_PENDING {
             return Err("too many writes are unanswered".into());
         }
-        if let Action::Change(change) = &request.action {
-            let text: usize = change.edits.iter().map(|edit| edit.text.len()).sum();
-            if change.edits.len() > MAX_EDITS
-                || change.selections.len() > MAX_SELECTIONS
-                || text > MAX_TEXT
-            {
-                return Err("the write is too large".into());
+        let too_large = match &request.action {
+            Action::Change(change) => {
+                let text: usize = change.edits.iter().map(|edit| edit.text.len()).sum();
+                change.edits.len() > MAX_EDITS
+                    || change.selections.len() > MAX_SELECTIONS
+                    || text > MAX_TEXT
             }
+            Action::Copy(text) => text.len() > MAX_TEXT,
+            Action::Highlight(ranges) => ranges.len() > MAX_HIGHLIGHTS,
+            Action::Open(place) => place.path.len() > MAX_PATH,
+            Action::Undo
+            | Action::Redo
+            | Action::ReadClipboard
+            | Action::Save
+            | Action::SaveAll
+            | Action::Close
+            | Action::SaveAndClose
+            | Action::DiscardAndClose => false,
+        };
+        if too_large {
+            return Err("the write is too large".into());
         }
         self.last += 1;
         self.unanswered += 1;
@@ -78,14 +93,14 @@ mod tests {
         assert!(writes.submit(request(Action::Undo)).is_err());
         assert_eq!(writes.take_requests().len(), MAX_PENDING);
         assert!(!writes.has_events());
-        let applied = || Status::Applied(Applied { version: 3, selections: Vec::new() });
+        let applied = || Status::Applied(Applied { version: 3, selections: Vec::new(), rows: 0, clipboard: None });
         writes.answer(1, applied());
         assert!(writes.has_events());
         assert_eq!(writes.poll().len(), 1);
         assert!(writes.submit(request(Action::Redo)).is_ok());
 
         let large = Edit { range: Range { start: 0, end: 0 }, text: "a".repeat(MAX_TEXT + 1) };
-        let change = Change { edits: vec![large], selections: vec![], group: None };
+        let change = Change { edits: vec![large], selections: vec![], group: None, reveal: None };
         writes.answer(2, applied());
         assert!(writes.submit(request(Action::Change(change))).is_err());
     }

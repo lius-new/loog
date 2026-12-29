@@ -9,6 +9,8 @@ pub struct Input {
     /// The hook of that extension which takes the editor's keys: its context key
     /// [`CAPTURE_KEY`], when it names a hook the extension declared.
     pub capture: Option<String>,
+    /// How that extension wants the carets drawn: its context key [`CARET_KEY`].
+    pub caret: CaretShape,
     /// The keys that matched the key rule being run, in key file notation.
     pub typed: String,
 }
@@ -18,6 +20,28 @@ pub const MODE_KEY: &str = "input.mode";
 
 /// The context key naming the hook that takes the editor's keys while it is set.
 pub const CAPTURE_KEY: &str = "input.capture";
+
+/// The context key naming the shape of the carets: `block` or `underline`.
+pub const CARET_KEY: &str = "input.caret";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CaretShape {
+    /// A thin line before the character, as when nothing owns input.
+    #[default]
+    Line,
+    Block,
+    Underline,
+}
+
+impl CaretShape {
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "block" => Some(Self::Block),
+            "underline" => Some(Self::Underline),
+            _ => None,
+        }
+    }
+}
 
 /// A write an extension asked the window to make (`loog:editor/write`), after its grant
 /// and the document's identity were checked.

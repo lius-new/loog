@@ -104,6 +104,7 @@ fn asks(version: &VersionEntry) -> Vec<String> {
             "workspace.files.write" => "Create, rename and delete files in your folders",
             "workspace.files.read" => "Read files in your folders",
             "tasks" => "Run background tasks",
+            "clipboard" => "Read and change the clipboard",
             _ => continue,
         };
         asks.push(text.to_owned());

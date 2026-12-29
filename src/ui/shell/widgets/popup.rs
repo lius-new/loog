@@ -5,7 +5,7 @@ use loog_extension_host::components::{Component, Edge, Entry, ToastKind};
 use loog_render::{Canvas, Rect, Role};
 use loog_ui::core::{part, Behaviour, Id, Node, Ui};
 use loog_ui::display;
-use loog_ui::forms::{self, ButtonStyle, Variant};
+use loog_ui::forms::{self, ButtonStyle, Size, Variant};
 use loog_ui::overlay::Side;
 use loog_ui::surfaces::{self, Menu};
 
@@ -39,7 +39,7 @@ fn rows<'a>(items: &'a [Entry], below: &'a [Vec<Menu<'a>>]) -> Vec<Menu<'a>> {
 
 fn row<'a>(entry: &'a Entry, below: &'a [Menu<'a>]) -> Menu<'a> {
     match entry {
-        Entry::Item { text, keys } => Menu::Item(text, keys),
+        Entry::Item { text, keys, .. } => Menu::Item(text, keys),
         Entry::Danger { text } => Menu::Danger(text),
         Entry::Disabled { text } => Menu::Disabled(text),
         Entry::Label { text } => Menu::Label(text),
@@ -109,6 +109,10 @@ pub(super) fn size(canvas: &mut Canvas<'_>, component: &Component) -> (f32, f32)
             (menus.iter().map(|m| canvas.text_width(13.0, &m.text) + 24.0).sum::<f32>() + 8.0, 36.0)
         }
         C::DataTable { rows, .. } => (420.0, 116.0 + 28.0 * rows.len().clamp(2, 10) as f32),
+        C::Dropdown { text, quiet: true, .. } => {
+            // The words are all of it, so the width follows them closely.
+            ((canvas.text_width(10.0, text) + 16.0).ceil(), 20.0)
+        }
         _ => (forms::button_width(canvas, trigger_text(component), outline()), 32.0),
     }
 }
@@ -153,6 +157,20 @@ fn side(edge: Edge) -> Side {
     }
 }
 
+/// What opens a dropdown: outlined, or for a bar in the small quiet words of one.
+fn dropdown_style(ui: &Ui, quiet: bool) -> ButtonStyle {
+    if !quiet {
+        return outline();
+    }
+    ButtonStyle {
+        variant: Variant::Ghost,
+        size: Size::Xs,
+        text: Some(10.0),
+        ink: Some(ui.theme.muted_foreground),
+        ..Default::default()
+    }
+}
+
 /// Draws `component` in `r`. Returns what was pressed or chosen.
 pub(super) fn draw(canvas: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, component: &Component) -> Option<Done> {
     use Component as C;
@@ -165,8 +183,17 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, compon
     // Which of a panel's actions was pressed.
     let action = |ui: &Ui, count: usize| (0..count).find(|at| ui.fired(part(popup, 200 + at)));
     match component {
-        C::Dropdown { text, items } => {
-            with_menu(items, |menu| surfaces::dropdown(canvas, ui, id, button, text, menu));
+        C::Dropdown { text, items, quiet } => {
+            let style = dropdown_style(ui, *quiet);
+            if *quiet {
+                let width = (canvas.text_width(10.0, text) + 16.0).ceil().min(r.w);
+                let button = Rect::new(r.x, r.y, width, button.h);
+                let look = ui.add(Node::new(id, Role::Button, text, button, Behaviour::Press));
+                forms::face(canvas, ui, button, text, style, look);
+                // The window opens its own menu at what was pressed.
+                return ui.fired(id).then(|| ("menu", "null".to_owned()));
+            }
+            with_menu(items, |menu| surfaces::dropdown(canvas, ui, id, button, text, style, menu));
             return word(ui, popup).and_then(press);
         }
         C::ContextMenu { text, items } => {

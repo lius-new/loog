@@ -167,6 +167,7 @@ impl Shell {
         left += self.draw_clone_status(canvas, bar, left);
 
         let placed = super::widgets::place(&self.widgets.roots);
+        left = self.draw_left_status_widgets(canvas, &placed.left_status, bar, left);
         let bell = self.draw_bell(canvas, bar);
         let after = self.draw_status_widgets(canvas, &placed.after_status, bar, bar.w - PAD - bell);
         let mut edge = self.draw_surface_status(canvas, bar, after);
@@ -180,6 +181,10 @@ impl Shell {
         edge = self.draw_status_widgets(canvas, &placed.before_status, bar, edge);
         self.draw_status_widgets(canvas, &placed.middle, bar, edge.max(left));
         self.draw_overlays(canvas, &placed.overlays);
+        if let Some((origin, anchor, items)) = self.widgets.menu.take() {
+            self.extension_menu(origin, anchor, &items);
+            canvas.animate();
+        }
     }
 
     /// The manage button, the branch and what there is to exchange with the

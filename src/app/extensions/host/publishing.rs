@@ -133,15 +133,17 @@ impl ExtensionHost {
     /// Publish which extension owns input and its mode, so the key engine sees it as the
     /// focus path's `input_mode` scope. Returns whether it changed.
     pub(crate) fn publish_input_mode(&self, app: &mut AppState) -> bool {
-        let (mode, capture) = {
+        let (mode, capture, caret) = {
             let service = self.inner.service.lock().unwrap();
-            (service.input_mode(), service.input_capture())
+            (service.input_mode(), service.input_capture(), service.input_caret())
         };
-        if app.extension_input.mode == mode && app.extension_input.capture == capture {
+        let input = &mut app.extension_input;
+        if input.mode == mode && input.capture == capture && input.caret == caret {
             return false;
         }
-        app.extension_input.mode = mode;
-        app.extension_input.capture = capture;
+        input.mode = mode;
+        input.capture = capture;
+        input.caret = caret;
         true
     }
 

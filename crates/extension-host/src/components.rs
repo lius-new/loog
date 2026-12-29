@@ -214,6 +214,9 @@ pub enum Entry {
         /// The shortcut shown beside it.
         #[serde(default)]
         keys: String,
+        /// Ticked or not, for a row that turns something on; shown in bar menus.
+        #[serde(default)]
+        checked: Option<bool>,
     },
     Danger { text: String },
     Disabled { text: String },
@@ -954,6 +957,10 @@ pub enum Component {
     Dropdown {
         text: String,
         items: Vec<Entry>,
+        /// For bars: what opens it has no border, and it opens the application's
+        /// own menu.
+        #[serde(default)]
+        quiet: bool,
     },
     ContextMenu {
         text: String,

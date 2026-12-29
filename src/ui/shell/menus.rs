@@ -587,6 +587,61 @@ impl Shell {
             .collect()
     }
 
+    /// Opens the rows of an extension's bar dropdown, as the status bar's own menus open.
+    pub(super) fn extension_menu(
+        &mut self,
+        origin: crate::features::extensions::ui::Origin,
+        anchor: Rect,
+        items: &[loog_extension_host::components::Entry],
+    ) {
+        use loog_extension_host::components::Entry;
+        fn add(rows: &mut Vec<MenuItem>, items: &[Entry], origin: &crate::features::extensions::ui::Origin) {
+            let mut rule = false;
+            for entry in items {
+                let chosen = |text: &str| {
+                    MenuItem::new(text, Command::ExtensionMenu(origin.clone(), text.to_owned()))
+                };
+                let mut row = match entry {
+                    Entry::Separator => {
+                        rule = true;
+                        continue;
+                    }
+                    Entry::Item { text, keys, checked } => {
+                        let row = chosen(text).hint(keys);
+                        match checked {
+                            Some(on) => row.checked(*on),
+                            None => row,
+                        }
+                    }
+                    Entry::Danger { text } => chosen(text),
+                    Entry::Disabled { text } | Entry::Label { text } | Entry::Sub { text, .. } => {
+                        chosen(text).enabled(false)
+                    }
+                };
+                row.rule = std::mem::take(&mut rule);
+                rows.push(row);
+                // A bar menu shows what a submenu holds under its name.
+                if let Entry::Sub { items, .. } = entry {
+                    add(rows, items, origin);
+                }
+            }
+        }
+        let mut rows = Vec::new();
+        add(&mut rows, items, &origin);
+        if rows.is_empty() {
+            return;
+        }
+        // Words line up when any row can be ticked.
+        if rows.iter().any(|row| row.checked.is_some()) {
+            for row in &mut rows {
+                row.checked.get_or_insert(false);
+            }
+        }
+        let mut popup = list_menu(anchor.x, 0.0, rows);
+        popup.above = Some(self.window.1 - STATUS_H - 2.0);
+        self.popup = Some(popup);
+    }
+
     /// Opens the menu of a part of the status bar, above it.
     pub(super) fn status_menu(&mut self, part: StatusPart) {
         let rows = match part {

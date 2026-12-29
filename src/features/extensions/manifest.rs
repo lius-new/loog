@@ -523,6 +523,7 @@ pub const CAPABILITIES: &[&str] = &[
     "recent",
     "input",
     "commands.call",
+    "clipboard",
 ];
 
 pub const EVENTS: &[&str] = &[

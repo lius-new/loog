@@ -84,6 +84,13 @@ pub trait App {
         false
     }
 
+    /// The clipboard's text, asked for with [`desktop::Request::ReadClipboard`]; lines
+    /// end with `\n`, and it is empty when there is none. Returns `true` if something
+    /// visible changed.
+    fn clipboard_read(&mut self, _text: &str) -> bool {
+        false
+    }
+
     /// The files chosen in a dialog asked for with this tag; none if it was
     /// cancelled. Returns `true` if something visible changed.
     fn files(&mut self, _tag: u32, _files: Vec<desktop::File>) -> bool {

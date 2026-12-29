@@ -694,7 +694,7 @@ impl Shell {
         let focused = self.workspace.active_pane() == pane && self.focus == Focus::Text && !self.covered();
         let marks = match &self.find {
             Some(find) if self.workspace.active_pane() == pane => find.matches.clone(),
-            _ => Vec::new(),
+            _ => self.highlights(pane),
         };
         let underlines = self.underlines(pane);
         let composing = Composing { text: &self.composing.0, caret: self.composing.1 };

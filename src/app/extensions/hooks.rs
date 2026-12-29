@@ -53,6 +53,25 @@ impl ExtensionService {
         (declared && self.authorize(package, "input").is_ok()).then(|| hook.clone())
     }
 
+    /// How the carets are drawn: what the extension that owns input asks, under its
+    /// `input` grant.
+    pub(crate) fn input_caret(&self) -> crate::features::extensions::input::CaretShape {
+        use crate::features::extensions::input::{CaretShape, CARET_KEY};
+        let shape = || {
+            let (owner, _) = self.input_mode()?;
+            let package = self.packages.get(&owner)?;
+            self.authorize(package, "input").ok()?;
+            let (_, keys) = self.context_keys.get(&owner)?;
+            keys.iter().find_map(|(key, value)| match value {
+                loog_extension_host::ContextValue::Text(shape) if key == CARET_KEY => {
+                    CaretShape::named(shape)
+                }
+                _ => None,
+            })
+        };
+        shape().unwrap_or_default()
+    }
+
     /// An extension asked to change the focused document. What can be told here is: its
     /// grants and whether it saw this load of the document. The window, which has the
     /// document, does the rest.
@@ -71,9 +90,19 @@ impl ExtensionService {
         if !package.lifecycle.accepts(generation) {
             return vec![];
         }
+        use loog_extension_host::WriteAction;
+        let clipboard = matches!(request.action, WriteAction::Copy(_) | WriteAction::ReadClipboard);
+        let saves = matches!(
+            request.action,
+            WriteAction::Save | WriteAction::SaveAll | WriteAction::SaveAndClose
+        );
+        let opens = matches!(request.action, WriteAction::Open(_));
         let granted = !package.disabled
             && ["documents.read", "workspace.edit"]
-                .iter()
+                .into_iter()
+                .chain(clipboard.then_some("clipboard"))
+                .chain(saves.then_some("workspace.files.write"))
+                .chain(opens.then_some("workspace.files.read"))
                 .all(|capability| self.authorize(package, capability).is_ok());
         let seen = package
             .document_views

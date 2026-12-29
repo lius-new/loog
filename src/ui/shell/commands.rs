@@ -570,6 +570,11 @@ impl Shell {
             .map_or(10, |area| self.code.page(area))
     }
 
+    /// Saves `id` as the Save action does, for callers outside this file.
+    pub(super) fn save_document(&mut self, id: FileId) {
+        self.save(id, false);
+    }
+
     /// Returns whether the file is written now. It is not while extensions that
     /// change files before saving are still at work on it.
     fn save(&mut self, id: FileId, overwrite: bool) -> bool {
@@ -727,6 +732,7 @@ impl Shell {
             self.dialog = None;
         }
         match command {
+            Command::ExtensionMenu(origin, text) => self.chose(origin, &text),
             Command::Setting(key, change) => {
                 self.popup = None;
                 self.change_setting(key, change);

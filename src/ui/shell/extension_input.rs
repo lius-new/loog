@@ -4,7 +4,7 @@ use super::*;
 use crate::features::extensions::input::Write;
 use loog_editor_core::text::{normalize_endings, Edit, Selection};
 use loog_extension_host::{
-    WriteAction, WriteApplied, WriteCaret, WriteGroup, WriteRange, WriteRejection, WriteStatus,
+    WriteAction, WriteApplied, WriteCaret, WriteGroup, WriteRange, WriteRejection, WriteReveal, WriteStatus,
 };
 
 impl Shell {
@@ -27,21 +27,89 @@ impl Shell {
     /// Makes the writes extensions asked for and answers each.
     pub(super) fn apply_writes(&mut self, writes: Vec<Write>) {
         for write in writes {
-            let status = match self.apply_write(&write) {
-                Ok(version) => WriteStatus::Applied(WriteApplied {
-                    version,
-                    selections: self.written_selections(),
-                }),
-                Err(rejection) => WriteStatus::Rejected(rejection),
-            };
-            if let Some(services) = &self.language.services {
-                services.written(&write, status);
+            match self.apply_write(&write) {
+                // Answered when the window hands the clipboard over.
+                Ok(_) if matches!(write.action, WriteAction::ReadClipboard) => {
+                    self.clipboard_wanted.push(write);
+                    self.requests.push(loog_render::desktop::Request::ReadClipboard);
+                }
+                Ok(version) => self.answer_applied(&write, version, None),
+                Err(rejection) => self.answer(&write, WriteStatus::Rejected(rejection)),
             }
         }
         // Nothing is left to end a step whose extension stopped owning input.
         if self.input_mode.is_none() {
             self.close_write_group();
+            self.highlighted = None;
         }
+    }
+
+    /// `path` when an extension may have it opened: a file already open, or one inside a
+    /// folder of the window, links followed.
+    pub(super) fn openable(&self, path: &str) -> Option<std::path::PathBuf> {
+        let path = std::path::PathBuf::from(path);
+        let documents = &self.workspace.core.documents;
+        if documents.values().any(|d| d.meta.local_path() == Some(path.as_path())) {
+            return Some(path);
+        }
+        let real = std::fs::canonicalize(&path).ok()?;
+        let inside = self.explorer.roots().iter().any(|root| {
+            std::fs::canonicalize(root).is_ok_and(|root| real.starts_with(root))
+        });
+        (inside && real.is_file()).then_some(path)
+    }
+
+    /// The ranges an extension marked in `pane`'s text, while it has not changed since.
+    pub(super) fn highlights(&self, pane: PaneId) -> Vec<std::ops::Range<usize>> {
+        let Some((file, version, ranges)) = &self.highlighted else { return Vec::new() };
+        let shown = self.workspace.active_pane() == pane
+            && self.workspace.active_document() == Some(*file)
+            && self.workspace.core.documents.get(file).is_some_and(|d| d.buffer.version() == *version);
+        if shown { ranges.clone() } else { Vec::new() }
+    }
+
+    /// The clipboard an extension asked to read; empty when it holds no text.
+    pub(super) fn clipboard_arrived(&mut self, text: &str) {
+        for write in std::mem::take(&mut self.clipboard_wanted) {
+            let version = self.workspace.core.documents.get(&write.file).map(|d| d.buffer.version());
+            match version {
+                Some(version) => self.answer_applied(&write, version, Some(text.to_owned())),
+                None => self.answer(&write, WriteStatus::Rejected(WriteRejection::Stale)),
+            }
+        }
+    }
+
+    fn answer_applied(&mut self, write: &Write, version: u64, clipboard: Option<String>) {
+        let pane = self.workspace.active_pane();
+        let line_height = self.code.line_height.max(1.0);
+        let rows = self.pane_area_of(pane).map_or(0, |area| (area.h / line_height) as u32);
+        let selections = self.written_selections();
+        self.answer(write, WriteStatus::Applied(WriteApplied { version, selections, rows, clipboard }));
+    }
+
+    fn answer(&mut self, write: &Write, status: WriteStatus) {
+        if let Some(services) = &self.language.services {
+            services.written(write, status);
+        }
+    }
+
+    /// Scrolls so that the primary caret shows where `reveal` says.
+    fn reveal_at(&mut self, reveal: WriteReveal) {
+        let pane = self.workspace.active_pane();
+        self.reveal_caret(pane);
+        let (Some(area), Some(map)) = (self.pane_area_of(pane), self.display_map(pane)) else { return };
+        let Some(editor) = self.workspace.editor(pane) else { return };
+        let caret = editor.selection_state();
+        let row = map.caret_row(editor.buffer(), caret.cursor, caret.wrap_affinity);
+        let line_height = self.code.line_height;
+        let room = (area.h - line_height).max(0.0);
+        let above = match reveal {
+            WriteReveal::Top => 0.0,
+            WriteReveal::Center => room / 2.0,
+            WriteReveal::Bottom => room,
+        };
+        let x = self.workspace.scroll(pane).0;
+        self.scroll_pane(pane, x, row as f32 * line_height - above);
     }
 
     fn apply_write(&mut self, write: &Write) -> Result<u64, WriteRejection> {
@@ -60,11 +128,62 @@ impl Shell {
         let changes_text = match &write.action {
             WriteAction::Change(change) => !change.edits.is_empty(),
             WriteAction::Undo | WriteAction::Redo => true,
+            _ => false,
         };
         if !document.is_text() || self.reading() || (changes_text && document.meta.read_only) {
             return Err(WriteRejection::ReadOnly);
         }
         match &write.action {
+            WriteAction::Copy(text) => self.copied = Some(text.clone()),
+            WriteAction::ReadClipboard => {}
+            WriteAction::Highlight(ranges) => {
+                let text = self.workspace.core.documents[&write.file].buffer.text_snapshot();
+                let length = text.len();
+                let mut marks: Vec<_> = ranges
+                    .iter()
+                    .map(|r| r.start as usize..r.end as usize)
+                    .filter(|r| r.start < r.end && r.end <= length)
+                    .collect();
+                // The editor looks marks up by where they are.
+                marks.sort_by_key(|r| r.start);
+                self.highlighted = Some((write.file, write.version, marks));
+            }
+            WriteAction::Open(place) => {
+                let path = self.openable(&place.path).ok_or(WriteRejection::Denied)?;
+                let (line, column) = (place.line as usize, place.column as usize);
+                self.jump(path, move |text| {
+                    let start = text.split_inclusive('\n').take(line).map(str::len).sum::<usize>();
+                    let rest = &text[start..];
+                    let length = rest.find(['\r', '\n']).unwrap_or(rest.len());
+                    let mut at = start + column.min(length);
+                    while !text.is_char_boundary(at) {
+                        at -= 1;
+                    }
+                    at..at
+                });
+                return Ok(write.version);
+            }
+            WriteAction::Save => {
+                self.run(Command::Do(Action::Save));
+            }
+            WriteAction::SaveAll => {
+                let dirty: Vec<_> = self.workspace.core.documents.iter().filter(|(_, d)| d.is_dirty()).map(|(id, _)| *id).collect();
+                for id in dirty {
+                    self.save_document(id);
+                }
+            }
+            WriteAction::Close | WriteAction::SaveAndClose | WriteAction::DiscardAndClose => {
+                let pane = self.workspace.active_pane();
+                let view = self.workspace.active().ok_or(WriteRejection::NotFocused)?;
+                self.highlighted = None;
+                self.run(match write.action {
+                    WriteAction::Close => Command::CloseTab(pane, view),
+                    WriteAction::SaveAndClose => Command::SaveAndClose(pane, view),
+                    _ => Command::Discard(pane, view),
+                });
+                // The tab, and with it the document, may be gone.
+                return Ok(write.version);
+            }
             WriteAction::Undo => {
                 self.write_group = None;
                 self.edit(|editor| editor.undo());
@@ -95,6 +214,9 @@ impl Shell {
                 }
                 made.ok_or(WriteRejection::ReadOnly)?
                     .map_err(|_| WriteRejection::Invalid)?;
+                if let Some(reveal) = change.reveal {
+                    self.reveal_at(reveal);
+                }
             }
         }
         self.workspace

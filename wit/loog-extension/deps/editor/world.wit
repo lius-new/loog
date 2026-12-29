@@ -77,12 +77,50 @@ interface write {
         /// first. Empty leaves them where the edits put them.
         selections: list<caret>,
         group: option<group>,
+        /// Scroll so that the primary caret shows there; none only keeps it in view.
+        reveal: option<reveal>,
+    }
+
+    /// Where in the view a caret is put.
+    enum reveal {
+        top,
+        center,
+        bottom,
     }
 
     variant action {
         change(change),
         undo,
         redo,
+        /// Put the text on the clipboard. Needs the capability `clipboard`.
+        copy(string),
+        /// Answered with the clipboard's text. Needs the capability `clipboard`.
+        read-clipboard,
+        /// Mark these ranges of the text at `version`, as search matches are marked,
+        /// until the text changes. An empty list takes the marks away.
+        highlight(list<range>),
+        /// Save the document, as the application's own Save does. This and `save-all`
+        /// need the capability `workspace.files.write`.
+        save,
+        save-all,
+        /// Close the document's tab, asking the person first when that would lose changes.
+        close,
+        save-and-close,
+        /// Close the document's tab and drop its unsaved changes.
+        discard-and-close,
+        /// Open a file with the caret at a place in it. Needs the capability
+        /// `workspace.files.read`; the file has to be open already or be inside one of
+        /// the window's folders.
+        open(place),
+    }
+
+    record place {
+        /// As in `document-ref`.
+        path: string,
+        /// Counted from 0.
+        line: u32,
+        /// Bytes from the start of the line.
+        column: u32,
     }
 
     record request {
@@ -109,6 +147,10 @@ interface write {
         version: u64,
         /// The selections now, the primary one first, in bytes of the text at `version`.
         selections: list<caret>,
+        /// How many lines of text the view shows.
+        rows: u32,
+        /// The clipboard's text, for `read-clipboard`; its line endings are `\n`.
+        clipboard: option<string>,
     }
 
     variant status {

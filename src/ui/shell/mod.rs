@@ -141,6 +141,8 @@ pub(crate) enum Sync {
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Command {
     Do(Action),
+    /// A row of an extension's bar menu, by its words.
+    ExtensionMenu(crate::features::extensions::ui::Origin, String),
     /// Takes the caret to a byte of the document in front.
     GoToOffset(usize),
     SelectSpan(usize, usize),
@@ -492,6 +494,10 @@ pub(crate) struct Shell {
     input_mode: Option<(String, String)>,
     /// The hook that takes the editor's keys instead of the editor.
     input_capture: Option<String>,
+    /// Ranges an extension marked in a document, at the version it marked them.
+    highlighted: Option<(crate::domain::identity::FileId, u64, Vec<std::ops::Range<usize>>)>,
+    /// Writes waiting for the clipboard's text.
+    clipboard_wanted: Vec<crate::features::extensions::input::Write>,
     /// The document whose undo step an extension's write left open.
     write_group: Option<crate::domain::identity::FileId>,
     widgets: widgets::Widgets,
@@ -612,6 +618,8 @@ impl Shell {
             open_session: None,
             input_mode: None,
             input_capture: None,
+            highlighted: None,
+            clipboard_wanted: Vec::new(),
             write_group: None,
             widgets: Default::default(),
             surfaces: Default::default(),
@@ -1026,6 +1034,11 @@ impl App for Shell {
             self.edit(|editor| editor.cut_selections());
         }
         Some(text.replace("\r\n", "\n"))
+    }
+
+    fn clipboard_read(&mut self, text: &str) -> bool {
+        self.clipboard_arrived(text);
+        true
     }
 
     fn paste(&mut self, text: &str) -> bool {

@@ -3348,8 +3348,16 @@ fn an_extension_captures_typing_and_writes_text_and_selections() {
                 reversed: false,
             }],
             group,
+            reveal: None,
         })
     };
+    // A copy waits for the frame that hands it to the window, and a read for the window.
+    write(&mut shell, WriteAction::Copy("held".into()));
+    assert_eq!(shell.copied.take().as_deref(), Some("held"));
+    write(&mut shell, WriteAction::ReadClipboard);
+    assert_eq!(shell.clipboard_wanted.len(), 1);
+    loog_render::App::clipboard_read(&mut shell, "pasted");
+    assert!(shell.clipboard_wanted.is_empty());
     write(&mut shell, change((0, 3), "first", (0, 5), Some(WriteGroup::Open)));
     assert_eq!(text(&shell), "first\ntwo\n");
     assert_eq!(shell.workspace.active_editor().unwrap().selection(), Some(0..5));
@@ -3376,10 +3384,30 @@ fn an_extension_captures_typing_and_writes_text_and_selections() {
     shell.apply_writes(vec![stale]);
     assert_eq!(text(&shell), "1!\ntwo\n");
 
+    // Marks show until the text changes, and saving is the application's own.
+    let pane = shell.workspace.active_pane();
+    write(&mut shell, WriteAction::Highlight(vec![WriteRange { start: 0, end: 2 }]));
+    assert_eq!(shell.highlights(pane), [0..2]);
+    write(&mut shell, WriteAction::Save);
+    assert_eq!(std::fs::read_to_string(folder.0.join("notes.txt")).unwrap(), "1!\ntwo\n");
+    write(&mut shell, change((0, 0), "x", (1, 1), None));
+    assert!(shell.highlights(pane).is_empty());
+    write(&mut shell, WriteAction::Undo);
+
     // The step an extension left open ends when it stops owning input.
     write(&mut shell, change((0, 0), "a", (1, 1), Some(WriteGroup::Open)));
     shell.input_mode = None;
     shell.apply_writes(Vec::new());
     let pane = shell.workspace.active_pane();
     assert!(!shell.workspace.editor_mut(pane).unwrap().in_group());
+
+    // An extension has a file opened only when it is open or in one of the folders.
+    let outside = Folder::new("extension-outside");
+    let unseen = outside.0.join("notes.txt").display().to_string();
+    assert!(shell.openable(&unseen).is_none());
+    assert!(shell.openable(&folder.0.join("notes.txt").display().to_string()).is_some());
+
+    // `:q!` drops the changes with the tab.
+    write(&mut shell, WriteAction::DiscardAndClose);
+    assert_ne!(shell.workspace.active_document(), Some(file));
 }

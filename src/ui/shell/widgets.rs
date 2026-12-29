@@ -35,6 +35,8 @@ pub(super) struct Item {
 /// The roots sorted into the places of the window they ask for.
 #[derive(Default)]
 pub(super) struct Placed {
+    /// Status bar, after what stands at its left end.
+    pub(super) left_status: Vec<Item>,
     /// Status bar, before and after the right-hand text.
     pub(super) before_status: Vec<Item>,
     pub(super) after_status: Vec<Item>,
@@ -65,6 +67,8 @@ enum Does {
 #[derive(Default)]
 pub(super) struct Widgets {
     pub(super) roots: Vec<Arc<Node>>,
+    /// A bar dropdown that was pressed: what it is, where, and its rows.
+    pub(super) menu: Option<(Origin, Rect, Vec<loog_extension_host::components::Entry>)>,
     spots: Vec<Spot>,
     pointer: (f32, f32),
     scrolls: HashMap<Arc<str>, f32>,
@@ -122,6 +126,7 @@ pub(super) fn place(roots: &[Arc<Node>]) -> Placed {
                 let spot = match (&**target, relation) {
                     ("window.overlays", _) => "window.overlays",
                     ("statusbar.extensions", _) => "statusbar.extensions",
+                    ("statusbar.left", _) => "left",
                     ("statusbar.right", Relation::Append | Relation::After) => "after",
                     ("statusbar.cursor-position", Relation::After) => "after",
                     (target, _) if target.starts_with("statusbar") => "before",
@@ -141,12 +146,14 @@ pub(super) fn place(roots: &[Arc<Node>]) -> Placed {
             "window.overlays" => placed.overlays.push(item),
             "statusbar.extensions" => placed.middle.push(item),
             "after" => placed.after_status.push(item),
+            "left" => placed.left_status.push(item),
             _ => placed.before_status.push(item),
         }
     }
     waiting.sort_by_key(|(_, _, order, _)| *order);
     for (target, relation, _, node) in waiting {
         for list in [
+            &mut placed.left_status,
             &mut placed.before_status,
             &mut placed.after_status,
             &mut placed.middle,
@@ -568,8 +575,14 @@ impl Widgets {
         {
             canvas.animate();
         }
-        if let Some((action, value)) = done {
-            self.pending.push((node.origin.clone(), Payload::Component { action, value }));
+        match (done, component) {
+            (Some(("menu", _)), loog_extension_host::components::Component::Dropdown { items, .. }) => {
+                self.menu = Some((node.origin.clone(), r, items.clone()));
+            }
+            (Some((action, value)), _) => {
+                self.pending.push((node.origin.clone(), Payload::Component { action, value }));
+            }
+            (None, _) => {}
         }
     }
 
@@ -691,6 +704,30 @@ impl Shell {
             right -= BAR_GAP;
         }
         right
+    }
+
+    /// Draws `placed` from `left` on; returns where the next thing may start.
+    pub(super) fn draw_left_status_widgets(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        placed: &[Item],
+        bar: Rect,
+        mut left: f32,
+    ) -> f32 {
+        for item in placed {
+            let (width, height) = measure(canvas, &self.widgets.heights, item);
+            let height = height.min(bar.h);
+            let at = Rect::new(left, bar.y + (bar.h - height) / 2.0, width, height);
+            self.widgets.draw(canvas, &mut self.controls.ui, item, at, &mut self.hits);
+            left += width + BAR_GAP;
+        }
+        left
+    }
+
+    /// The row `text` of a bar dropdown was chosen.
+    pub(super) fn chose(&mut self, origin: Origin, text: &str) {
+        let value = serde_json::json!(text).to_string();
+        self.widgets.pending.push((origin, Payload::Component { action: "press", value }));
     }
 
     /// Panels extensions put over the window, stacked in its middle.

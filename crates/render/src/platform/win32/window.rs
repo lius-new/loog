@@ -1250,6 +1250,12 @@ fn perform(state: &RefCell<State>, request: Request, others: &mut Vec<std::threa
         Request::Paste => {
             state.borrow_mut().paste();
         }
+        Request::ReadClipboard => {
+            let mut state = state.borrow_mut();
+            let text = clipboard::get(hwnd).unwrap_or_default();
+            let changed = state.app.clipboard_read(&text);
+            state.dirty |= changed;
+        }
         Request::Title(title) => unsafe {
             SetWindowTextW(hwnd, wide(&title).as_ptr());
         },

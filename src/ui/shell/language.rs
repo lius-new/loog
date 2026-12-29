@@ -185,6 +185,7 @@ impl Shell {
         }
         self.input_mode = delivered.input_mode;
         self.input_capture = delivered.input_capture;
+        self.code.shape = delivered.input_caret;
         for transaction in delivered.committed {
             self.commit_extension_text(&transaction);
         }

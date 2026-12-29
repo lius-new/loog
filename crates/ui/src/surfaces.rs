@@ -190,12 +190,12 @@ pub fn last_choice(ui: &Ui, popup: Id) -> &str {
 }
 
 /// C26: a button with a menu under it. Its popup is `part(id, 100)`.
-pub fn dropdown(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, items: &[Menu<'_>]) {
+pub fn dropdown(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, style: ButtonStyle, items: &[Menu<'_>]) {
     let popup = part(id, 100);
     let mut node = Node::new(id, Role::Button, text, r, Behaviour::Open(popup));
     node.expanded = Some(ui.is_open(popup));
     let look = ui.add(node);
-    forms::face(c, ui, r, text, ButtonStyle { variant: Variant::Outline, ..Default::default() }, look);
+    forms::face(c, ui, r, text, style, look);
     if ui.showing(popup) {
         let area = beside(ui, r, (220.0, height_of(items)), Side::Bottom);
         menu_panel(ui, popup, popup, area, rows_of(items), Vec::new());
