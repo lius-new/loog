@@ -3,7 +3,9 @@
 use super::*;
 use crate::features::extensions::input::Write;
 use loog_editor_core::text::{normalize_endings, Edit, Selection};
-use loog_extension_host::{WriteAction, WriteGroup, WriteRejection, WriteStatus};
+use loog_extension_host::{
+    WriteAction, WriteApplied, WriteCaret, WriteGroup, WriteRange, WriteRejection, WriteStatus,
+};
 
 impl Shell {
     /// Gives a key the editor would have handled to the extension that captures input.
@@ -26,7 +28,10 @@ impl Shell {
     pub(super) fn apply_writes(&mut self, writes: Vec<Write>) {
         for write in writes {
             let status = match self.apply_write(&write) {
-                Ok(version) => WriteStatus::Applied(version),
+                Ok(version) => WriteStatus::Applied(WriteApplied {
+                    version,
+                    selections: self.written_selections(),
+                }),
                 Err(rejection) => WriteStatus::Rejected(rejection),
             };
             if let Some(services) = &self.language.services {
@@ -100,6 +105,22 @@ impl Shell {
             .ok_or(WriteRejection::Stale)
     }
 
+    /// The selections of the focused editor as an extension reads them.
+    fn written_selections(&self) -> Vec<WriteCaret> {
+        let Some(editor) = self.workspace.active_editor() else { return Vec::new() };
+        editor
+            .selections()
+            .into_iter()
+            .map(|s| {
+                let (start, end) = s.range().map_or((s.cursor, s.cursor), |r| (r.start, r.end));
+                WriteCaret {
+                    range: WriteRange { start: start as u64, end: end as u64 },
+                    reversed: s.anchor.is_some_and(|anchor| s.cursor < anchor),
+                }
+            })
+            .collect()
+    }
+
     /// The change's edits and selections, once all of it is known to fit the document.
     fn planned(
         &self,
@@ -133,9 +154,9 @@ impl Shell {
             .collect();
         // The buffer snaps a selection to a character boundary; only its length is known
         // before the edits, and that is what an extension can get wrong.
-        let length = change.edits.iter().fold(text.len(), |length, edit| {
-            length + edit.text.len() - (edit.range.end - edit.range.start) as usize
-        });
+        let length = edits
+            .iter()
+            .fold(text.len(), |length, edit| length + edit.text.len() - edit.range.len());
         let mut selections = Vec::with_capacity(change.selections.len());
         for caret in &change.selections {
             let (start, end) = (caret.range.start as usize, caret.range.end as usize);

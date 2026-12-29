@@ -99,15 +99,19 @@ disabling the extension ends capture.
 **Writes.** `loog:editor/write` changes the focused document without a command call:
 edits and selections in one step against a document version, undo and redo, and an undo
 step that stays open across writes and typing (`group`). It needs `documents.read` and
-`workspace.edit`. The window applies the write and answers with the new version or a
-rejection. An open step is closed when the extension stops owning input; undo closes it
+`workspace.edit`. The window applies the write and answers with the new version and
+selections, or a rejection. An open step is closed when the extension stops owning input; undo closes it
 too. At most 64 writes are unanswered, and the key queue holds 64 events, so an extension
 that keeps keys while a write is pending must drain the queue each round.
 
 Changes made by a command's `apply-edit` are now made in the window's documents as well.
 
 Not built: caret shape, clipboard, and a way to scroll without writing. Nothing has been
-tried in a real window, and no extension uses these yet.
+tried in a real window.
+
+The first extension using them is Vim, kept in its own project (`loog-vim`): its Normal
+and Insert modes are its own engine, and it tests the built component in this host
+against a simulated window.
 
 ## P3.3: Vim
 

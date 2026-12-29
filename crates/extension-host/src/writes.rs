@@ -61,7 +61,7 @@ impl Writes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bindings::loog::editor::write::{Change, Edit};
+    use crate::bindings::loog::editor::write::{Applied, Change, Edit};
     use crate::bindings::loog::editor::selection::Range;
 
     fn request(action: Action) -> Request {
@@ -78,14 +78,15 @@ mod tests {
         assert!(writes.submit(request(Action::Undo)).is_err());
         assert_eq!(writes.take_requests().len(), MAX_PENDING);
         assert!(!writes.has_events());
-        writes.answer(1, Status::Applied(3));
+        let applied = || Status::Applied(Applied { version: 3, selections: Vec::new() });
+        writes.answer(1, applied());
         assert!(writes.has_events());
         assert_eq!(writes.poll().len(), 1);
         assert!(writes.submit(request(Action::Redo)).is_ok());
 
         let large = Edit { range: Range { start: 0, end: 0 }, text: "a".repeat(MAX_TEXT + 1) };
         let change = Change { edits: vec![large], selections: vec![], group: None };
-        writes.answer(2, Status::Applied(3));
+        writes.answer(2, applied());
         assert!(writes.submit(request(Action::Change(change))).is_err());
     }
 }

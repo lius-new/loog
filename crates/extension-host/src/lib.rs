@@ -88,7 +88,7 @@ mod selection;
 mod writes;
 pub use bindings::loog::editor::selection::{Caret as WriteCaret, Range as WriteRange};
 pub use bindings::loog::editor::write::{
-    Action as WriteAction, Change as WriteChange, Edit as WriteEdit, Group as WriteGroup,
+    Action as WriteAction, Applied as WriteApplied, Change as WriteChange, Edit as WriteEdit, Group as WriteGroup,
     Outcome as WriteOutcome, Rejection as WriteRejection, Request as WriteRequest,
     Status as WriteStatus,
 };

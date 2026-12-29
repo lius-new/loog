@@ -104,9 +104,15 @@ interface write {
         denied,
     }
 
-    variant status {
+    record applied {
         /// The document's version now.
-        applied(u64),
+        version: u64,
+        /// The selections now, the primary one first, in bytes of the text at `version`.
+        selections: list<caret>,
+    }
+
+    variant status {
+        applied(applied),
         rejected(rejection),
     }
 
