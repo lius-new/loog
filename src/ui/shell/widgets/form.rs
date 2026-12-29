@@ -3,6 +3,7 @@
 //! person makes of it is read back and told to the extension.
 
 use super::components::{icon, variant, Done};
+use super::agent;
 use super::nav;
 use super::popup;
 use loog_extension_host::components::{day, month, Addon as Set, Choice, Component};
@@ -109,6 +110,8 @@ fn given(component: &Component) -> Option<Value> {
         C::Carousel { index, .. } => json!(index),
         C::Resizable { split, .. } => json!(split.round() as u32),
         C::Sidebar { selected, .. } => json!(selected),
+        C::FileTree { selected, .. } => json!(selected),
+        C::ModelSelector { model, effort, .. } | C::PromptInput { model, effort, .. } => json!([model, effort]),
         // None chosen to begin with.
         C::DataTable { .. } => json!([]),
         _ => return None,
@@ -173,6 +176,12 @@ fn write(ui: &mut Ui, id: Id, component: &Component, value: &Value) {
         C::Collapsible { .. } => ui.set_flag(id, value == &json!(true)),
         C::Resizable { vertical, .. } => ui.set_number(id, nav::stored(*vertical, value.as_f64().unwrap_or(50.0) as f32)),
         C::Sidebar { .. } => ui.set_text(id, value.as_str().unwrap_or_default()),
+        C::FileTree { .. } => ui.set_text(part(id, 1), value.as_str().unwrap_or_default()),
+        C::ModelSelector { .. } | C::PromptInput { .. } => {
+            for (at, group) in agent::groups(id).iter().enumerate() {
+                ui.set_number(loog_ui::core::id(group), value[at].as_u64().unwrap_or(0) as f32);
+            }
+        }
         C::DataTable { rows, .. } => {
             for at in 0..rows.len() {
                 ui.set_flag(part(id, 1000 + at), false);
@@ -223,6 +232,10 @@ fn read(ui: &mut Ui, id: Id, component: &Component) -> Value {
             json!(nav::stored(*vertical, stored).round() as u32)
         }
         C::Sidebar { .. } => json!(ui.text(id)),
+        C::FileTree { .. } => json!(ui.text(part(id, 1))),
+        C::ModelSelector { .. } | C::PromptInput { .. } => {
+            json!(agent::groups(id).map(|group| ui.number(loog_ui::core::id(&group)) as usize))
+        }
         C::DataTable { rows, .. } => {
             let chosen: Vec<usize> = (0..rows.len()).filter(|at| ui.flag(part(id, 1000 + at))).collect();
             json!(chosen)
@@ -253,6 +266,8 @@ pub(super) fn lists(id: Id, component: &Component) -> Vec<Id> {
         C::Calendar { .. } => dropdowns(id).to_vec(),
         C::DatePicker { .. } => [id].into_iter().chain(dropdowns(part(id, 110))).collect(),
         C::NavigationMenu { entries } => (0..entries.len()).map(|at| part(id, at)).collect(),
+        C::ModelSelector { .. } => vec![part(id, 1), part(id, 2)],
+        C::PromptInput { .. } => vec![part(part(id, 3), 1), part(part(id, 3), 2)],
         _ if popup::opens(component).is_some() => popup::opens(component).map_or_else(Vec::new, |opens| opens(id)),
         _ => Vec::new(),
     }

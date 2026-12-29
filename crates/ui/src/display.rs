@@ -1328,7 +1328,7 @@ pub fn scroll_area_faded(
         let thumb = thumb_of(r, length, offset, across);
         let shown = bar_shown(ui, thumb_id, r);
         let thumb = flip(ui, thumb, r);
-        let mut node = Node::new(thumb_id, Role::Slider, &format!("{name}的滚动条"), thumb, Behaviour::Press);
+        let mut node = Node::new(thumb_id, Role::Slider, &format!("{name} scrollbar"), thumb, Behaviour::Press);
         // The keys that scroll belong to the region.
         node.forward = Some(id);
         let look = ui.add(node);

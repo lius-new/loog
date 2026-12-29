@@ -423,7 +423,8 @@ fn component_gallery_asks_for_each_component_and_hears_what_was_done() {
     assert_eq!(logs(&instance), Vec::<String>::new(), "no component was refused");
     let nodes = instance.take_ui_snapshot().expect("the panel is published");
     let asked = nodes.iter().filter(|node| node.component.is_some()).count();
-    assert_eq!(asked, 6);
+    // The first page's, and the select of pages.
+    assert_eq!(asked, 7);
 
     let alert = find(&nodes, "component-0").node;
     instance.deliver_component(alert, "action".into(), "null".into());
@@ -431,22 +432,14 @@ fn component_gallery_asks_for_each_component_and_hears_what_was_done() {
     assert_eq!(text_of(&instance.take_ui_snapshot().unwrap(), "status"), "alert: action");
 
     // Every page is accepted whole, within what one round may change.
-    for (page, count) in [
-        ("page-1", 14),
-        ("page-2", 9),
-        ("page-3", 9),
-        ("page-4", 7),
-        ("page-5", 5),
-        ("page-6", 5),
-        ("page-7", 7),
-        ("page-8", 5),
-        ("page-9", 8),
-        ("page-0", 6),
-    ] {
-        let tab = find(&nodes, page).node;
-        instance.dispatch(&[event(tab, page, UiEventPayload::Click)]).unwrap();
-        assert_eq!(logs(&instance), Vec::<String>::new(), "{page}: no component was refused");
+    let picker = find(&nodes, "pages").node;
+    let counts = [6, 14, 9, 9, 7, 5, 5, 7, 5, 8, 2, 3, 3, 4, 5, 3, 3, 4];
+    for page in (1..counts.len()).chain([0]) {
+        instance.deliver_component(picker, "change".into(), page.to_string());
+        instance.dispatch(&[]).unwrap();
+        assert_eq!(logs(&instance), Vec::<String>::new(), "page {page}: no component was refused");
         let now = instance.take_ui_snapshot().unwrap();
-        assert_eq!(now.iter().filter(|node| node.component.is_some()).count(), count, "{page}");
+        // The select the page was chosen in is a component too.
+        assert_eq!(now.iter().filter(|node| node.component.is_some()).count(), counts[page] + 1, "page {page}");
     }
 }

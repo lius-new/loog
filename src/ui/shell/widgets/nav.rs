@@ -23,7 +23,16 @@ pub(super) fn stored(vertical: bool, split: f32) -> f32 {
 }
 
 pub(super) fn scrolls(component: &Component) -> bool {
-    matches!(component, Component::ScrollArea { .. } | Component::Command { .. })
+    matches!(
+        component,
+        Component::ScrollArea { .. }
+            | Component::Command { .. }
+            | Component::MessageScroller { .. }
+            | Component::Chat { .. }
+            | Component::Suggestion { .. }
+            | Component::ScrollFade { .. }
+            | Component::FadeBox { .. }
+    )
 }
 
 pub(super) fn size(component: &Component, drawn: Option<f32>) -> (f32, f32) {

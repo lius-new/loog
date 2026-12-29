@@ -40,6 +40,14 @@ const PAGES: &[(&str, &[Shown])] = &[
     ("Boxes", BOXES),
     ("Menus", MENUS),
     ("Overlays", OVERLAYS),
+    ("Messages", MESSAGES),
+    ("Conversation", CONVERSATION),
+    ("Answers", ANSWERS),
+    ("Thinking", THINKING),
+    ("Tools", TOOLS),
+    ("Results", RESULTS),
+    ("References", REFERENCES),
+    ("Effects", EFFECTS),
 ];
 
 /// A component: its name, what it is told and the height it is given.
@@ -150,15 +158,64 @@ const OVERLAYS: &[Shown] = &[
     ("toast", r#"{"text":"Toast","message":"Saved","kind":"success","action":"Undo"}"#, 32.0),
 ];
 
+const MESSAGES: &[Shown] = &[
+    ("message-scroller", r#"{"messages":[{"text":"Why is the build slow?","mine":true},{"text":"Image optimisation takes four minutes."},{"text":"Can we cache it?","mine":true},{"text":"Yes. Key the cache on the image folder."},{"text":"Show me the log.","mine":true},{"text":"optimize 232s, build 41s"},{"text":"Thanks","mine":true}]}"#, 220.0),
+    ("ai-message", r#"{"prompt":"Add a dialog.","reply":"Wrap the button in `DialogTrigger`.\n\n- Focus moves inside\n- **Esc** closes it"}"#, -200.0),
+];
+
+const CONVERSATION: &[Shown] = &[
+    ("chat", r#"{"turns":[{"text":"Why is the deploy slow?","mine":true},{"text":"**Image optimisation** is the bottleneck:\n\n- The cache key holds the commit\n- Every deploy starts over"}]}"#, 240.0),
+    ("suggestion", r#"{"prompts":["Explain this error","Write a test","Speed up the build","Draft release notes"]}"#, -38.0),
+    ("prompt-input", r#"{"placeholder":"Ask something","files":["shot.png"],"models":["Sonnet 5.6","Opus 5.6","Haiku 5.5"],"efforts":["Low","Medium","High"],"effort":1}"#, -116.0),
+];
+
+const ANSWERS: &[Shown] = &[
+    ("questionnaire", r#"{"questions":[{"title":"Which editor?","options":["Loog","Another"]},{"title":"What matters?","kind":"many","options":["Speed","Memory"]},{"title":"Anything else?","kind":"text","optional":true}]}"#, 260.0),
+    ("model-selector", r#"{"models":["Sonnet 5.6","Opus 5.6"],"efforts":["Low","High"]}"#, 32.0),
+    ("context", r#"{"input":38200,"output":4100,"limit":200000}"#, 32.0),
+];
+
+const THINKING: &[Shown] = &[
+    ("chain-of-thought", r#"{"title":"Looked into it","steps":[{"title":"Searched the cache setup","sources":["nextjs.org","vercel.com"]},{"title":"Read the deploy log","detail":"Optimising took 232 s."},{"title":"Comparing cache keys","status":"running"}]}"#, -150.0),
+    ("reasoning", r#"{"text":"The cache key holds the commit, so nothing is reused.","seconds":3}"#, -60.0),
+    ("plan", r#"{"description":"Swap the base, keep the API.","steps":[{"title":"Move Dialog","status":"done"},{"title":"Update callers","status":"running"},{"title":"Run the type check","status":"waiting"}]}"#, -150.0),
+    ("queue", r#"{"items":[{"title":"Add dark tokens","status":"done"},{"title":"Build the toggle","detail":"Under Appearance.","status":"waiting"}]}"#, -150.0),
+];
+
+const TOOLS: &[Shown] = &[
+    ("tool", r#"{"title":"node -v","input":"node -v","output":"v24.1.0"}"#, -32.0),
+    ("confirmation", r#"{"title":"Run rm -rf dist?","detail":"rm -rf dist"}"#, -110.0),
+    ("task", r#"{"doing":"Updating metadata","did":"Updated metadata","failed":"Could not update metadata","steps":[{"title":"Read page.tsx"},{"title":"Edit layout.tsx","status":"error"}]}"#, -32.0),
+    ("subagent", r#"{"title":"Research agent","task":"Find why every deploy optimises again.","model":"Haiku 5.5","tools":["search","read"],"seconds":42,"calls":[{"title":"Searched the config","icon":"search"}],"result":"The cache is keyed on the commit."}"#, -36.0),
+    ("checkpoint", r#"{"text":"Checkpoint 1"}"#, -32.0),
+];
+
+const RESULTS: &[Shown] = &[
+    ("terminal", r#"{"command":"pnpm lint","output":"app/page.tsx\n  12:7  error  'data' is never used","exit":1}"#, -150.0),
+    ("test-results", r#"{"suites":[{"file":"cart.test.ts","tests":[{"name":"adds shipping"}]},{"file":"pay.test.ts","tests":[{"name":"retries a refused card","error":"expected 2 calls, got 1"}]}]}"#, -180.0),
+    ("stack-trace", r#"{"summary":"Failed: TypeError","error":"TypeError: cannot read 'email' of undefined","frames":[{"call":"seedUsers","place":"scripts/seed.ts:24:31"},{"call":"processTicks","place":"node:internal/task_queues:105","library":true}]}"#, -150.0),
+];
+
+const REFERENCES: &[Shown] = &[
+    ("sources", r#"{"links":[{"title":"Install Astro","url":"https://docs.astro.build/en/install-and-setup/"},{"url":"https://pnpm.io/cli/create"}]}"#, -100.0),
+    ("inline-citation", r#"{"pieces":[{"text":"Streaming sends a route in chunks. "},{"title":"Suspense","url":"https://react.dev/reference/react/Suspense","quote":"Suspense lets you display a fallback."}]}"#, -60.0),
+    ("file-tree", r#"{"entries":[{"name":"app","children":[{"name":"layout.tsx"},{"name":"page.tsx"}]},{"name":"package.json"}]}"#, -140.0),
+];
+
+const EFFECTS: &[Shown] = &[
+    ("shimmer", r#"{"text":"Generating a reply..."}"#, 22.0),
+    ("scroll-fade", r#"{"lines":["one","two","three","four","five","six","seven","eight","nine","ten"]}"#, 120.0),
+    ("fade-box", r#"{"lines":["crates/ui/src/components/a_very_long_file_name_that_does_not_fit_in_the_box_it_is_given.rs","second","third","fourth","fifth","sixth","seventh"]}"#, 100.0),
+    ("direction", r#"{"rtl":true,"text":"Laid out from right to left","value":30}"#, 64.0),
+];
+
 #[derive(Default)]
 struct Panel {
     root: Option<u64>,
     close: Option<u64>,
     status: Option<u64>,
-    /// The button of each page, and the list of the page shown.
-    tabs: Vec<u64>,
-    /// The page shown, once one is.
-    page: Option<usize>,
+    /// The select the pages are chosen in, and the list of the page shown.
+    picker: Option<u64>,
     list: Option<u64>,
     /// The component nodes and which component each is.
     shown: Vec<(u64, &'static str)>,
@@ -229,7 +286,7 @@ fn open() {
     if PANEL.with(|p| p.borrow().root.is_some()) {
         return;
     }
-    let mut frame = describe("components", UiKind::Column, None, WIDTH + 24.0, VIEW + 158.0);
+    let mut frame = describe("components", UiKind::Column, None, WIDTH + 24.0, VIEW + 110.0);
     frame.padding = 12.0;
     frame.gap = GAP;
     let root = create(UiParent::Mount("ui.detached".into()), frame);
@@ -251,23 +308,13 @@ fn open() {
     );
     paint(title, Some(Weight::Bold), Some(ColorRole::Accent), None);
     let close = button(header, "close", "Close", 72.0, ButtonRole::Secondary);
-    // The pages' buttons, four to a row.
-    let rows: Vec<u64> = (0..PAGES.len().div_ceil(4))
-        .map(|at| {
-            let mut row = describe(&format!("pages-{at}"), UiKind::Row, None, WIDTH, 26.0);
-            row.gap = GAP;
-            create(UiParent::Node(root), row)
-        })
-        .collect();
-    let tabs = PAGES
-        .iter()
-        .enumerate()
-        // Their look is set by `show`, which says which page is open.
-        .map(|(at, (title, _))| {
-            let width = (WIDTH - GAP * 3.0) / 4.0;
-            create(UiParent::Node(rows[at / 4]), describe(&format!("page-{at}"), UiKind::Block, Some(title), width, 26.0))
-        })
-        .collect();
+    // One component rather than a button a page: a round may change only so much.
+    let picker = create(UiParent::Node(root), describe("pages", UiKind::Block, None, 240.0, 36.0));
+    let options: Vec<String> = PAGES.iter().map(|(title, _)| format!(r#"{{"text":"{title}"}}"#)).collect();
+    let props = format!(r#"{{"name":"Page","options":[{}],"selected":0}}"#, options.join(","));
+    if let Err(error) = components::set(picker, Some(&Component { name: "select".into(), props })) {
+        host::log(3, &error);
+    }
     let status = create(
         UiParent::Node(root),
         describe("status", UiKind::Text, Some("Press a component to hear from it"), WIDTH, 20.0),
@@ -279,8 +326,7 @@ fn open() {
             root: Some(root),
             close: Some(close),
             status: Some(status),
-            tabs,
-            page: None,
+            picker: Some(picker),
             list: None,
             shown: Vec::new(),
         };
@@ -303,30 +349,15 @@ fn button(parent: u64, id: &str, label: &str, width: f32, role: ButtonRole) -> u
 
 /// Replaces the list with the one of page `page`.
 fn show(page: usize) {
-    let (root, old, tabs, was) = PANEL.with(|p| {
+    let (root, old) = PANEL.with(|p| {
         let p = p.borrow();
-        (p.root, p.list, p.tabs.clone(), p.page)
+        (p.root, p.list)
     });
     let Some(root) = root else {
         return;
     };
     if let Some(old) = old {
         host::ui_remove(old).ok();
-    }
-    // Every button the first time, then only the two whose look changes.
-    for (at, tab) in tabs.iter().enumerate() {
-        if was.is_some_and(|was| at != was && at != page) {
-            continue;
-        }
-        let role = if at == page { ButtonRole::Primary } else { ButtonRole::Quiet };
-        controls::set(
-            *tab,
-            Some(Control {
-                role: Role::Button(role),
-                enabled: true,
-            }),
-        )
-        .ok();
     }
     let list = create(UiParent::Node(root), describe("list", UiKind::Column, None, WIDTH, VIEW));
     let mut shown = Vec::new();
@@ -338,7 +369,10 @@ fn show(page: usize) {
         );
         let node = create(
             UiParent::Node(list),
-            describe(&format!("component-{index}"), UiKind::Block, None, WIDTH - 16.0, *height),
+            UiDescription {
+                height: (*height > 0.0).then_some(*height),
+                ..describe(&format!("component-{index}"), UiKind::Block, None, WIDTH - 16.0, 0.0)
+            },
         );
         if let Err(error) = components::set(
             node,
@@ -350,7 +384,8 @@ fn show(page: usize) {
             host::log(3, &error);
         }
         shown.push((node, *name));
-        content += CAPTION + height;
+        // Room for one that unfolds further than it starts.
+        content += CAPTION + if *height > 0.0 { *height } else { -height * 1.5 };
     }
     scroll::configure(
         list,
@@ -362,7 +397,6 @@ fn show(page: usize) {
 
     PANEL.with(|p| {
         let mut p = p.borrow_mut();
-        p.page = Some(page);
         p.list = Some(list);
         p.shown = shown;
     });
@@ -384,14 +418,8 @@ impl Guest for Extension {
                 },
                 Inbound::UiEvent(event) => {
                     if matches!(event.payload, UiEventPayload::Click) {
-                        let (closes, page) = PANEL.with(|p| {
-                            let p = p.borrow();
-                            (p.close == Some(event.node), p.tabs.iter().position(|tab| *tab == event.node))
-                        });
-                        if closes {
+                        if PANEL.with(|p| p.borrow().close == Some(event.node)) {
                             close();
-                        } else if let Some(page) = page {
-                            show(page);
                         }
                     }
                 }
@@ -399,6 +427,14 @@ impl Guest for Extension {
             }
         }
         for event in components::poll() {
+            if PANEL.with(|p| p.borrow().picker == Some(event.node)) {
+                if let Ok(page) = event.value.parse::<usize>()
+                    && page < PAGES.len()
+                {
+                    show(page);
+                }
+                continue;
+            }
             let name = PANEL.with(|p| p.borrow().shown.iter().find(|(node, _)| *node == event.node).map(|(_, name)| *name));
             if let Some(name) = name {
                 let which = if event.value == "null" { String::new() } else { format!(" {}", event.value) };

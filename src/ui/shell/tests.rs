@@ -2844,7 +2844,7 @@ fn the_components_an_extension_asks_for_are_drawn_and_answer() {
             (Component::parse(name, props).unwrap_or_else(|error| panic!("{error}")), height)
         })
         .collect();
-    assert_eq!(listed.len(), 75);
+    assert_eq!(listed.len(), 102);
 
     let node = |id: u64, parent: Option<u64>, width: f32, height: Option<f32>, component: Option<Component>| FlatNode {
         node: id,
@@ -2877,12 +2877,14 @@ fn the_components_an_extension_asks_for_are_drawn_and_answer() {
     };
 
     for (page, chunk) in listed.chunks(5).enumerate() {
-        let height = chunk.iter().map(|c| c.1 + 14.0).sum::<f32>() + 200.0;
+        let height = chunk.iter().map(|c| c.1.abs() + 14.0).sum::<f32>() + 200.0;
         let mut view = Offscreen::new(WIDTH, (height as u32).max(HEIGHT), 1.0, GpuPreference::default()).unwrap();
         let mut shell = shell();
         let mut nodes = vec![node(1, None, 460.0, None, None)];
         for (at, (component, height)) in chunk.iter().enumerate() {
-            nodes.push(node(at as u64 + 2, Some(1), 436.0, Some(*height), Some(component.clone())));
+            // A negative height is the component's own to choose.
+            let height = (*height > 0.0).then_some(*height);
+            nodes.push(node(at as u64 + 2, Some(1), 436.0, height, Some(component.clone())));
         }
         let mut model = Model::default();
         model.begin_session(1);
@@ -3227,4 +3229,78 @@ fn a_popup_component_tells_the_choice_and_goes_with_its_node() {
     shell.widgets.roots = model(vec![node(1, None, None)]);
     frame(&mut view, &mut shell);
     assert!(!shell.controls.listing(Event::PointerMove { x: 1.0, y: 1.0 }));
+}
+
+/// Conversations and an agent's work tell what was asked of them.
+#[test]
+fn an_agent_component_tells_what_was_asked_of_it() {
+    use crate::features::extensions::ui::*;
+    use loog_extension_host::components::Component;
+    let node = |id: u64, parent: Option<u64>, component: Option<(&str, &str)>| FlatNode {
+        node: id,
+        parent,
+        attachment: match parent {
+            Some(_) => Attachment::Detached,
+            None => Attachment::Relative { target: "window.overlays".into(), relation: Relation::Append, order: 0 },
+        },
+        properties: Properties {
+            id: format!("n{id}").into(),
+            kind: Kind::Column,
+            text: None,
+            icon: None,
+            foreground: None,
+            background: None,
+            width: Some(440.0),
+            height: None,
+            padding: 12.0 * f32::from(u8::from(parent.is_none())),
+            gap: 12.0,
+            visible: true,
+            label: None,
+            cursor: None,
+            style: Style::default(),
+            control: None,
+            component: component.map(|(name, props)| std::sync::Arc::new(Component::parse(name, props).unwrap())),
+            list: Listing::default(),
+        },
+        motion: Default::default(),
+    };
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    let mut model = Model::default();
+    model.begin_session(1);
+    model.replace(1, "test.agent".into(), 1, vec![
+        node(1, None, None),
+        node(2, Some(1), Some(("file-tree", r#"{"entries":[{"name":"src","children":[{"name":"main.rs"}]}]}"#))),
+        node(3, Some(1), Some(("confirmation", r#"{"title":"Run it?"}"#))),
+        node(4, Some(1), Some(("model-selector", r#"{"models":["Small","Large"],"efforts":["Low"]}"#))),
+        node(5, Some(1), Some(("prompt-input", r#"{"files":["a.png"],"models":["Other"],"efforts":["Low"]}"#))),
+    ]);
+    shell.widgets.roots = model.roots();
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    macro_rules! click {
+        ($name:expr) => {{
+            let found = shell.controls.ui.nodes().iter().rev().find(|node| node.name == $name);
+            let r = found.unwrap_or_else(|| panic!("{} is not drawn", $name)).rect;
+            let (x, y) = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+            shell.event(Event::PointerMove { x, y });
+            shell.event(Event::press(x, y));
+            shell.event(Event::release(x, y));
+            frame(&mut view, &mut shell);
+        }};
+    }
+    let told = |action, value: &str| Payload::Component { action, value: value.into() };
+
+    click!("main.rs");
+    click!("Approve");
+    click!("Model: Small");
+    click!("Large");
+    click!("Remove a.png");
+    shot(&view, "components-agent");
+    assert_eq!(shell.widgets.told, [
+        told("change", r#""src/main.rs""#),
+        told("press", "true"),
+        told("change", "[1,0]"),
+        told("remove", "0"),
+    ]);
 }

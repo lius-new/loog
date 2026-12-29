@@ -56,7 +56,7 @@ pub fn user_turn(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, text: &str) 
     let h = chat::bubble(c, ui, id, Rect::new(at.x, at.y, at.w, 2000.0), b) + 2.0;
     let edit = part(id, 30);
     let spot = flip(ui, Rect::new(at.x + at.w - 26.0, at.y + h, 26.0, 26.0), at);
-    let pressed = mark_button(c, ui, edit, spot, "编辑", Icon::Pencil, None);
+    let pressed = mark_button(c, ui, edit, spot, "Edit", Icon::Pencil, None);
     (h + 30.0, pressed.then_some(Act::Edit))
 }
 
@@ -82,16 +82,16 @@ pub fn reply_actions(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, text: &s
     }
     let spot = |ui: &Ui, i: f32| flip(ui, Rect::new(at.x + i * 28.0, at.y, 26.0, 26.0), at);
     let r = spot(ui, 0.0);
-    mark_button(c, ui, copy, r, "复制", if fresh { Icon::Check } else { Icon::Copy }, None);
+    mark_button(c, ui, copy, r, "Copy", if fresh { Icon::Check } else { Icon::Copy }, None);
     if fresh {
-        ui.add(Node::new(part(id, 15), Role::Text, "已复制", r, Behaviour::Still));
+        ui.add(Node::new(part(id, 15), Role::Text, "Copied", r, Behaviour::Still));
     }
     let (r, on) = (spot(ui, 1.0), ui.flag(good));
-    mark_button(c, ui, good, r, "有帮助", Icon::ThumbUp, Some(on));
+    mark_button(c, ui, good, r, "Helpful", Icon::ThumbUp, Some(on));
     let (r, on) = (spot(ui, 2.0), ui.flag(bad));
-    mark_button(c, ui, bad, r, "没帮助", Icon::ThumbDown, Some(on));
+    mark_button(c, ui, bad, r, "Not helpful", Icon::ThumbDown, Some(on));
     let r = spot(ui, 3.0);
-    let again = mark_button(c, ui, retry, r, "重新生成", Icon::Retry, None);
+    let again = mark_button(c, ui, retry, r, "Regenerate", Icon::Retry, None);
     (28.0, again.then_some(Act::Retry))
 }
 
@@ -111,7 +111,7 @@ pub fn checkpoint(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, text: &str)
     c.fill(line, t.border);
     let spot = flip(ui, Rect::new(rest.x + rest.w - 96.0, r.y + 3.0, 96.0, 24.0), rest);
     let style = ButtonStyle { size: Size::Xs, variant: Variant::Ghost, ..Default::default() };
-    let pressed = button(c, ui, id, spot, "恢复到此处", style);
+    let pressed = button(c, ui, id, spot, "Restore here", style);
     (30.0, pressed)
 }
 
@@ -168,7 +168,7 @@ pub fn context_meter(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, in
     let text = format!("{share:.0}%");
     let w = c.text_width(SMALL, &text).ceil() + 34.0;
     let r = Rect::new(if ui.rtl { x - w } else { x }, y, w, 28.0);
-    let look = ui.add(Node::new(id, Role::Button, &format!("上下文用量 {text}"), r, Behaviour::Press));
+    let look = ui.add(Node::new(id, Role::Button, &format!("Context used {text}"), r, Behaviour::Press));
     if look.glow > 0.0 {
         c.round(r, 6.0, t.muted.fade(look.glow));
     }
@@ -183,16 +183,16 @@ pub fn context_meter(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, in
     ring(c, ui, r, 6.0, look.ring);
     let amount = |n: u32| if n < 1000 { n.to_string() } else { format!("{:.1}K", n as f32 / 1000.0) };
     let total = format!("{} / {}", amount(used), amount(limit));
-    let parts = format!("输入 {} · 输出 {}", amount(input), amount(output));
-    surfaces::hover_panel(c, ui, id, r, Side::Bottom, (240.0, 96.0), "上下文用量", move |ui, c, a| {
+    let parts = format!("In {} · out {}", amount(input), amount(output));
+    surfaces::hover_panel(c, ui, id, r, Side::Bottom, (240.0, 96.0), "Context used", move |ui, c, a| {
         let t = ui.theme;
         let line = |y: f32| Rect::new(a.x + 14.0, a.y + y, a.w - 28.0, 20.0);
         label(c, ui, line(10.0), TEXT, t.foreground, &format!("{share:.1}%"));
         let w = c.text_width(SMALL, &total);
         label(c, ui, flip(ui, Rect::new(a.x + a.w - 14.0 - w, a.y + 10.0, w, 20.0), line(10.0)), SMALL, t.muted_foreground, &total);
-        display::progress(c, ui, part(id, 1), Rect::new(a.x + 14.0, a.y + 40.0, a.w - 28.0, 8.0), "已用比例", share);
+        display::progress(c, ui, part(id, 1), Rect::new(a.x + 14.0, a.y + 40.0, a.w - 28.0, 8.0), "Share used", share);
         label(c, ui, line(62.0), SMALL, t.muted_foreground, &parts);
-        ui.add(Node::new(part(id, 2), Role::Text, &format!("已用 {total}，{parts}"), line(62.0), Behaviour::Still));
+        ui.add(Node::new(part(id, 2), Role::Text, &format!("Used {total}, {parts}"), line(62.0), Behaviour::Still));
     });
     w
 }
@@ -301,7 +301,7 @@ pub fn cited(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, pieces: &[Piece<
         if ui.fired(item) {
             c.request(Request::OpenLink(url.to_string()));
         }
-        let mut node = Node::new(item, Role::Link, &format!("来源：{title}"), r, Behaviour::Press);
+        let mut node = Node::new(item, Role::Link, &format!("Source: {title}"), r, Behaviour::Press);
         node.value = Some(url.to_string());
         let look = ui.add(node);
         if look.glow > 0.0 {
@@ -309,13 +309,13 @@ pub fn cited(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, pieces: &[Piece<
         }
         ring(c, ui, r, r.h * 0.5, look.ring);
         let (title, address, quote) = (title.to_string(), url.to_string(), quote.to_string());
-        surfaces::hover_panel(c, ui, item, r, Side::Bottom, (300.0, 112.0), "引用来源", move |ui, c, a| {
+        surfaces::hover_panel(c, ui, item, r, Side::Bottom, (300.0, 112.0), "Source", move |ui, c, a| {
             let t = ui.theme;
             let line = |y: f32, h: f32| Rect::new(a.x + 14.0, a.y + y, a.w - 28.0, h);
             label(c, ui, line(10.0, 20.0), TEXT, t.foreground, &title);
             label(c, ui, line(32.0, 18.0), SMALL, t.muted_foreground, &address);
             c.paragraph(line(56.0, 48.0), SMALL, t.foreground, Default::default(), &quote);
-            ui.add(Node::new(part(item, 1), Role::Text, &format!("{title}：{quote}"), line(56.0, 48.0), Behaviour::Still));
+            ui.add(Node::new(part(item, 1), Role::Text, &format!("{title}: {quote}"), line(56.0, 48.0), Behaviour::Still));
         });
     }
     h
@@ -324,7 +324,7 @@ pub fn cited(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, pieces: &[Piece<
 // ---- Model Selector, Prompt Input ----------------------------------------------
 
 /// What the radio items of `menu` have chosen.
-fn chosen(ui: &Ui, menu: &'static [Menu]) -> &'static str {
+fn chosen<'a>(ui: &Ui, menu: &[Menu<'a>]) -> &'a str {
     let mut first = "";
     for item in menu {
         if let Menu::Radio(text, group, value) = *item {
@@ -339,13 +339,13 @@ fn chosen(ui: &Ui, menu: &'static [Menu]) -> &'static str {
     first
 }
 
-fn picker(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, name: &str, menu: &'static [Menu]) -> f32 {
+fn picker(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, name: &str, menu: &[Menu<'_>]) -> f32 {
     let t = ui.theme;
     let text = chosen(ui, menu);
     let w = c.text_width(SMALL, text).ceil() + 30.0;
     let r = Rect::new(if ui.rtl { x - w } else { x }, y, w, 28.0);
     let popup = part(id, 100);
-    let mut node = Node::new(id, Role::Button, &format!("{name}：{text}"), r, Behaviour::Open(popup));
+    let mut node = Node::new(id, Role::Button, &format!("{name}: {text}"), r, Behaviour::Open(popup));
     node.expanded = Some(ui.is_open(popup));
     let look = ui.add(node);
     if look.glow > 0.0 {
@@ -370,13 +370,13 @@ pub fn model_selector(
     id: Id,
     x: f32,
     y: f32,
-    models: &'static [Menu],
-    efforts: &'static [Menu],
+    models: &[Menu<'_>],
+    efforts: &[Menu<'_>],
 ) -> f32 {
     let along = |ui: &Ui, from: f32| if ui.rtl { x - from } else { x + from };
-    let first = picker(c, ui, part(id, 1), x, y, "模型", models);
+    let first = picker(c, ui, part(id, 1), x, y, "Model", models);
     let at = along(ui, first + 4.0);
-    let second = picker(c, ui, part(id, 2), at, y, "推理强度", efforts);
+    let second = picker(c, ui, part(id, 2), at, y, "Effort", efforts);
     first + 4.0 + second
 }
 
@@ -394,8 +394,8 @@ pub struct Prompt<'a> {
     pub files: &'a [&'a str],
     /// A reply is arriving: the send button stops it.
     pub busy: bool,
-    pub models: &'static [Menu<'static>],
-    pub efforts: &'static [Menu<'static>],
+    pub models: &'a [Menu<'a>],
+    pub efforts: &'a [Menu<'a>],
 }
 
 /// The field of the prompt, for putting text back into it.
@@ -429,7 +429,7 @@ pub fn prompt_input(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, o: Prompt
     }
     let h = prompt_height(c, ui, id, at.w, o.files.len());
     let r = Rect::new(at.x, at.y, at.w, h);
-    let entry = Entry { name: "消息", placeholder: o.placeholder, multiline: true, submit: true, ..Default::default() };
+    let entry = Entry { name: "Message", placeholder: o.placeholder, multiline: true, submit: true, ..Default::default() };
     let focused = ui.focused() == Some(field);
     forms::field_frame(c, ui, field, r, entry, focused);
     let mut y = r.y + 8.0;
@@ -449,7 +449,7 @@ pub fn prompt_input(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, o: Prompt
                 act = Some(PromptAct::Remove(i));
             }
             let spot = Rect::new(close.x, chip.y + 5.0, 18.0, 18.0);
-            let look = ui.add(Node::new(remove, Role::Button, &format!("移除 {name}"), spot, Behaviour::Press));
+            let look = ui.add(Node::new(remove, Role::Button, &format!("Remove {name}"), spot, Behaviour::Press));
             if look.glow > 0.0 {
                 c.round(spot, 4.0, t.muted.fade(look.glow));
             }
@@ -462,14 +462,14 @@ pub fn prompt_input(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, o: Prompt
     let bottom = r.y + h - 36.0;
     forms::editable(c, ui, field, Rect::new(r.x + 12.0, y, r.w - 24.0, bottom - y - 2.0), entry, Vec::new());
     let clip_at = flip(ui, Rect::new(r.x + 8.0, bottom, 28.0, 28.0), r);
-    if mark_button(c, ui, attach, clip_at, "添加附件", Icon::Paperclip, None) {
+    if mark_button(c, ui, attach, clip_at, "Attach files", Icon::Paperclip, None) {
         act = Some(PromptAct::Attach);
     }
     let from = if ui.rtl { r.x + r.w - 40.0 } else { r.x + 40.0 };
     model_selector(c, ui, part(id, 3), from, bottom, o.models, o.efforts);
     let go = flip(ui, Rect::new(r.x + r.w - 40.0, bottom - 2.0, 32.0, 30.0), r);
     let idle = !o.busy && ui.text(field).trim().is_empty() && o.files.is_empty();
-    let mut node = Node::new(send, Role::Button, if o.busy { "停止" } else { "发送" }, go, Behaviour::Press);
+    let mut node = Node::new(send, Role::Button, if o.busy { "Stop" } else { "Send" }, go, Behaviour::Press);
     node.disabled = idle;
     let look = ui.add(node);
     let style = ButtonStyle { disabled: idle, icon: (!o.busy).then_some(Icon::ArrowUp), ..Default::default() };
@@ -515,7 +515,7 @@ pub fn thread(
     c.outline(at, t.radius, 1.0, t.background, t.border);
     let offset = ui.region(id, view, content);
     ui.set_number(latest, offset);
-    let look = ui.add(Node::new(id, Role::Group, "对话", at, Behaviour::Press));
+    let look = ui.add(Node::new(id, Role::Group, "Conversation", at, Behaviour::Press));
     ui.sought = None;
     let mut measured = (0.0, 0.0);
     let fade = ScrollFade::END.edges(offset, content, view.h);
@@ -545,7 +545,7 @@ pub fn thread(
         ui.ghost |= !away;
         ui.arriving(c, p, 0.0, 10.0, |ui, c| {
             let r = Rect::new(at.x + at.w * 0.5 - 16.0, at.y + at.h - 40.0, 32.0, 32.0);
-            let look = ui.add(Node::new(jump, Role::Button, "回到底部", r, Behaviour::Press));
+            let look = ui.add(Node::new(jump, Role::Button, "Scroll to the end", r, Behaviour::Press));
             let style = ButtonStyle { variant: Variant::Outline, icon: Some(Icon::ArrowDown), ..Default::default() };
             forms::face(c, ui, r, "", style, look);
         });

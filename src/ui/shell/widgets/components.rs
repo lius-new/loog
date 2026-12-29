@@ -3,6 +3,7 @@
 //! does with them goes back to it.
 
 use super::form;
+use super::agent;
 use super::nav;
 use super::popup;
 use loog_extension_host::components::{
@@ -110,6 +111,33 @@ pub(super) fn size(canvas: &mut Canvas<'_>, component: &Component, drawn: Option
         | C::HoverCard { .. }
         | C::Tooltip { .. }
         | C::Toast { .. } => popup::size(canvas, component),
+        C::MessageScroller { .. }
+        | C::Chat { .. }
+        | C::AiMessage { .. }
+        | C::Questionnaire { .. }
+        | C::ChainOfThought { .. }
+        | C::Checkpoint { .. }
+        | C::Confirmation { .. }
+        | C::Context { .. }
+        | C::FileTree { .. }
+        | C::InlineCitation { .. }
+        | C::ModelSelector { .. }
+        | C::PromptInput { .. }
+        | C::Plan { .. }
+        | C::Queue { .. }
+        | C::Reasoning { .. }
+        | C::Sources { .. }
+        | C::StackTrace { .. }
+        | C::Subagent { .. }
+        | C::Suggestion { .. }
+        | C::Task { .. }
+        | C::Terminal { .. }
+        | C::TestResults { .. }
+        | C::Tool { .. }
+        | C::Shimmer { .. }
+        | C::ScrollFade { .. }
+        | C::FadeBox { .. }
+        | C::Direction { .. } => agent::size(component, drawn),
         _ => form::size(canvas, component),
     }
 }
@@ -321,6 +349,33 @@ pub(super) fn draw(
         | C::HoverCard { .. }
         | C::Tooltip { .. }
         | C::Toast { .. } => done = popup::draw(canvas, ui, id, r, component),
+        C::MessageScroller { .. }
+        | C::Chat { .. }
+        | C::AiMessage { .. }
+        | C::Questionnaire { .. }
+        | C::ChainOfThought { .. }
+        | C::Checkpoint { .. }
+        | C::Confirmation { .. }
+        | C::Context { .. }
+        | C::FileTree { .. }
+        | C::InlineCitation { .. }
+        | C::ModelSelector { .. }
+        | C::PromptInput { .. }
+        | C::Plan { .. }
+        | C::Queue { .. }
+        | C::Reasoning { .. }
+        | C::Sources { .. }
+        | C::StackTrace { .. }
+        | C::Subagent { .. }
+        | C::Suggestion { .. }
+        | C::Task { .. }
+        | C::Terminal { .. }
+        | C::TestResults { .. }
+        | C::Tool { .. }
+        | C::Shimmer { .. }
+        | C::ScrollFade { .. }
+        | C::FadeBox { .. }
+        | C::Direction { .. } => (done, used) = agent::draw(canvas, ui, id, r, component),
         _ => done = form::draw(canvas, ui, id, r, component),
     }
     (done, used)

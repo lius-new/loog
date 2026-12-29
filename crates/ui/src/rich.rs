@@ -202,7 +202,7 @@ pub fn markdown(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, w: f32,
                 }
                 code.push(line);
             }
-            let title = if language.is_empty() { "代码" } else { language };
+            let title = if language.is_empty() { "Code" } else { language };
             let code = code.join("\n");
             let o = Code { title, source: &code, first_line: 0, highlight: &[], diff: false, most: 12 };
             at += chat::code_block(c, ui, part(id, 1000 + n), Rect::new(x, at, w, 0.0), o) + 8.0;

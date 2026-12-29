@@ -1838,13 +1838,13 @@ fn goal_c53_scroll_area() {
     assert!(end > 800.0);
     b.key(Key::Home);
     assert_eq!(offset(&b, "版本列表"), 0.0);
-    let (tx, ty) = b.node("版本列表的滚动条").rect.center();
+    let (tx, ty) = b.node("版本列表 scrollbar").rect.center();
     b.drag((tx, ty), (tx, ty + 400.0));
     assert_eq!(offset(&b, "版本列表"), end, "the bar drags to the end");
     b.tab_to("图片行");
     b.key(Key::Right);
     assert_eq!(offset(&b, "图片行"), 40.0);
-    let (tx, ty) = b.node("图片行的滚动条").rect.center();
+    let (tx, ty) = b.node("图片行 scrollbar").rect.center();
     b.drag((tx, ty), (tx + 40.0, ty));
     assert!(offset(&b, "图片行") > 80.0);
 }
@@ -2019,23 +2019,23 @@ fn goal_c63_message() {
 fn goal_c64_message_scroller() {
     let mut b = Bench::open("Message Scroller");
     assert!(b.has("第 11 条消息") && !b.has("第 0 条消息"), "starts at the newest");
-    assert!(!b.has("回到底部"));
+    assert!(!b.has("Scroll to the end"));
     b.click("收到新消息");
     assert!(b.has("第 12 条消息"), "and follows");
-    let (x, y) = b.node("消息记录").rect.center();
+    let (x, y) = b.node("Messages").rect.center();
     b.send(Event::Wheel { x, y, delta: -2.0 });
-    assert!(b.has("回到底部"));
+    assert!(b.has("Scroll to the end"));
     let held = b.node("第 8 条消息").rect.y;
     b.click("收到新消息");
     assert_eq!(b.node("第 8 条消息").rect.y, held, "scrolled away, it stays put");
     b.click("加载更早消息");
     assert_eq!(b.node("第 8 条消息").rect.y, held, "history arrives above without moving it");
-    b.click("回到底部");
-    assert!(b.has("第 13 条消息") && !b.has("回到底部"));
+    b.click("Scroll to the end");
+    assert!(b.has("第 13 条消息") && !b.has("Scroll to the end"));
     b.click("跳到第 3 条");
-    let top = b.node("消息记录").rect.y;
+    let top = b.node("Messages").rect.y;
     assert!(b.node("第 3 条消息").rect.y - top < 20.0);
-    b.tab_to("消息记录");
+    b.tab_to("Messages");
     b.key(Key::Home);
     assert!(b.has("第 -5 条消息"));
     b.key(Key::End);
@@ -2047,32 +2047,32 @@ fn goal_c65_questionnaire() {
     let mut b = Bench::open("Questionnaire");
     let survey = id("survey");
     let answer = |b: &Bench, i: usize| loog_ui::chat::answer(&b.app.ui, id("survey"), i, &pages::chat::QUESTIONS[i]);
-    b.click("下一步");
-    assert!(b.has("请先回答这一题"));
+    b.click("Next");
+    assert!(b.has("Answer this one first"));
     assert_eq!(b.focused(), "Windows");
     b.key(Key::Char('2'));
     assert_eq!(answer(&b, 0), "macOS");
-    assert!(!b.has("请先回答这一题"));
-    b.click("下一步");
-    assert_eq!(b.access("第 2 题，共 3 题").value.as_deref(), Some("67%"));
+    assert!(!b.has("Answer this one first"));
+    b.click("Next");
+    assert_eq!(b.access("Question 2 of 3").value.as_deref(), Some("67%"));
     b.key(Key::Char('1'));
     b.click("耗电");
-    assert_eq!(answer(&b, 1), "内存、耗电");
-    b.click("上一步");
+    assert_eq!(answer(&b, 1), "内存, 耗电");
+    b.click("Back");
     assert_eq!(b.access("macOS").checked, Some(true), "going back keeps the answer");
-    b.tab_to("下一步");
+    b.tab_to("Next");
     b.key(Key::Enter);
-    b.tab_to("下一步");
+    b.tab_to("Next");
     b.key(Key::Enter);
     b.write("更省一点");
     assert_eq!(answer(&b, 2), "更省一点");
-    b.click("提交");
+    b.click("Submit");
     assert!(b.app.ui.flag(part(survey, 3)));
-    b.click("重新填写");
-    assert!(b.has("第 1 题，共 3 题"));
-    b.click("下一步");
-    b.click("下一步");
-    b.click("跳过");
+    b.click("Start over");
+    assert!(b.has("Question 1 of 3"));
+    b.click("Next");
+    b.click("Next");
+    b.click("Skip");
     assert!(b.app.ui.flag(part(survey, 3)));
     assert_eq!(answer(&b, 2), "", "a skipped question has no answer");
 }
@@ -2139,16 +2139,16 @@ fn ai_chain_of_thought_opens_step_by_step() {
 fn ai_reasoning_follows_the_stream_until_the_person_chooses() {
     let mut b = Bench::open("Reasoning");
     b.click("重放");
-    assert_eq!(b.access("思考中").expanded, Some(true), "open while thinking");
+    assert_eq!(b.access("Thinking").expanded, Some(true), "open while thinking");
     b.pass(5.0);
     b.pass(1.0);
-    assert_eq!(b.access("已思考").expanded, Some(false), "closed when done");
-    b.click("已思考");
+    assert_eq!(b.access("Thought").expanded, Some(false), "closed when done");
+    b.click("Thought");
     b.pass(1.0);
     b.click("重放");
     b.pass(5.0);
     b.pass(1.0);
-    assert_eq!(b.access("已思考").expanded, Some(true), "the person opened it");
+    assert_eq!(b.access("Thought").expanded, Some(true), "the person opened it");
     assert!(b.still_for_good());
 }
 
@@ -2156,15 +2156,15 @@ fn ai_reasoning_follows_the_stream_until_the_person_chooses() {
 fn ai_chat_streams_a_reply_to_what_is_sent() {
     let mut b = Bench::open("Chat");
     b.click("能快多少？");
-    assert!(b.has("停止"), "a reply is arriving");
+    assert!(b.has("Stop"), "a reply is arriving");
     assert!(!b.still_for_good());
     b.pass(10.0);
     b.pass(1.0);
     b.pass(1.0);
-    assert!(b.has("发送") && !b.has("停止"));
+    assert!(b.has("Send") && !b.has("Stop"));
     assert_eq!(b.text("chat.sent"), "能快多少？");
     assert!(b.still_for_good());
-    b.click("消息");
+    b.click("Message");
     b.write("第一行");
     b.chord(Key::Enter, Modifiers { shift: true, ..Default::default() });
     b.write("第二行");
@@ -2178,7 +2178,7 @@ fn ai_chat_streams_a_reply_to_what_is_sent() {
 fn ai_checkpoint_drops_the_turns_after_it() {
     let mut b = Bench::open("Checkpoint");
     assert!(b.has("还有 3 轮"));
-    let first = b.app.ui.nodes().iter().find(|n| n.name == "恢复到此处").expect("one").id;
+    let first = b.app.ui.nodes().iter().find(|n| n.name == "Restore here").expect("one").id;
     b.click_id(first);
     b.pass(1.0);
     assert!(b.has("还有 1 轮") && !b.has("检查点 2"));
@@ -2189,35 +2189,35 @@ fn ai_checkpoint_drops_the_turns_after_it() {
 #[test]
 fn ai_confirmation_and_tool_wait_for_an_answer() {
     let mut b = Bench::open("Confirmation");
-    b.click("批准");
-    assert!(b.has("正在运行 清理构建目录"));
+    b.click("Approve");
+    assert!(b.has("Running 清理构建目录"));
     b.pass(3.0);
     b.pass(1.0);
-    assert!(b.has("已运行 清理构建目录"));
+    assert!(b.has("Ran 清理构建目录"));
     b.click("再问一次");
-    b.click("拒绝");
-    assert!(b.has("已拒绝 清理构建目录"));
+    b.click("Deny");
+    assert!(b.has("Denied 清理构建目录"));
 
     let mut b = Bench::open("Tool");
-    assert_eq!(b.access("运行 pnpm -v 失败").value.as_deref(), Some("出错"));
-    b.click("已运行 node -v");
+    assert_eq!(b.access("Running pnpm -v failed").value.as_deref(), Some("failed"));
+    b.click("Ran node -v");
     b.pass(1.0);
     assert!(b.has("node -v && npm -v"));
-    b.click("批准");
+    b.click("Approve");
     b.pass(3.0);
     b.pass(1.0);
-    assert!(b.has("已运行 npm install -g pnpm"));
+    assert!(b.has("Ran npm install -g pnpm"));
 }
 
 #[test]
 fn ai_context_shows_the_numbers_on_hover() {
     let mut b = Bench::open("Context");
-    b.hover("上下文用量 21%");
+    b.hover("Context used 21%");
     b.pass(1.0);
     b.pass(1.0);
-    assert!(b.has("已用 42.3K / 200.0K，输入 38.2K · 输出 4.1K"));
+    assert!(b.has("Used 42.3K / 200.0K, In 38.2K · out 4.1K"));
     b.click("再聊一轮");
-    assert!(b.has("上下文用量 28%"));
+    assert!(b.has("Context used 28%"));
 }
 
 #[test]
@@ -2237,11 +2237,11 @@ fn ai_file_tree_opens_files_and_closes_folders() {
 #[test]
 fn ai_inline_citation_shows_its_source() {
     let mut b = Bench::open("Inline Citation");
-    b.hover("来源：Suspense");
+    b.hover("Source: Suspense");
     b.pass(1.0);
     b.pass(1.0);
-    assert!(b.has("引用来源"));
-    b.click("来源：Suspense");
+    assert!(b.has("Source"));
+    b.click("Source: Suspense");
     let asked = std::mem::take(&mut b.asked);
     assert!(matches!(&asked[..], [loog_render::desktop::Request::OpenLink(a)] if a.contains("react.dev")));
 }
@@ -2249,27 +2249,27 @@ fn ai_inline_citation_shows_its_source() {
 #[test]
 fn ai_message_actions_work() {
     let mut b = Bench::open("AI Message");
-    b.click("复制");
+    b.click("Copy");
     // The code block has a copy button of its own, above this one.
     assert!(b.copied.as_deref().is_some_and(|t| t.contains("DialogContent")));
-    b.click("有帮助");
-    assert_eq!(b.access("有帮助").checked, Some(true));
-    b.click("没帮助");
-    assert_eq!(b.access("有帮助").checked, Some(false), "one rating takes the other back");
-    b.click("重新生成");
+    b.click("Helpful");
+    assert_eq!(b.access("Helpful").checked, Some(true));
+    b.click("Not helpful");
+    assert_eq!(b.access("Helpful").checked, Some(false), "one rating takes the other back");
+    b.click("Regenerate");
     assert_eq!(b.number("msg.version"), 1.0);
-    b.click("编辑");
+    b.click("Edit");
     assert!(b.text("msg.field").starts_with("装一个 Dialog"));
 }
 
 #[test]
 fn ai_model_selector_picks_from_its_menus() {
     let mut b = Bench::open("Model Selector");
-    b.click("模型：Sonnet 5.6");
+    b.click("Model: Sonnet 5.6");
     b.pass(1.0);
     b.click("Opus 5.6");
     b.pass(1.0);
-    b.click("推理强度：中");
+    b.click("Effort: 中");
     b.pass(1.0);
     b.click("高");
     b.pass(1.0);
@@ -2279,12 +2279,12 @@ fn ai_model_selector_picks_from_its_menus() {
 #[test]
 fn ai_plan_task_and_queue_show_progress() {
     let mut b = Bench::open("Plan");
-    assert!(b.has("计划：已完成 2/4"));
-    assert_eq!(b.access("跑类型检查").value.as_deref(), Some("等待"));
+    assert!(b.has("Plan: 2/4 done"));
+    assert_eq!(b.access("跑类型检查").value.as_deref(), Some("waiting"));
     b.click("重放");
     b.pass(6.0);
     b.pass(1.0);
-    assert!(b.has("计划：已完成 4/4"));
+    assert!(b.has("Plan: 4/4 done"));
     assert!(b.still_for_good());
 
     let mut b = Bench::open("Task");
@@ -2306,13 +2306,13 @@ fn ai_plan_task_and_queue_show_progress() {
 #[test]
 fn ai_prompt_input_sends_text_and_drops_files() {
     let mut b = Bench::open("Prompt Input");
-    b.click("移除 截图.png");
+    b.click("Remove 截图.png");
     b.pass(1.0);
-    assert!(!b.has("移除 截图.png"));
-    b.click("添加附件");
+    assert!(!b.has("Remove 截图.png"));
+    b.click("Attach files");
     let asked = std::mem::take(&mut b.asked);
     assert!(matches!(&asked[..], [loog_render::desktop::Request::OpenFile { tag: pages::ATTACH, .. }]));
-    b.click("消息");
+    b.click("Message");
     b.write("你好");
     b.key(Key::Enter);
     assert!(b.has("发出：你好（0 个附件）"));
@@ -2321,9 +2321,9 @@ fn ai_prompt_input_sends_text_and_drops_files() {
 #[test]
 fn ai_sources_and_stack_trace_lead_somewhere() {
     let mut b = Bench::open("Sources");
-    b.click("引用了 3 个来源");
+    b.click("Used 3 sources");
     b.pass(1.0);
-    b.click("Install Astro（在浏览器中打开）");
+    b.click("Install Astro (opens in the browser)");
     let asked = std::mem::take(&mut b.asked);
     assert!(matches!(&asked[..], [loog_render::desktop::Request::OpenLink(a)] if a.contains("astro.build")));
 
@@ -2338,22 +2338,22 @@ fn ai_sources_and_stack_trace_lead_somewhere() {
 #[test]
 fn ai_subagent_terminal_and_test_results_fold() {
     let mut b = Bench::open("Subagent");
-    b.click("已运行调研代理");
+    b.click("Ran 调研代理");
     b.pass(1.0);
     assert!(b.has("搜索了缓存配置") && b.has("Haiku 5.5"));
 
     let mut b = Bench::open("Terminal");
-    assert_eq!(b.access("已运行 pnpm build").expanded, Some(false));
+    assert_eq!(b.access("Ran pnpm build").expanded, Some(false));
     b.click("重放");
-    assert!(b.has("正在运行 pnpm build"));
+    assert!(b.has("Running pnpm build"));
     b.pass(1.5);
     b.pass(1.0);
     b.pass(3.0);
     b.pass(1.0);
-    assert_eq!(b.access("已运行 pnpm build").expanded, Some(true), "it opened with the output and stays so");
+    assert_eq!(b.access("Ran pnpm build").expanded, Some(true), "it opened with the output and stays so");
 
     let mut b = Bench::open("Test Results");
-    assert_eq!(b.access("payment.test.ts").value.as_deref(), Some("出错"));
+    assert_eq!(b.access("payment.test.ts").value.as_deref(), Some("failed"));
     assert_eq!(b.access("payment.test.ts").expanded, Some(true));
     assert_eq!(b.access("cart.test.ts").expanded, Some(false));
     b.click("cart.test.ts");

@@ -28,10 +28,10 @@ pub enum Status {
 impl Status {
     fn said(self) -> &'static str {
         match self {
-            Status::Done => "完成",
-            Status::Running => "进行中",
-            Status::Error => "出错",
-            Status::Waiting => "等待",
+            Status::Done => "done",
+            Status::Running => "running",
+            Status::Error => "failed",
+            Status::Waiting => "waiting",
         }
     }
 
@@ -226,10 +226,10 @@ pub fn host(url: &str) -> &str {
 /// height.
 pub fn reasoning(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, text: &str, running: bool, seconds: f32) -> f32 {
     let t = ui.theme;
-    let note = if seconds > 0.0 { format!("{seconds:.0} 秒") } else { String::new() };
+    let note = if seconds > 0.0 { format!("{seconds:.0} s") } else { String::new() };
     let l = Line {
         icon: Some(Icon::Sparkle),
-        title: if running { "思考中" } else { "已思考" },
+        title: if running { "Thinking" } else { "Thought" },
         note: &note,
         status: if running { Status::Running } else { Status::Done },
         open: running,
@@ -283,7 +283,7 @@ pub fn chain_of_thought(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, title
 pub fn plan(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, description: &str, steps: &[(&str, Status)]) -> f32 {
     let t = ui.theme;
     let done = steps.iter().filter(|s| s.1 == Status::Done).count();
-    let title = format!("计划：已完成 {done}/{}", steps.len());
+    let title = format!("Plan: {done}/{} done", steps.len());
     let status = match Status::of(steps.iter().map(|s| s.1)) {
         Status::Waiting => Status::Done,
         status => status,
@@ -342,7 +342,7 @@ pub struct Todo<'a> {
 pub fn queue(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, todos: &[Todo<'_>]) -> f32 {
     let t = ui.theme;
     let mut y = at.y;
-    for (section, name, finished) in [(0, "待办", false), (1, "已完成", true)] {
+    for (section, name, finished) in [(0, "To do", false), (1, "Done", true)] {
         let inside: Vec<(usize, &Todo<'_>)> =
             todos.iter().enumerate().filter(|(_, todo)| (todo.status == Status::Done) == finished).collect();
         let note = inside.len().to_string();
@@ -371,7 +371,7 @@ pub fn queue(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, todos: &[Todo<'_
 /// The links a reply was built from: `(title, address)`.
 pub fn sources(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, links: &[(&str, &str)]) -> f32 {
     let t = ui.theme;
-    let title = format!("引用了 {} 个来源", links.len());
+    let title = format!("Used {} sources", links.len());
     let l = Line { icon: Some(Icon::Globe), title: &title, ..Default::default() };
     fold(c, ui, id, at, l, |ui, c, r| {
         for (i, &(title, url)) in links.iter().enumerate() {
@@ -383,7 +383,7 @@ pub fn sources(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, links: &[(&str
             let row = Rect::new(r.x, r.y + i as f32 * 26.0, r.w, 24.0);
             let wide = (c.text_width(TEXT, title) + 24.0).min(row.w);
             let area = flip(ui, Rect::new(row.x, row.y, wide, row.h), row);
-            let mut node = Node::new(item, Role::Link, &format!("{title}（在浏览器中打开）"), area, Behaviour::Press);
+            let mut node = Node::new(item, Role::Link, &format!("{title} (opens in the browser)"), area, Behaviour::Press);
             node.value = Some(url.to_string());
             let look = ui.add(node);
             let (mark, words) = lead(ui, area, 14.0, 8.0);
@@ -443,7 +443,7 @@ pub fn stack_trace(
         }
         let theirs = frames.iter().filter(|f| f.library).count();
         if theirs > 0 {
-            let title = format!("依赖内部的 {theirs} 帧");
+            let title = format!("{theirs} frames in dependencies");
             let line = Line { icon: Some(Icon::Folder), title: &title, ..Default::default() };
             y += fold(c, ui, part(id, 3), Rect::new(r.x, y, r.w, 0.0), line, |ui, c, r| {
                 let mut used = 0.0;
@@ -483,12 +483,12 @@ pub fn subagent(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, o: Subagent<'
     let t = ui.theme;
     let status = if o.running { Status::Running } else { Status::of(o.calls.iter().map(|s| s.2)) };
     let verb = match status {
-        Status::Running => "正在运行",
-        Status::Error => "运行失败：",
-        _ => "已运行",
+        Status::Running => "Running",
+        Status::Error => "Failed:",
+        _ => "Ran",
     };
-    let title = format!("{verb}{}", o.name);
-    let note = if o.seconds > 0.0 { format!("{:.0} 秒", o.seconds) } else { String::new() };
+    let title = format!("{verb} {}", o.name);
+    let note = if o.seconds > 0.0 { format!("{:.0} s", o.seconds) } else { String::new() };
     let l = Line { icon: Some(Icon::Bot), title: &title, note: &note, status, open: o.running };
     fold(c, ui, id, at, l, |ui, c, r| {
         let mut y = r.y + words(c, ui, part(id, 2), r.x, r.y, r.w, t.muted_foreground, o.task) + 6.0;
@@ -510,9 +510,9 @@ pub fn subagent(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, o: Subagent<'
 /// A command and its output; `exit` is none while it runs.
 pub fn terminal(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, command: &str, output: &str, exit: Option<i32>) -> f32 {
     let (title, status) = match exit {
-        None => (format!("正在运行 {command}"), Status::Running),
-        Some(0) => (format!("已运行 {command}"), Status::Done),
-        Some(code) => (format!("{command} 退出码 {code}"), Status::Error),
+        None => (format!("Running {command}"), Status::Running),
+        Some(0) => (format!("Ran {command}"), Status::Done),
+        Some(code) => (format!("{command} exited with {code}"), Status::Error),
     };
     let l = Line { icon: Some(Icon::Terminal), title: &title, status, ..Default::default() };
     if output.is_empty() {
@@ -523,7 +523,7 @@ pub fn terminal(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, command: &str
         ui.set_number(part(id, 0), 1.0);
     }
     fold(c, ui, id, at, l, |ui, c, r| {
-        let o = Code { title: "输出", source: output, first_line: 0, highlight: &[], diff: false, most: 8 };
+        let o = Code { title: "Output", source: output, first_line: 0, highlight: &[], diff: false, most: 8 };
         chat::code_block(c, ui, part(id, 2), Rect::new(r.x, r.y, r.w, 0.0), o)
     })
 }
@@ -547,8 +547,8 @@ pub fn test_results(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, suites: &
     let failed = suites.iter().flat_map(|s| s.tests).filter(|t| !t.error.is_empty()).count();
     let passed = suites.iter().map(|s| s.tests.len()).sum::<usize>() - failed;
     let status = if failed > 0 { Status::Error } else { Status::Done };
-    let note = format!("{passed} 项通过，{failed} 项失败");
-    let title = if failed > 0 { "测试有失败" } else { "测试通过" };
+    let note = format!("{passed} passed, {failed} failed");
+    let title = if failed > 0 { "Tests failed" } else { "Tests passed" };
     let l = Line { icon: None, title, note: &note, status, open: failed > 0 };
     fold(c, ui, id, at, l, |ui, c, r| {
         let mut y = r.y;
@@ -618,8 +618,8 @@ pub fn confirmation(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, title: &s
     let style = |variant| ButtonStyle { size: Size::Sm, variant, ..Default::default() };
     let at_deny = flip(ui, Rect::new(rest.x + rest.w - 156.0, r.y + 15.0, 72.0, 30.0), rest);
     let at_approve = flip(ui, Rect::new(rest.x + rest.w - 76.0, r.y + 15.0, 76.0, 30.0), rest);
-    let no = button(c, ui, deny, at_deny, "拒绝", style(Variant::Outline));
-    let yes = button(c, ui, approve, at_approve, "批准", style(Variant::Default));
+    let no = button(c, ui, deny, at_deny, "Deny", style(Variant::Outline));
+    let yes = button(c, ui, approve, at_approve, "Approve", style(Variant::Default));
     let answer = if yes { Some(true) } else { no.then_some(false) };
     (60.0, answer)
 }
@@ -629,13 +629,13 @@ pub fn confirmation(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, title: &s
 pub fn tool(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, o: Tool<'_>) -> (f32, Option<bool>) {
     let t = ui.theme;
     if o.state == ToolState::Asking {
-        return confirmation(c, ui, part(id, 3), at, &format!("允许运行 {} 吗？", o.what), o.input);
+        return confirmation(c, ui, part(id, 3), at, &format!("Allow running {}?", o.what), o.input);
     }
     let (title, status) = match o.state {
-        ToolState::Running => (format!("正在运行 {}", o.what), Status::Running),
-        ToolState::Done => (format!("已运行 {}", o.what), Status::Done),
-        ToolState::Failed => (format!("运行 {} 失败", o.what), Status::Error),
-        ToolState::Denied => (format!("已拒绝 {}", o.what), Status::Waiting),
+        ToolState::Running => (format!("Running {}", o.what), Status::Running),
+        ToolState::Done => (format!("Ran {}", o.what), Status::Done),
+        ToolState::Failed => (format!("Running {} failed", o.what), Status::Error),
+        ToolState::Denied => (format!("Denied {}", o.what), Status::Waiting),
         ToolState::Asking => unreachable!(),
     };
     let l = Line { icon: Some(Icon::Wrench), title: &title, status, ..Default::default() };
@@ -648,7 +648,7 @@ pub fn tool(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, o: Tool<'_>) -> (
         if !o.input.is_empty() {
             y += c.font(Font::MONO, |c| words(c, ui, part(id, 2), r.x, y, r.w, t.muted_foreground, o.input)) + 6.0;
         }
-        let name = if o.state == ToolState::Failed { "错误" } else { "输出" };
+        let name = if o.state == ToolState::Failed { "Error" } else { "Output" };
         let code = Code { title: name, source: o.output, first_line: 0, highlight: &[], diff: false, most: 8 };
         y += chat::code_block(c, ui, part(id, 4), Rect::new(r.x, y, r.w, 0.0), code);
         y - r.y

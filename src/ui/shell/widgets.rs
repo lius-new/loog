@@ -18,6 +18,7 @@ use loog_render::{Font, Image, ImageStyle};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod agent;
 mod components;
 mod form;
 mod nav;

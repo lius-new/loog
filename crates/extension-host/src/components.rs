@@ -238,6 +238,150 @@ pub struct DataRow {
     pub amount: f32,
 }
 
+/// How far a step of some work has got.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Status {
+    #[default]
+    Done,
+    Running,
+    Error,
+    Waiting,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToolState {
+    /// Waits for the person to allow it.
+    Asking,
+    Running,
+    #[default]
+    Done,
+    Failed,
+    Denied,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Activity {
+    pub title: String,
+    #[serde(default)]
+    pub detail: String,
+    #[serde(default)]
+    pub status: Status,
+    #[serde(default)]
+    pub sources: Vec<String>,
+    #[serde(default)]
+    pub icon: Option<Mark>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Turn {
+    pub text: String,
+    /// The person's own.
+    #[serde(default)]
+    pub mine: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AskKind {
+    #[default]
+    One,
+    Many,
+    Text,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Question {
+    pub title: String,
+    #[serde(default)]
+    pub kind: AskKind,
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub optional: bool,
+}
+
+/// A file, or with `children` a folder.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileNode {
+    pub name: String,
+    #[serde(default)]
+    pub children: Option<Vec<FileNode>>,
+}
+
+/// Words, or with a `url` a source cited among them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Piece {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub quote: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    #[serde(default)]
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StackFrame {
+    pub call: String,
+    pub place: String,
+    /// Not the person's own code.
+    #[serde(default)]
+    pub library: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Case {
+    pub name: String,
+    /// Empty when it passed.
+    #[serde(default)]
+    pub error: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Suite {
+    pub file: String,
+    pub tests: Vec<Case>,
+}
+
+/// Which ends of a scrolling view fade.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Ends {
+    #[default]
+    Both,
+    Start,
+    End,
+    None,
+}
+
+/// The files of a tree, if it is shallow and small enough to draw.
+fn files(nodes: &[FileNode], depth: usize) -> Option<usize> {
+    nodes.iter().try_fold(0, |total, node| match &node.children {
+        Some(children) if depth < 8 => Some(total + 1 + files(children, depth + 1)?),
+        Some(_) => None,
+        None => Some(total + 1),
+    })
+}
+
 /// Which side of the window a panel comes from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -887,6 +1031,163 @@ pub enum Component {
         #[serde(default)]
         action: String,
     },
+    // Conversations, and what an agent did in one.
+    MessageScroller {
+        messages: Vec<Turn>,
+    },
+    Chat {
+        turns: Vec<Turn>,
+    },
+    AiMessage {
+        prompt: String,
+        reply: String,
+    },
+    Questionnaire {
+        questions: Vec<Question>,
+    },
+    ChainOfThought {
+        title: String,
+        steps: Vec<Activity>,
+    },
+    Checkpoint {
+        text: String,
+    },
+    Confirmation {
+        title: String,
+        #[serde(default)]
+        detail: String,
+    },
+    Context {
+        #[serde(default)]
+        input: u32,
+        #[serde(default)]
+        output: u32,
+        limit: u32,
+    },
+    FileTree {
+        entries: Vec<FileNode>,
+        /// The path of the file chosen.
+        #[serde(default)]
+        selected: String,
+    },
+    InlineCitation {
+        pieces: Vec<Piece>,
+    },
+    ModelSelector {
+        models: Vec<String>,
+        efforts: Vec<String>,
+        #[serde(default)]
+        model: usize,
+        #[serde(default)]
+        effort: usize,
+    },
+    PromptInput {
+        #[serde(default)]
+        placeholder: String,
+        #[serde(default)]
+        files: Vec<String>,
+        #[serde(default)]
+        busy: bool,
+        models: Vec<String>,
+        efforts: Vec<String>,
+        #[serde(default)]
+        model: usize,
+        #[serde(default)]
+        effort: usize,
+    },
+    Plan {
+        #[serde(default)]
+        description: String,
+        steps: Vec<Activity>,
+    },
+    Queue {
+        items: Vec<Activity>,
+    },
+    Reasoning {
+        text: String,
+        #[serde(default)]
+        running: bool,
+        #[serde(default)]
+        seconds: f32,
+    },
+    Sources {
+        links: Vec<Source>,
+    },
+    StackTrace {
+        summary: String,
+        error: String,
+        frames: Vec<StackFrame>,
+    },
+    Subagent {
+        title: String,
+        task: String,
+        #[serde(default)]
+        model: String,
+        #[serde(default)]
+        tools: Vec<String>,
+        #[serde(default)]
+        seconds: f32,
+        #[serde(default)]
+        calls: Vec<Activity>,
+        #[serde(default)]
+        result: String,
+        #[serde(default)]
+        running: bool,
+    },
+    Suggestion {
+        prompts: Vec<String>,
+    },
+    Task {
+        doing: String,
+        did: String,
+        failed: String,
+        #[serde(default)]
+        working: bool,
+        #[serde(default)]
+        steps: Vec<Activity>,
+    },
+    Terminal {
+        command: String,
+        #[serde(default)]
+        output: String,
+        /// None while it runs.
+        #[serde(default)]
+        exit: Option<i32>,
+    },
+    TestResults {
+        suites: Vec<Suite>,
+    },
+    Tool {
+        title: String,
+        #[serde(default)]
+        input: String,
+        #[serde(default)]
+        output: String,
+        #[serde(default)]
+        state: ToolState,
+    },
+    // Effects.
+    Shimmer {
+        text: String,
+    },
+    ScrollFade {
+        lines: Vec<String>,
+        #[serde(default)]
+        ends: Ends,
+    },
+    FadeBox {
+        lines: Vec<String>,
+        #[serde(default)]
+        still: bool,
+    },
+    /// A sample laid out in one reading direction or the other.
+    Direction {
+        #[serde(default)]
+        rtl: bool,
+        text: String,
+        #[serde(default)]
+        value: f32,
+    },
 }
 
 fn first() -> usize {
@@ -1027,6 +1328,24 @@ impl Component {
             {
                 Err("at most 12 lines and 3 actions")
             }
+            Self::Questionnaire { questions }
+                if questions.is_empty()
+                    || questions.len() > 16
+                    || questions.iter().any(|q| q.kind != AskKind::Text && !(1..=9).contains(&q.options.len())) =>
+            {
+                Err("1 to 16 questions, a choice having 1 to 9 options")
+            }
+            Self::ModelSelector { models, efforts, model, effort }
+            | Self::PromptInput { models, efforts, model, effort, .. }
+                if models.len() > 32 || efforts.len() > 32 || *model >= models.len() || *effort >= efforts.len() =>
+            {
+                Err("name up to 32 models and efforts, and choose one of each")
+            }
+            Self::FileTree { entries, .. } if files(entries, 0).is_none_or(|count| count > 500) => {
+                Err("a file tree holds up to 500 entries, nested at most 8 deep")
+            }
+            Self::Context { limit: 0, .. } => Err("limit must be positive"),
+            Self::Direction { value, .. } if !(0.0..=100.0).contains(value) => Err("value must be between 0 and 100"),
             _ => Ok(()),
         }
     }

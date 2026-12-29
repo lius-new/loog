@@ -516,7 +516,7 @@ pub fn message_scroller(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, messag
     } else if rising < 1.0 && ui.flag(follow) {
         drawn = (offset - heights.last().copied().unwrap_or(0.0) * (1.0 - rising)).max(0.0);
     }
-    let look = ui.add(Node::new(id, Role::Group, "消息记录", r, Behaviour::Press));
+    let look = ui.add(Node::new(id, Role::Group, "Messages", r, Behaviour::Press));
     // As shadcn's message scroller: only the end fades.
     let fade = ScrollFade::END.edges(drawn, content, view.h);
     ui.faded(c, view, false, fade, |ui, c| {
@@ -542,7 +542,7 @@ pub fn message_scroller(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, messag
         ui.ghost |= !away;
         ui.arriving(c, p, 0.0, 10.0, |ui, c| {
             let at = Rect::new(r.x + r.w * 0.5 - 16.0, r.y + r.h - 40.0, 32.0, 32.0);
-            let look = ui.add(Node::new(jump, Role::Button, "回到底部", at, Behaviour::Press));
+            let look = ui.add(Node::new(jump, Role::Button, "Scroll to the end", at, Behaviour::Press));
             let style = ButtonStyle { variant: Variant::Outline, icon: Some(Icon::ArrowDown), ..Default::default() };
             forms::face(c, ui, at, "", style, look);
         });
@@ -558,16 +558,16 @@ pub fn scroll_to_message(ui: &mut Ui, scroller: Id, number: i32) {
 // ---- C65 Questionnaire ------------------------------------------------------------------
 
 #[derive(Clone, Copy)]
-pub enum Ask {
-    One(&'static [&'static str]),
-    Many(&'static [&'static str]),
+pub enum Ask<'a> {
+    One(&'a [&'a str]),
+    Many(&'a [&'a str]),
     Text,
 }
 
 #[derive(Clone, Copy)]
-pub struct Question {
-    pub title: &'static str,
-    pub ask: Ask,
+pub struct Question<'a> {
+    pub title: &'a str,
+    pub ask: Ask<'a>,
     pub optional: bool,
 }
 
@@ -578,7 +578,7 @@ pub fn answer(ui: &Ui, id: Id, i: usize, q: &Question) -> String {
     match q.ask {
         Ask::One(options) => n.checked_sub(1).and_then(|i| options.get(i as usize)).map_or(String::new(), |s| s.to_string()),
         Ask::Many(options) => {
-            options.iter().enumerate().filter(|(i, _)| n & (1 << i) != 0).map(|(_, s)| *s).collect::<Vec<_>>().join("、")
+            options.iter().enumerate().filter(|(i, _)| n & (1 << i) != 0).map(|(_, s)| *s).collect::<Vec<_>>().join(", ")
         }
         Ask::Text => ui.text(store).trim().to_string(),
     }
@@ -586,7 +586,7 @@ pub fn answer(ui: &Ui, id: Id, i: usize, q: &Question) -> String {
 
 /// One question at a time, with progress, checking and number-key shortcuts.
 /// Returns \`true\` once sent.
-pub fn questionnaire(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, questions: &'static [Question]) -> bool {
+pub fn questionnaire(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, questions: &[Question<'_>]) -> bool {
     let t = ui.theme;
     let (step, missing, done) = (part(id, 1), part(id, 2), part(id, 3));
     let (back, skip, next, again) = (part(id, 4), part(id, 5), part(id, 6), part(id, 7));
@@ -626,21 +626,21 @@ pub fn questionnaire(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, questions
     }
     ui.set_number(step, at as f32);
     c.outline(r, t.radius, 1.0, t.card, t.border);
-    ui.add(Node::new(id, Role::Group, "问卷", r, Behaviour::Still));
+    ui.add(Node::new(id, Role::Group, "Questionnaire", r, Behaviour::Still));
     let inner = r.inset(18.0);
     if ui.flag(done) {
-        centered(c, Rect::new(inner.x, inner.y, inner.w, 30.0), 16.0, t.foreground, "已提交，感谢填写");
+        centered(c, Rect::new(inner.x, inner.y, inner.w, 30.0), 16.0, t.foreground, "Sent. Thank you.");
         for (i, q) in questions.iter().enumerate() {
-            let text = format!("{}：{}", q.title, answer(ui, id, i, q));
+            let text = format!("{}: {}", q.title, answer(ui, id, i, q));
             label(c, ui, Rect::new(inner.x, inner.y + 40.0 + i as f32 * 24.0, inner.w, 22.0), SMALL, t.muted_foreground, &text);
         }
         let style = ButtonStyle { size: Size::Sm, variant: Variant::Outline, ..Default::default() };
-        button(c, ui, again, Rect::new(inner.x, inner.y + inner.h - 30.0, 90.0, 30.0), "重新填写", style);
+        button(c, ui, again, Rect::new(inner.x, inner.y + inner.h - 30.0, 90.0, 30.0), "Start over", style);
         return true;
     }
     let q = &questions[at];
     let progress = (at + 1) as f32 / questions.len() as f32 * 100.0;
-    let name = format!("第 {} 题，共 {} 题", at + 1, questions.len());
+    let name = format!("Question {} of {}", at + 1, questions.len());
     display::progress(c, ui, part(id, 8), Rect::new(inner.x, inner.y, inner.w, 30.0), &name, progress);
     let (p, way) = ui.changed(step, at as f32, PANEL);
     let way = if ui.rtl { -way } else { way };
@@ -651,17 +651,17 @@ pub fn questionnaire(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, questions
     }
     if ui.flag(missing) {
         let at = Rect::new(inner.x, inner.y + inner.h - 56.0, inner.w, 18.0);
-        ui.add(Node::new(part(id, 10), Role::Text, "请先回答这一题", at, Behaviour::Still));
+        ui.add(Node::new(part(id, 10), Role::Text, "Answer this one first", at, Behaviour::Still));
         let p = ui.fade(part(id, 10), channel::SHOW, true, MOVE);
-        ui.arriving(c, p, 0.0, -6.0, |ui, c| label(c, ui, at, SMALL, t.destructive, "请先回答这一题"));
+        ui.arriving(c, p, 0.0, -6.0, |ui, c| label(c, ui, at, SMALL, t.destructive, "Answer this one first"));
     }
     let y = inner.y + inner.h - 32.0;
     let style = ButtonStyle { size: Size::Sm, variant: Variant::Outline, ..Default::default() };
-    button(c, ui, back, flip(ui, Rect::new(inner.x, y, 76.0, 30.0), inner), "上一步", ButtonStyle { disabled: at == 0, ..style });
+    button(c, ui, back, flip(ui, Rect::new(inner.x, y, 76.0, 30.0), inner), "Back", ButtonStyle { disabled: at == 0, ..style });
     if q.optional {
-        button(c, ui, skip, flip(ui, Rect::new(inner.x + inner.w - 162.0, y, 76.0, 30.0), inner), "跳过", style);
+        button(c, ui, skip, flip(ui, Rect::new(inner.x + inner.w - 162.0, y, 76.0, 30.0), inner), "Skip", style);
     }
-    let text = if at + 1 == questions.len() { "提交" } else { "下一步" };
+    let text = if at + 1 == questions.len() { "Submit" } else { "Next" };
     let primary = ButtonStyle { size: Size::Sm, ..Default::default() };
     button(c, ui, next, flip(ui, Rect::new(inner.x + inner.w - 76.0, y, 76.0, 30.0), inner), text, primary);
     false
@@ -672,7 +672,7 @@ pub fn questionnaire(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, questions
 fn question(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, store: Id, inner: Rect, q: &Question, missing: Id, arrived: bool) {
     let t = ui.theme;
     ui.add(Node::new(part(id, 9), Role::Group, q.title, Rect::new(inner.x, inner.y + 40.0, inner.w, 24.0), Behaviour::Still));
-    let title = if q.optional { format!("{}（可选）", q.title) } else { q.title.to_string() };
+    let title = if q.optional { format!("{} (optional)", q.title) } else { q.title.to_string() };
     label(c, ui, Rect::new(inner.x, inner.y + 40.0, inner.w, 24.0), 16.0, t.foreground, &title);
     let options = match q.ask {
         Ask::One(o) | Ask::Many(o) => o,
@@ -709,7 +709,7 @@ fn question(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, store: Id, inner: Rect, q: 
         ring(c, ui, row, 6.0, look.ring);
     }
     if matches!(q.ask, Ask::Text) {
-        let entry = Entry { name: q.title, placeholder: "请填写…", invalid: ui.flag(missing), ..Default::default() };
+        let entry = Entry { name: q.title, placeholder: "Your answer…", invalid: ui.flag(missing), ..Default::default() };
         forms::textarea(c, ui, store, Rect::new(inner.x, inner.y + 72.0, inner.w, 70.0), entry);
         if arrived {
             ui.set_focus(store);
