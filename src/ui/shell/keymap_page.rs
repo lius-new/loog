@@ -128,7 +128,6 @@ fn shortcuts(keymap: &Keymap) -> Vec<Shortcut> {
             };
             let action = match bound {
                 Action::ActivateItem(index) => format!("{} {index}", meta.name),
-                Action::VimKeys(keys) => format!("{} {}", meta.name, keys.keys()),
                 Action::RunExtension(command) | Action::ExtensionKey(command) => {
                     format!("{} {}", meta.name, command.id())
                 }

@@ -25,8 +25,8 @@
 
 Saving writes a snapshot on a background worker, including encoding and disk
 flushes. The unsaved marker clears only after a successful write; edits made
-while saving remain unsaved. Repeated saves run in order. Save-and-close and
-Vim `:wq` wait for completion, and a failed save keeps the file open.
+while saving remain unsaved. Repeated saves run in order. Save-and-close waits
+for completion, and a failed save keeps the file open.
 
 ## Sessions
 
@@ -75,8 +75,7 @@ Which language a file has comes from its name, or from the
 
 ## Large files
 
-Large documents use plain text rendering and suppress automatic Vim match
-highlighting. Long lines are rendered in horizontal viewport slices, without
+Large documents use plain text rendering. Long lines are rendered in horizontal viewport slices, without
 truncating the file; sparse Unicode indexes keep cursor lookup local. Line
 widths, dirty-state checks, syntax colors and text layouts are cached.
 
@@ -175,7 +174,7 @@ start is the selection endpoint. Each command is one undo step.
 
 The actions editor.move_line_up/Down, editor.duplicate_line_up/Down,
 editor.delete_line and editor.toggle_comment can be rebound in keymap.json.
-They apply in source Editor contexts, including explicit bindings in Vim;
+They apply in source Editor contexts;
 terminal, preview and text-diff views keep their own contexts.
 
 ## Reading aids
@@ -217,7 +216,6 @@ the user's and project's language overrides and the per-document toggle. The
 built-in plain-text language wraps by default. Wrapping never inserts line breaks. Arrows, Home/End, selection, mouse
 hits, scrolling, source cards and IME use the same displayed-row map. At a wrap
 boundary the caret can remain at the previous row's end or the next row's start.
-Vim's logical-line motions retain their normal meaning.
 
 Documents over 1 MiB or 100,000 displayed rows use the existing horizontal-scroll
 view to bound reflow memory and work. The status preference is retained. Display
@@ -239,9 +237,7 @@ line visible. Every selection of several cursors folds its own lines. The fold h
 the same arrow, inline label and expansion rules as any other fold. It exists only
 while it is collapsed: opening it removes it, and folding the same header again
 never shows lines a larger fold of it hid. The context menu has the same Fold
-Selection item, enabled while a selection spans two lines. In Vim, `zf{motion}`
-folds the lines the motion covers (`zfj`, `zf2j`, `zfip`) and `zf` on a visual
-selection folds the lines it covers.
+Selection item, enabled while a selection spans two lines.
 
 Ranges come from the current Tree-sitter tree, with a debounced LSP fallback. A
 document of a language that neither has answered for is folded by its indentation:
@@ -308,35 +304,10 @@ all selections. Automatic completion and on-type formatting pause during multipl
 cursor editing. Manually requesting completion keeps only the primary cursor, so
 completion edits and snippet tab stops have an explicit target. Adding a cursor
 ends a snippet session and cancels its pending completion list. Saving/formatting
-maps all selections through the resulting document edits. Vim's normal-mode
-bindings retain their meaning. Explicit extra-cursor commands enter Insert mode
-when Vim is enabled.
+maps all selections through the resulting document edits.
 
-## Vim and editor enhancements
+## Language server annotations
 
-Supported commands, options, the `vimrc` file and key mappings are listed in
-[Vim mode](vim.md). Vim uses the same editor preferences and editing rules. Insert mode supports
-automatic delimiter pairs, generated-closer skipping, pair deletion and wrapping
-an IDE selection. Composition commits and pasted text stay literal, including
-when replayed with a count, a macro or the dot command. Replace mode overwrites
-text with its usual backspace restoration.
-
-| Feature | Vim behavior |
-| --- | --- |
-| Indentation | Enter, Tab, Shift+Tab, o/O and >>/<< use the configured indentation and language rules |
-| Line endings | Newlines and register pastes use LF/CRLF preferences; status-bar conversion and :w use the same buffer and encoding |
-| Line operations | Alt+Up/Down, Shift+Alt+Up/Down, delete-line and comment shortcuts work in Normal, Visual and Insert modes; Visual ranges include their last selected row |
-| Reading aids | Bracket matching, indentation guides and whitespace display use the same settings in every mode |
-| Soft wrap | Alt+Z toggles wrapping; j/k retain logical-line movement and gj/gk move by displayed rows; page and screen motions use displayed geometry |
-| Folding | zc/zo close/open a region and zM/zR close/open all regions; zf{motion} and visual zf fold the lines covered; j/k skip folded lines and jumps reveal hidden targets |
-| Multiple cursors | Ctrl+Alt+Up/Down, Alt+click and Shift+Alt+drag enter Insert mode; Ctrl/Cmd+D selects occurrences there; Visual Block I/A edits its eligible lines immediately |
-| Language services | Completion and snippet tab stops work in Insert mode; manual completion enters it; Escape ends the snippet and cancels outstanding completion when leaving Insert |
-
-Normal-mode Ctrl+D keeps Vim's half-page movement. An explicit IDE line command
-is an independent undo step, and subsequent typing starts a fresh insert group.
-Escape ends a multiple-cursor insert at its primary cursor. Save formatting maps
-all selections; undo during Insert restores them and subsequent typing remains
-repeatable. Core editing and display features also work without a language server.
-
+Core editing and display features work without a language server.
 Server-provided annotations refresh when a provider becomes ready, registers new
 capabilities or restarts, even when the text and caret stay unchanged.

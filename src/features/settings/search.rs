@@ -250,18 +250,17 @@ mod tests {
     fn area_and_changed_filters_combine() {
         let mut settings = Settings::default();
         assert!(keys("@changed", &settings).is_empty());
-        registry::find("vim.enabled")
+        registry::find("git_inline_blame")
             .unwrap()
             .set(&mut settings, Value::Bool(true));
         registry::find("terminal_cursor_blink")
             .unwrap()
             .set(&mut settings, Value::Bool(false));
-        assert_eq!(
-            keys("@changed", &settings),
-            ["vim.enabled", "terminal_cursor_blink"]
-        );
+        let changed = keys("@changed", &settings);
+        assert_eq!(changed.len(), 2);
+        assert!(changed.contains(&"git_inline_blame") && changed.contains(&"terminal_cursor_blink"));
         assert_eq!(keys("@changed #term", &settings), ["terminal_cursor_blink"]);
-        assert!(keys("#term vim", &settings).is_empty());
+        assert!(keys("#term blame", &settings).is_empty());
         assert!(
             keys("#code", &settings)
                 .iter()
@@ -272,10 +271,10 @@ mod tests {
     #[test]
     fn state_filters_pick_switches_and_recent_changes() {
         let mut settings = Settings::default();
-        let vim = registry::find("vim.enabled").unwrap();
-        assert_eq!(vim.get(&settings), Value::Bool(false));
-        assert!(!keys("@on", &settings).contains(&"vim.enabled"));
-        assert!(keys("@off", &settings).contains(&"vim.enabled"));
+        let blame = registry::find("git_inline_blame").unwrap();
+        assert_eq!(blame.get(&settings), Value::Bool(false));
+        assert!(!keys("@on", &settings).contains(&"git_inline_blame"));
+        assert!(keys("@off", &settings).contains(&"git_inline_blame"));
         assert!(keys("@on @off", &settings).is_empty(), "no switch is both");
         assert!(
             keys("@off", &settings)
@@ -283,9 +282,9 @@ mod tests {
                 .all(|key| matches!(registry::find(key).unwrap().kind, Kind::Switch)),
             "only switches have a state"
         );
-        vim.set(&mut settings, Value::Bool(true));
-        assert!(keys("@on", &settings).contains(&"vim.enabled"));
-        assert_eq!(keys("@on @changed", &settings), ["vim.enabled"]);
+        blame.set(&mut settings, Value::Bool(true));
+        assert!(keys("@on", &settings).contains(&"git_inline_blame"));
+        assert_eq!(keys("@on @changed", &settings), ["git_inline_blame"]);
 
         let wrap = registry::find("editor.soft_wrap").unwrap();
         let Value::Bool(was) = wrap.get(&settings) else {
@@ -301,8 +300,8 @@ mod tests {
             .collect()
         };
         assert_eq!(
-            find_recent(&["editor.soft_wrap", "vim.enabled", "terminal_cursor_blink"]),
-            ["editor.soft_wrap", "vim.enabled"],
+            find_recent(&["editor.soft_wrap", "git_inline_blame", "terminal_cursor_blink"]),
+            ["editor.soft_wrap", "git_inline_blame"],
             "latest first, only what is still changed"
         );
         assert!(find_recent(&[]).is_empty());

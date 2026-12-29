@@ -134,9 +134,6 @@ impl<'a> EditorMut<'a> {
         self.install_selections(*self.selection, extra);
         self
     }
-    pub fn supports_secondary(&self) -> bool {
-        self.secondary.is_some()
-    }
     pub fn has_secondary(&self) -> bool {
         self.secondary.as_ref().is_some_and(|s| !s.is_empty())
     }
@@ -267,9 +264,6 @@ impl<'a> EditorMut<'a> {
     }
 
     /// Keep a display column for the next vertical move.
-    pub fn set_wrap_affinity(&mut self, affinity: Assoc) {
-        self.selection.wrap_affinity = affinity;
-    }
     pub fn set_preferred_column(&mut self, column: Option<usize>) {
         self.selection.preferred_column = column;
     }

@@ -510,26 +510,26 @@ mod tests {
 
     #[test]
     fn replacing_a_value_keeps_comments_and_other_members() {
-        let text = "// header\n{\n  // the theme\n  \"theme\": \"ember\", // inline\n  \"vim\": { \"enabled\": true }\n}\n";
+        let text = "// header\n{\n  // the theme\n  \"theme\": \"ember\", // inline\n  \"git\": { \"enabled\": true }\n}\n";
         let edited = set(text, &["theme"], Some(&json!("aura-dark"))).unwrap();
         assert_eq!(
             edited,
-            "// header\n{\n  // the theme\n  \"theme\": \"aura-dark\", // inline\n  \"vim\": { \"enabled\": true }\n}\n"
+            "// header\n{\n  // the theme\n  \"theme\": \"aura-dark\", // inline\n  \"git\": { \"enabled\": true }\n}\n"
         );
     }
 
     #[test]
     fn nested_values_are_edited_in_place() {
-        let text = "{\n  \"vim\": {\n    \"enabled\": true\n  }\n}\n";
-        let edited = set(text, &["vim", "smart_case"], Some(&json!(true))).unwrap();
+        let text = "{\n  \"git\": {\n    \"enabled\": true\n  }\n}\n";
+        let edited = set(text, &["git","smart_case"], Some(&json!(true))).unwrap();
         assert_eq!(
             edited,
-            "{\n  \"vim\": {\n    \"enabled\": true,\n    \"smart_case\": true\n  }\n}\n"
+            "{\n  \"git\": {\n    \"enabled\": true,\n    \"smart_case\": true\n  }\n}\n"
         );
-        let edited = set(&edited, &["vim", "enabled"], None).unwrap();
+        let edited = set(&edited, &["git","enabled"], None).unwrap();
         assert_eq!(
             edited,
-            "{\n  \"vim\": {\n    \"smart_case\": true\n  }\n}\n"
+            "{\n  \"git\": {\n    \"smart_case\": true\n  }\n}\n"
         );
     }
 
@@ -588,7 +588,7 @@ mod tests {
 
     #[test]
     fn a_parent_of_the_wrong_type_is_replaced() {
-        let edited = set("{\"vim\": true}", &["vim", "enabled"], Some(&json!(true))).unwrap();
-        assert_eq!(parse(&edited), json!({"vim": {"enabled": true}}));
+        let edited = set("{\"git\": true}", &["git","enabled"], Some(&json!(true))).unwrap();
+        assert_eq!(parse(&edited), json!({"git": {"enabled": true}}));
     }
 }

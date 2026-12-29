@@ -10,8 +10,8 @@ use crate::app::multicursor;
 use crate::domain::pane_layout::Direction;
 use crate::features::keys::actions::Action as A;
 use crate::features::keys::active;
-use crate::features::keys::focus_path::{focus_path, switches, ContextFacts};
-use crate::features::keys::rules::Env;
+use crate::features::keys::focus_path::{focus_path, ContextFacts};
+use crate::features::keys::rules::{Env, Switches};
 use crate::features::keys::session::PENDING_TIMEOUT;
 use crate::features::keys::chord::Keystroke;
 use loog_extension_host::PaletteTrigger;
@@ -37,7 +37,6 @@ impl Shell {
                 .active_path()
                 .and_then(|p| p.extension())
                 .map(|e| e.to_string_lossy().into_owned()),
-            vim_mode: "normal",
             trust: false,
             highlight_menu: false,
             language_services_menu: self.language_panel,
@@ -60,7 +59,6 @@ impl Shell {
             // The find bar belongs to the editor: its shortcuts work there too.
             editor: matches!(self.focus, Focus::Text | Focus::Find | Focus::Replace)
                 && self.workspace.active_editor().is_some(),
-            vim_active: false,
             menu: self.popup.is_some(),
             popup: false,
             snippet: false,
@@ -74,7 +72,7 @@ impl Shell {
     /// Feeds one keystroke to the key files; whether anything was bound to it.
     pub(super) fn stroke(&mut self, stroke: Keystroke) -> bool {
         let facts = self.facts();
-        let (path, on) = (focus_path(&facts), switches(&facts));
+        let (path, on) = (focus_path(&facts), Switches::new());
         let env = Env { path: &path, switches: &on };
         let keymap = active::current();
         // An extension hook is handed the pending keys and this one.
@@ -109,9 +107,8 @@ impl Shell {
             return false;
         }
         self.pending_keys = None;
-        let facts = self.facts();
         let keymap = active::current();
-        let replays = self.session.flush(&keymap, &switches(&facts), Some(generation));
+        let replays = self.session.flush(&keymap, &Switches::new(), Some(generation));
         for replay in &replays {
             if let Some(candidate) = replay.candidates.first() {
                 self.run(Command::Do(candidate.action));
@@ -477,14 +474,14 @@ impl Shell {
     /// The keys bound to `action` here, as they are written; empty when none are.
     pub(super) fn shortcut_of(&self, action: Action) -> String {
         let facts = self.facts();
-        let (path, on) = (focus_path(&facts), switches(&facts));
+        let (path, on) = (focus_path(&facts), Switches::new());
         let env = Env { path: &path, switches: &on };
         active::current().shortcut_for(action, &env).map(Keystroke::sequence_label).unwrap_or_default()
     }
 
     fn open_commands(&mut self) {
         let facts = self.facts();
-        let (path, on) = (focus_path(&facts), switches(&facts));
+        let (path, on) = (focus_path(&facts), Switches::new());
         let env = Env { path: &path, switches: &on };
         let keymap = active::current();
         let extensions = self.language.services.as_ref().map(|services| services.commands()).unwrap_or_default();

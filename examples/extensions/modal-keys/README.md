@@ -1,7 +1,7 @@
 # Example: Modal Keys
 
 An extension that owns input. **Modal Keys: Toggle Mode** turns a normal mode on and off; the
-status bar shows the mode. Turn Vim off first: Vim's layer sits above package layers.
+status bar shows the mode.
 
 | Normal mode | Does | Where it lives |
 | --- | --- | --- |

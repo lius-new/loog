@@ -10,12 +10,5 @@
       },
       "unbind": ["mod+y"],
     },
-    {
-      "scope": "vim",
-      "when": "vim.mode == insert",
-      "bind": {
-        "j k": { "do": "vim.keys", "with": "<Esc>" },
-      },
-    },
   ],
 }

@@ -83,8 +83,6 @@ pub struct Settings {
     pub git_diff_change_highlight: bool,
     #[serde(default)]
     pub git_tree_view: bool,
-    #[serde(default)]
-    pub vim: VimSettings,
     /// Look for new Loog releases in packaged builds.
     #[serde(default = "default_true")]
     pub check_for_updates: bool,
@@ -103,49 +101,6 @@ pub struct Settings {
     /// Behaviour common to language providers. User settings only.
     #[serde(default)]
     pub language_features: super::language::LanguageFeatures,
-}
-
-/// Preferences for Vim editing (`"vim"` in `settings.json`).
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(default)]
-pub struct VimSettings {
-    pub enabled: bool,
-    /// Yanks, deletes and puts without a register name use the system clipboard.
-    pub system_clipboard: bool,
-    pub ignore_case: bool,
-    pub smart_case: bool,
-    /// Highlight the matches of the last search.
-    pub hlsearch: bool,
-}
-
-impl Default for VimSettings {
-    fn default() -> Self {
-        loog_editor_core::vim::Options::default().into()
-    }
-}
-
-impl From<VimSettings> for loog_editor_core::vim::Options {
-    fn from(settings: VimSettings) -> Self {
-        Self {
-            enabled: settings.enabled,
-            system_clipboard: settings.system_clipboard,
-            ignore_case: settings.ignore_case,
-            smart_case: settings.smart_case,
-            hlsearch: settings.hlsearch,
-        }
-    }
-}
-
-impl From<loog_editor_core::vim::Options> for VimSettings {
-    fn from(options: loog_editor_core::vim::Options) -> Self {
-        Self {
-            enabled: options.enabled,
-            system_clipboard: options.system_clipboard,
-            ignore_case: options.ignore_case,
-            smart_case: options.smart_case,
-            hlsearch: options.hlsearch,
-        }
-    }
 }
 
 impl Default for Settings {
@@ -171,7 +126,6 @@ impl Default for Settings {
             git_split_diff: false,
             git_diff_change_highlight: true,
             git_tree_view: false,
-            vim: VimSettings::default(),
             check_for_updates: true,
             editor_font: FontSettings::EDITOR,
             terminal_font: FontSettings::TERMINAL,
@@ -531,11 +485,6 @@ mod tests {
             git_split_diff: true,
             git_diff_change_highlight: false,
             git_tree_view: true,
-            vim: VimSettings {
-                enabled: true,
-                smart_case: true,
-                ..VimSettings::default()
-            },
             check_for_updates: false,
             editor_font: FontSettings {
                 family: "Fira Code".into(),
@@ -726,7 +675,7 @@ mod file_tests {
             {
                 "theme": "test.settings.ember",
                 "terminal_font": { "size": 14 },
-                "vim": { "enabled": true, },
+                "editor": { "soft_wrap": true, },
             }"#,
         )
         .unwrap();
@@ -743,7 +692,7 @@ mod file_tests {
             settings.terminal_font.line_height,
             FontSettings::TERMINAL.line_height
         );
-        assert!(settings.vim.enabled);
+        assert!(settings.editor.soft_wrap);
         assert!(settings.smooth_caret);
     }
 
@@ -876,15 +825,12 @@ mod file_tests {
         let template = template();
         assert_eq!(parse(&template).unwrap().settings, Settings::default());
         let new = Settings {
-            vim: VimSettings {
-                enabled: true,
-                ..VimSettings::default()
-            },
+            git_tree_view: true,
             ..Settings::default()
         };
         let patched = patch(&template, &Settings::default(), &new).unwrap();
         assert!(patched.starts_with(&template[..template.len() - "{\n}\n".len()]));
-        assert!(patched.ends_with("{\n  \"vim\": {\n    \"enabled\": true\n  }\n}\n"));
+        assert!(patched.ends_with("{\n  \"git_tree_view\": true\n}\n"));
         assert_eq!(parse(&patched).unwrap().settings, new);
     }
 }

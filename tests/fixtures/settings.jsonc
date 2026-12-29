@@ -6,9 +6,5 @@
     "size": 16,
     "line_height": 200,
   },
-  "vim": {
-    "enabled": true,
-    "system_clipboard": false,
-  },
   "smooth_caret": "invalid boolean",
 }

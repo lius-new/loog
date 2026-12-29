@@ -29,7 +29,7 @@ times in a row is switched off for the session and the user is told.
 ## Design
 
 - **Input modes are key-engine facts.** A mode is a name in the key engine's context, like
-  `vim.normal` today. A layer's rules may test it with `when`. The engine, not a guest,
+  `input_mode.name`. A layer's rules may test it with `when`. The engine, not a guest,
   decides which rule matches; a hook never intercepts raw keys.
 - **A hook** is declared on a *rule*, not on the keyboard: a rule whose action is
   `extension.hook` with a hook id. When that rule matches, the host sends the key and the
@@ -66,8 +66,7 @@ it owns.
   `"scope": "input_mode", "when": "input_mode.name == 'normal'"`. Stopping or disabling the
   extension removes the scope on the next update.
 - **Where the rules live**: a package layer (`contributes.keymaps`), above Loog's bindings and
-  below Vim. The Vim layer still wins above it while Vim is on, so a mode owner is used with
-  Vim off. Vim stays built in and the default.
+  below the user's file.
 - **Disabling** the extension removes its layer and its mode; the built-in behaviour returns.
 
 Not built: the guest round-trip budget (2 ms) and the three-strikes switch-off, because with
@@ -77,11 +76,11 @@ Tests: queue, action id, manifest rules, scope matching, running-extension and g
 and mode ownership. A guest test reads the keys in order. No check in the real
 application.
 
-## P3.3: should built-in Vim move to an extension?
+## P3.3: Vim
 
-**Decision: no, not now.** The built-in Vim runs in the UI thread in microseconds and works
-before any extension host starts; an extension would add two queue crossings to every
-keystroke and make editing depend on extension startup (the JavaScript runtime alone costs
-9.2 s to compile cold). It could be reconsidered only if the measured crossing cost is far
-below one frame and a Rust guest starts before the first document opens. Revisit when P3.2
-has produced that measurement.
+**Decision (2026-12-29): the built-in Vim is removed, and Vim is to be written as an
+extension** with its own engine, so there is never a built-in and an extension
+implementation side by side. The removed code stays in git history for reference; it is not
+carried over. The application offers only generic capabilities to such an extension. The
+costs to watch are the queue crossings on every keystroke and editing that depends on the
+extension having started.

@@ -89,7 +89,7 @@ export function allowed(file, dependency) {
   const own=layer(file), root=dependency.replace('crate::','');
   if(own==='domain-verification')return ['domain','loog_editor_core','loog_text_core','loog_workspace_api','serde','serde_json'].includes(root);
   if(file.startsWith('crates/editor-core/tests/')&&root==='loog_editor_core')return true;
-  if(own==='core')return ['identity','lexical','text','normal','commands','vim','buffer','change','editor','history','lines','selection','command','ex','ex_more','exec','insert','key','motion','object','rc','register','search','regex','unicode_segmentation','unicode_width'].includes(root);
+  if(own==='core')return ['identity','lexical','text','normal','commands','buffer','change','editor','history','lines','selection','search','unicode_segmentation','unicode_width'].includes(root);
   if(root==='loog_editor_core')return true;
   // Pure resource identities, operations and broker contracts have no IO or GUI.
   if(root==='loog_workspace_api'&&['app','domain','features','ui','infrastructure'].includes(own))return true;
@@ -127,7 +127,6 @@ export function allowed(file, dependency) {
   if(file==='src/infrastructure/launch.rs')return ['infrastructure','features','domain','std::fs'].includes(root);
   if(file==='src/infrastructure/single_instance.rs'||file.startsWith('src/infrastructure/single_instance/'))return ['infrastructure','features','domain','serde','libc','windows_sys','std::fs','std::process','std::thread'].includes(root);
   if(file==='src/infrastructure/keymap_filesystem.rs')return ['infrastructure','features','std::fs'].includes(root);
-  if(file==='src/infrastructure/vimrc_filesystem.rs')return ['infrastructure','std::fs'].includes(root);
   if(file.startsWith('src/features/settings/'))return ['features','domain','serde','serde_json'].includes(root);
   if(['src/infrastructure/settings_filesystem.rs','src/infrastructure/project_settings.rs'].includes(file))return ['infrastructure','features','domain','std::fs'].includes(root);
   if(file==='src/infrastructure/config_watcher.rs')return ['infrastructure','notify','std::fs','std::process','std::thread'].includes(root);
@@ -235,7 +234,7 @@ export function violations(sources, policy) {
 
     if(file.startsWith('src/features/keys/')) {
       if(policy.exceptions[file]||terminalStandardServices(ts)||ts.some(t=>['AppState','AppRuntime','Workspace','State','ApplicationHandle','KeyboardEvent','LogicalKey','NamedKey','KeyState','KeyModifiers','InputState','UiRect','TerminalHandle','TerminalController','TerminalRuntime','FileLoader','Child'].includes(t)))problems.push(file+': Keymap rules must be root GUI/native independent and have no exceptions');
-      if(ts.some((t,i)=>t==='super'&&ts[i+1]==='::'&&ts[i+2]==='super')||/#\s*\[\s*path\s*=/.test(source)||ts.some((t,i)=>['include','include_bytes'].includes(t)&&ts[i+1]==='!')||(ts.some((t,i)=>t==='include_str'&&ts[i+1]==='!')&&!(file==='src/features/keys/load.rs'&&source.includes('include_str!("../../../assets/keymaps/loog.json")')&&source.includes('include_str!("../../../assets/keymaps/vim.json")')||file==='src/features/keys/parity_tests.rs'&&source.includes('include_str!("tests/parity.json")'))))problems.push(file+': Keymap rules cannot include or escape to adapter sources');
+      if(ts.some((t,i)=>t==='super'&&ts[i+1]==='::'&&ts[i+2]==='super')||/#\s*\[\s*path\s*=/.test(source)||ts.some((t,i)=>['include','include_bytes'].includes(t)&&ts[i+1]==='!')||(ts.some((t,i)=>t==='include_str'&&ts[i+1]==='!')&&!(file==='src/features/keys/load.rs'&&source.includes('include_str!("../../../assets/keymaps/loog.json")')||file==='src/features/keys/parity_tests.rs'&&source.includes('include_str!("tests/parity.json")'))))problems.push(file+': Keymap rules cannot include or escape to adapter sources');
     }
     for(const [f,name,register,privateFields] of [['src/features/settings/model.rs','Model','settings_model_ownership',true],['src/features/settings/model.rs','Values','settings_values_ownership',false]])if(file===f) {
       const fields=structFields(source,name),known=Object.keys(policy[register]??{});for(const field of fields)if(!known.includes(field))problems.push(name+'.'+field+': unregistered R8 model field');for(const field of known)if(!fields.includes(field))problems.push(name+'.'+field+': stale R8 model registration');
@@ -332,7 +331,7 @@ export function violations(sources, policy) {
     if(file.startsWith('src/features/search/')&&ts.some(t=>['AppState','AppRuntime','Workspace','ApplicationHandle','InputState','UiRect'].includes(t)))problems.push(file+': Search feature must be framework/root independent');
     if(file.startsWith('src/ui/search/')&&ts.some(t=>['AppState','AppRuntime','Workspace','ApplicationHandle'].includes(t)))problems.push(file+': Search view must use projections and commands');
     if(file.startsWith('src/ui/editor/')||file==='src/ui/editor_binding.rs') {
-      if(ts.some(t=>['AppState','AppRuntime','Workspace','StateRoot','ApplicationHandle','Vim'].includes(t))||deps.some(d=>['crate::app','crate::state','crate::model','crate::git','crate::editor'].includes(d)))problems.push(file+': Editor view must use pane projections and commands');
+      if(ts.some(t=>['AppState','AppRuntime','Workspace','StateRoot','ApplicationHandle'].includes(t))||deps.some(d=>['crate::app','crate::state','crate::model','crate::git','crate::editor'].includes(d)))problems.push(file+': Editor view must use pane projections and commands');
       if(policy.exceptions[file])problems.push(file+': Editor view cannot have migration exceptions');
       if(/#\s*\[\s*path\s*=/.test(source)||ts.some((t,i)=>['include','include_str','include_bytes'].includes(t)&&ts[i+1]==='!'))problems.push(file+': Editor view cannot include root sources');
     }

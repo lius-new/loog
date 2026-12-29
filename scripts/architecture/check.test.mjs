@@ -34,9 +34,9 @@ test('domain verification cannot acquire GUI dependencies or renamed package ali
   for(const modified of [source+'loog-ui = "1"\n',source+'[build-dependencies]\nloog-ui = "1"\n',source.replace('serde = "1"','serde = { package = "loog-ui", version = "1" }')])assert.ok(verificationManifestErrors(modified).length>0);
 });
 
-test('Editor views cannot regain root state, model, Vim machinery or exceptions',()=>{
+test('Editor views cannot regain root state, model or exceptions',()=>{
   for(const file of ['src/ui/editor/view.rs','src/ui/editor/menu.rs','src/ui/editor_binding.rs']) {
-    for(const source of ['use crate::app::state::AppState;', 'use crate::model::workspace::Workspace;', 'pub struct Scene { vim: Vim }', 'use crate::state::Root as Alias;', 'include!("../../app/state.rs");']) {
+    for(const source of ['use crate::app::state::AppState;', 'use crate::model::workspace::Workspace;', 'use crate::state::Root as Alias;', 'include!("../../app/state.rs");']) {
       assert.ok(violations({[file]:source},policy()).some(e=>e.includes('Editor view')));
     }
     const p=policy();p.exceptions[file]={dependencies:['crate::state'],reason:'bad',remove_in:'R8'};

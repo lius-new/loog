@@ -112,7 +112,7 @@ mod tests {
         let mut path = FocusPath::new().global("os", "windows");
         path.push(Scope::new("workspace"));
         path.push(Scope::new("editor").with("extension", "rs"));
-        path.push(Scope::new("vim").with("mode", "normal"));
+        path.push(Scope::new("input_mode").with("name", "normal"));
         path
     }
 
@@ -121,10 +121,10 @@ mod tests {
         let path = path();
         assert_eq!(path.lookup("editor"), Some("true"));
         assert_eq!(path.lookup("terminal"), None);
-        assert_eq!(path.lookup("vim.mode"), Some("normal"));
+        assert_eq!(path.lookup("input_mode.name"), Some("normal"));
         assert_eq!(path.lookup("editor.extension"), Some("rs"));
         assert_eq!(path.lookup("os"), Some("windows"));
-        assert_eq!(path.lookup("vim.missing"), None);
+        assert_eq!(path.lookup("input_mode.missing"), None);
         assert_eq!(path.lookup("terminal.mode"), None);
     }
 
@@ -132,7 +132,7 @@ mod tests {
     fn depth_follows_the_path_order() {
         let path = path();
         assert_eq!(path.depth_of("workspace"), Some(0));
-        assert_eq!(path.depth_of("vim"), Some(2));
+        assert_eq!(path.depth_of("input_mode"), Some(2));
         assert_eq!(path.depth_of("popup"), None);
     }
 
@@ -140,7 +140,7 @@ mod tests {
     fn a_path_describes_itself() {
         assert_eq!(
             path().to_string(),
-            "workspace(os=windows) > editor(extension=rs) > vim(mode=normal)"
+            "workspace(os=windows) > editor(extension=rs) > input_mode(name=normal)"
         );
     }
 }

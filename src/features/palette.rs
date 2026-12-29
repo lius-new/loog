@@ -83,7 +83,7 @@ pub struct Hit {
 }
 
 /// Namespaces whose actions only act inside an open menu, dialog or field.
-const CONTEXT_NAMESPACES: &[&str] = &["menu", "dialog", "search", "terminal", "vim", "extension"];
+const CONTEXT_NAMESPACES: &[&str] = &["menu", "dialog", "search", "terminal", "extension"];
 
 /// Editor actions that exist to be bound to a key, not to be picked by name.
 const KEYSTROKE_ONLY: &[&str] = &[

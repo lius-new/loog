@@ -2,10 +2,10 @@
 
 Status: implemented (2026-12-21, `e22f97ef` and `1ddf5117`). The rewrite replaced
 `src/features/keymap` and its `keymap.json` format; the engine is `src/features/keys`
-(base, Vim and user layers), checked against the [parity harness](#parity-harness). Where
-the text below still says "will", read it as the specification the code follows. Extension
-layers are not implemented: no manifest field contributes a layer yet (see the
-[extension platform plan](extension-platform-plan.md), P1).
+(base, package and user layers), checked against the [parity harness](#parity-harness). Where
+the text below still says "will", read it as the specification the code follows. The
+built-in Vim and its layer were removed on 2026-12-29; where
+[Why a rewrite](#why-a-rewrite) mentions Vim, it describes the system before the rewrite.
 
 This is the specification for rewriting Loog's key binding system from scratch. It
 describes behavior and data formats; it does not describe an implementation. The
@@ -33,7 +33,7 @@ Loog:
 
 ## Goals
 
-1. Loog's own shortcuts, a Vim overlay and the user's overrides are separate **layers**
+1. Loog's own shortcuts, package shortcuts and the user's overrides are separate **layers**
    with one clear order. A key no upper layer claims falls to the layer below, and
    Loog's own shortcuts are always the last fallback.
 2. Anyone can remove or move any default shortcut.
@@ -49,7 +49,6 @@ Loog:
   over, an old file.
 - Layers that contain code. Version 1 layers are data only.
 - Importing VS Code or IDEA keymaps. The format is meant to make that possible later.
-- Remapping keys inside Vim. Vim's own key mappings stay in the `vimrc` file.
 - Input method composition and list filters. They take keys before the engine, in the
   application, as they do today.
 
@@ -61,9 +60,9 @@ Loog:
 | **Sequence** | One or more keystrokes typed in a row: `mod+k mod+s`. |
 | **Scope** | A named place the keyboard focus is in: `editor`, `terminal`, `popup`. |
 | **Focus path** | The scopes from the outermost to the focused one, as the application reports them. |
-| **Fact** | A named value the application reports, e.g. `os`, or `vim.mode`. |
+| **Fact** | A named value the application reports, e.g. `os`, or `input.field`. |
 | **Rule** | A scope and optional condition together with bindings and unbindings. |
-| **Layer** | An ordered set of rules with an identity: base, Vim, user. |
+| **Layer** | An ordered set of rules with an identity: base, package, user. |
 | **Candidate** | A binding that applies to a typed sequence now, in precedence order. |
 | **Unclaimed** | No binding claims the key. The focused element handles it. |
 
@@ -73,29 +72,26 @@ Layers are stacked. From the top:
 
 ```
 user      keymap.json in the configuration folder       always on
-vim       assets/keymaps/vim.json                       while Vim mode is on
+ext:<id>  contributed by packages                       while the package is enabled
 base      assets/keymaps/loog.json                      always on
 ```
 
 - **Base** is Loog's own default shortcuts. It is always on and complete: every action
   that can be reached from the keyboard has its Loog key here. It is the fallback for
   everything above it.
-- **Vim** is an overlay. It turns on and off with the Vim setting. It only adds to the
-  base: whatever it does not mention keeps its Loog meaning.
+- **Package layers** only add to the base: whatever they do not mention keeps its Loog
+  meaning ([Package layers](#package-layers)).
 - **User** is the user's own file, above all of them. People who are not used to a
   Loog shortcut change it here (see [Changing a shortcut](#changing-a-shortcut)).
-- A layer has an `id` and a `title`. The base and the user layer are always active. An
-  overlay is active while its **switch** is on; the application turns switches on and
-  off (`vim` follows the Vim setting). The engine treats switch names as opaque strings
-  and knows nothing about Vim.
+- A layer has an `id` and a `title`. The base and the user layer are always active. A
+  layer may name a **switch** and is then active only while that switch is on. The engine
+  treats switch names as opaque strings; the application turns none on at present.
 - In the same place, a layer above wins over every layer below it
   ([Resolution](#resolution)). That is what "the upper layer covers it, otherwise the
   layer below applies" means. A more specific place wins over a higher layer: a
-  popup's Escape stays, although the Vim layer takes Escape back from the editor.
-- A key a layer does not mention is not affected by it. The Vim layer is mostly
-  [unbindings](#rules): it takes keys back from the layers below so that Vim receives
-  them. Keys that nothing claims always go to the focused element, which for the editor
-  in Vim mode is Vim.
+  popup's Escape stays, although a higher layer takes Escape back from the editor.
+- A key a layer does not mention is not affected by it. Keys that nothing claims always
+  go to the focused element.
 - Layer files and the user file use the same rule format. The layer's identity is in a
   `layer` header that only bundled files have.
 
@@ -110,7 +106,7 @@ Every default shortcut can be changed, as in other editors:
 
 ### Future: keymap schemes
 
-Not in version 1. A **scheme** would be a layer between the base and Vim that imitates
+Not in version 1. A **scheme** would be a layer between the base and the package layers that imitates
 another editor, picked in Settings. The layer model already fits it, so adding one
 needs a new layer kind and a setting, and no change to resolution or dispatch. Two
 questions are left open on purpose, because they are easy to get wrong:
@@ -150,7 +146,7 @@ workspace
   diff          a diff is focused
   preview       an extension preview is focused (not an editor)
   editor        fact extension = file extension, lowercase
-    vim           fact mode = normal | visual | insert | replace
+    input_mode    facts owner, name: an extension's input mode
     snippet
     snippet_choice
     signature_help
@@ -178,11 +174,11 @@ A rule file is JSONC with one top-level object:
 
 ```jsonc
 {
-  "layer": { "id": "vim", "title": "Vim", "switch": "vim" },   // bundled files only
+  "layer": { "id": "loog", "title": "Loog" },                   // bundled files only
   "rules": [
     {
       "scope": "editor",                      // a name, a list of names, or "*"
-      "when": "vim.mode in [normal, visual]", // optional refinement
+      "when": "editor.extension in [rs, ts]", // optional refinement
       "bind":   { "mod+s": "editor.save",
                   "mod+k left": { "do": "pane.split", "with": "left" } },
       "unbind": ["mod+y"]
@@ -223,7 +219,7 @@ value = ident | "quoted string"
 - A missing fact makes `==` and `in` false and `!=` true.
 - Values compare exactly. Facts are reported lowercase.
 - There is no operator for ancestry. The path order and `scope` express it: a rule with
-  scope `vim` already requires being below `editor`.
+  scope `popup` already requires being below `editor`.
 - A condition that does not parse rejects its rule, with the position of the error.
 
 ## Key notation
@@ -256,12 +252,12 @@ keyboard is an action, about 185 today.
 - **Id** form is `namespace.verb_object`, lowercase with underscores:
   `editor.move_to_beginning_of_line`, `workspace.toggle_terminal`. The namespaces are
   `editor`, `workspace`, `pane`, `search`, `menu`, `terminal`, `markdown`, `dialog`,
-  `vim`, `symbols`, `preview`, `outline`, `git`, `extension`. The id of an existing
+  `symbols`, `preview`, `outline`, `git`, `extension`. The id of an existing
   action derives from its current name by changing `ns::PascalCase` to
   `ns.snake_case`; `project_symbols` becomes `symbols`.
 - **Arguments.** Three actions take one: `pane.activate` (a zero-based tab index),
-  `vim.keys` (keys in Vim notation, sent to Vim without being mapped again) and
-  `extension.run` (a command id contributed by an extension). Other actions take none;
+  `extension.run` (a command id contributed by an extension) and `extension.key` (a hook
+  id). Other actions take none;
   an argument for them is an error, as is a missing one.
 - **Ids are public.** Layer files, user files and extensions refer to them. An id never
   changes meaning, and renaming one is a breaking change that needs a release note.
@@ -299,16 +295,15 @@ Consequences the implementation must keep:
   for continuations that cannot run.
 - A rule with a condition beats a rule for the same scope without one, whatever their
   order. That is why `input` with `field == search_query` can override `input`.
-- A popup, a snippet or a peek keeps its own keys in Vim mode: they are deeper than
-  `vim`, so the Vim layer's unbindings, which are at `vim`, do not reach them.
-- To take a key back from the Vim layer, bind it in the `vim` scope: the user layer is
-  above the Vim layer there. A rule in a shallower scope, such as `workspace`, does
-  not win, because `vim` is the more specific place.
+- A popup, a snippet or a peek keeps its own keys during an extension's input mode: they
+  are deeper than `input_mode`, so rules at `input_mode` do not reach them.
+- To take a key back from a package layer, bind it in the same scope as the package did: a
+  rule in a shallower scope, such as `workspace`, does not win over a more specific place.
 
 ## Dispatch
 
 The engine keeps one session per window with one pending sequence. It does not keep
-a pending sequence per layer: a Vim prefix and a base prefix would otherwise contend for it.
+a pending sequence per layer: prefixes from two layers would otherwise contend for it.
 
 Given the pending keystrokes `P` (empty at first) and a new keystroke `k`, let
 `S = P + k`:
@@ -335,7 +330,7 @@ The application acts on the result:
 
 - **Run**: try the candidates in order. The first that reports it handled the action
   ends the dispatch. When none does, the key is unclaimed.
-- **Unclaimed**: the key belongs to the focused element, which is how Vim, text fields
+- **Unclaimed**: the key belongs to the focused element, which is how text fields
   and the terminal receive their keys.
 - **Replay**: acts as above for a keystroke typed earlier. A replay without candidates
   is delivered as typed input: a printable keystroke inserts its text, anything else
@@ -352,9 +347,9 @@ A package contributes key bindings with `contributes.keymaps`: a list of
 and declares no `layer` header; its layer is `ext:<id>` and its title is the manifest's
 `title` (1 to 64 characters), which is what the Keymap page shows as the origin.
 
-- **Position.** Above Loog's own bindings and below the Vim layer: `loog`, then package
-  layers, then `vim`, then the Vim mappings and `keymap.json`. Vim and the user still win,
-  and a package can add or take back Loog's keys but cannot take a key from the user.
+- **Position.** Above Loog's own bindings and below the user's file: `loog`, then package
+  layers, then `keymap.json`. The user still wins: a package can add or take back Loog's
+  keys but cannot take a key from the user.
 - **Order.** Packages by id, each package's layers in manifest order. Where two package
   layers bind the same key in the same place, the later one wins, as for any two layers.
 - **Always on.** A package layer has no switch. Disabling or removing the package removes
@@ -373,7 +368,6 @@ that a layer follows a setting.
 | File | Layer | Notes |
 | --- | --- | --- |
 | `assets/keymaps/loog.json` | base | Replaces `default.json`. |
-| `assets/keymaps/vim.json` | vim | The Vim takes-back list, split by mode. |
 | `keymap.json` in the configuration folder | user | Written by the user and by the Keymap page. |
 
 - Files are JSONC: comments and trailing commas are allowed.
@@ -421,7 +415,7 @@ order, so a later binding shows over an earlier one (Redo shows `mod+y`, not
 ## Diagnostics
 
 In a debug build, `LOOG_LOG_KEYS=1` prints one line per keystroke: the key, the path
-(`workspace(os=windows, surface=editor) > editor(extension=rs) > vim(mode=normal)`),
+(`workspace(os=windows, surface=editor) > editor(extension=rs) > popup`),
 the outcome, each candidate with its layer, rule position and scope, the pending
 sequence and the number of replays. The line is also what the page's explanation shows.
 
@@ -440,8 +434,8 @@ does not, except as listed in [Intended differences](#intended-differences).
 | 6 | Conditions with `&&`, `\|\|`, `!`, parentheses, `==`, `!=` | Conditions (`>` is expressed by the path) |
 | 7 | Deeper context first; user over default; later first | Resolution |
 | 8 | Disabling a default binding | `unbind` |
-| 9 | Actions with arguments: tab index, Vim keys, extension command | Actions |
-| 10 | Keys nothing claims go to the focused element; Vim takes keys back from the application bindings | Layers, Dispatch |
+| 9 | Actions with arguments: tab index, extension command | Actions |
+| 10 | Keys nothing claims go to the focused element | Layers, Dispatch |
 | 11 | JSONC, reload on save, per-entry errors, a template | Files |
 | 12 | Keymap page: list, filter, record keys | Keymap page |
 | 13 | Rebind, unbind, bind as text edits, found by meaning | Keymap page |
@@ -479,10 +473,10 @@ old code while writing the new one:
 
 1. Before the old module is removed, a temporary test in it writes a data file. For each
    row: a set of application facts (the same `ContextFacts` the application already builds
-   for both systems), whether Vim is on, a key sequence, and the result: the
+   for both systems), a key sequence, and the result: the
    outcome, the ordered `Action` variants, whether it is pending.
    - The fact sets are chosen by hand: one per scope combination that exists in the
-     application: 56.
+     application: 45 (the 56 written at first, less those that needed the built-in Vim).
    - The key sequences are every distinct sequence in the current default file, plus the
      keys nothing binds in each context, plus every prefix of a sequence.
    - A second part holds scripted sessions: typed keys with the time between them and the
@@ -497,7 +491,7 @@ old code while writing the new one:
 ## Scenarios
 
 The test vectors the engine is built against. Each runs on a small fixture keymap, or on
-`loog.json` and `vim.json` where named.
+`loog.json` where named.
 
 1. `mod+s` in `editor` runs `editor.save`; in `terminal` it is unclaimed.
 2. `escape` in `terminal` and in `input` is unclaimed although `workspace` binds it; in
@@ -509,9 +503,9 @@ The test vectors the engine is built against. Each runs on a small fixture keyma
 5. Bindings `a` and `a b`: `a` waits; after 1000 ms `a` runs. `a` then `c` runs `a`,
    then `c` goes on alone.
 6. Bindings `a`, `a b`, `a b c`: `a b x` runs the action of `a b`, then `x` is dispatched.
-7. With Vim on: `ctrl+d` in `editor` + `vim(mode=normal)` is unclaimed (Vim receives it);
-   in `vim(mode=insert)` it runs the base binding for `mod+d` on Windows and Linux.
-8. A user rule `scope: vim`, `ctrl+d` bound to an action wins over the Vim layer.
+7. An upper layer that unbinds `ctrl+d` in `editor` under `when os != macos` leaves it
+   unclaimed there; elsewhere the base binding runs.
+8. A user rule in the same scope, `ctrl+d` bound to an action, wins over that layer.
 9. `popup` is deeper than `editor`: `down` runs `menu.select_next`, not `editor.move_down`.
 10. Under `dialog › trust_prompt`, `mod+b` is unclaimed; `enter` runs `dialog.confirm`.
 11. A rule with scope `"*"` applies under a dialog and loses to every scoped rule.
@@ -526,7 +520,7 @@ The test vectors the engine is built against. Each runs on a small fixture keyma
 18. An old-format file (a top-level array) is reported, not read, not changed, and the
     previous user layer stays.
 19. `shortcut_for(editor.redo)` is `mod+y` on `loog.json`; it follows a user rebinding at once.
-20. Toggling the `vim` switch changes candidates on the next key.
+20. Toggling a layer's switch changes candidates on the next key.
 21. Moving a default shortcut from the page writes an unbinding of the old key and a
     binding of the new one; afterwards the old key is unclaimed and the new key runs the
     action.
@@ -557,7 +551,7 @@ path. The other callers change their imports only.
 1. This document, reviewed.
 2. The parity data file, generated from the old module.
 3. The core, tested against the scenarios: chord, scope, when, rules, resolve, session.
-4. The action table, `loog.json` and `vim.json`, checked by the parity harness.
+4. The action table and `loog.json`, checked by the parity harness.
 5. Loading, errors, the template, Keymap page editing, recording, labels.
 6. Switch the application over, delete `src/features/keymap/`, update `docs/settings.md`,
    `README.md` and `THIRD_PARTY_NOTICES.md`.

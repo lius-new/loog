@@ -31,7 +31,7 @@ Loog 是一款适用于 Windows、macOS 和 Linux 的桌面编辑器，界面由
 ## 功能
 
 - **编辑** — 按字素簇处理光标移动和文本编辑，支持中日韩文字、组合字符和 Emoji，
-  提供多光标、矩形选择、自动换行、代码折叠、分屏、输入法以及可选的 Vim 模式。
+  提供多光标、矩形选择、自动换行、代码折叠、分屏和输入法。
   同一文件的多个视图共享文本和撤销历史，各自保留选区与滚动位置。
   文件由后台线程加载；超大文件（包括超过 64 MiB 的文件）就地编辑，不会把全部文本读入内存，
   并以纯文本渲染。
@@ -141,11 +141,10 @@ sudo apt install build-essential \
 
 以下详细文档目前为英文。
 
-- [编辑](docs/editing.md) — 文件、会话、多光标、折叠、自动换行和 Vim
+- [编辑](docs/editing.md) — 文件、会话、多光标、折叠和自动换行
 - [文本文件编码](docs/encoding.md) — 检测、切换和保存
 - [语言与语法高亮](docs/languages.md) — 语言的来源和高亮面板
 - [设置与按键绑定](docs/settings.md) — 语言服务、格式化、主题和快捷键
-- [Vim 模式](docs/vim.md) — `vimrc` 文件、选项、键位映射、文本对象和 Ex 命令
 - [Markdown 阅读](docs/markdown.md) — 阅读模式和实时预览
 - [工作区搜索](docs/search.md)与[大纲](docs/outline.md) — 查找文本和浏览文件结构
 - [终端](docs/terminal.md) — Shell、WSL 和工作目录

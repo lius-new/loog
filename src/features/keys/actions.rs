@@ -25,8 +25,6 @@ macro_rules! actions {
             $($variant,)*
             /// `{ "do": "pane.activate", "with": 0 }`: select a tab by position.
             ActivateItem(usize),
-            /// `{ "do": "vim.keys", "with": "<Esc>" }`: send keys to Vim, unmapped.
-            VimKeys(VimKeys),
             /// `{ "do": "extension.key", "with": "vendor.name.hook" }`: send the typed keys to an extension.
             ExtensionKey(ExtensionCommand),
             /// `{ "do": "extension.run", "with": "vendor.name.command" }`.
@@ -51,11 +49,6 @@ macro_rules! actions {
                 description: "Run a command contributed by an extension",
                 takes_argument: true,
             },
-            ActionMeta {
-                name: "vim.keys",
-                description: "Send keys in Vim notation to Vim (a key mapping)",
-                takes_argument: true,
-            },
         ];
 
         fn unit_action(name: &str) -> Option<Action> {
@@ -71,7 +64,6 @@ macro_rules! actions {
                 match self {
                     $(Action::$variant => $name,)*
                     Action::ActivateItem(_) => "pane.activate",
-                    Action::VimKeys(_) => "vim.keys",
                     Action::RunExtension(_) => "extension.run",
                     Action::ExtensionKey(_) => "extension.key",
                 }
@@ -111,7 +103,6 @@ actions! {
     SelectDisplayLanguage => "workspace.select_display_language", "Choose the display language from a list";
     OpenKeymap => "workspace.open_keymap", "Open the Keymap page";
     OpenKeymapFile => "workspace.open_keymap_file", "Open the user keymap.json";
-    OpenVimConfigFile => "workspace.open_vim_config_file", "Open the user vimrc (Vim options and key mappings)";
     OpenExtensions => "workspace.open_extensions", "Open the Extensions page";
     ShowExtensions => "workspace.show_extensions", "Show the state of the installed extensions";
     ReloadExtensions => "workspace.reload_extensions", "Reload the installed extensions from disk";
@@ -302,25 +293,6 @@ impl ExtensionCommand {
     }
 }
 
-/// Keys of a `vim.keys` binding, interned so `Action` stays `Copy`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct VimKeys(usize);
-
-fn interned_keys() -> &'static std::sync::Mutex<Vec<String>> {
-    static KEYS: std::sync::OnceLock<std::sync::Mutex<Vec<String>>> = std::sync::OnceLock::new();
-    KEYS.get_or_init(Default::default)
-}
-
-impl VimKeys {
-    pub fn intern(keys: &str) -> Self {
-        Self(intern(interned_keys(), keys))
-    }
-
-    pub fn keys(self) -> String {
-        interned_keys().lock().expect("intern table lock")[self.0].clone()
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionError(pub String);
 
@@ -386,16 +358,7 @@ impl Action {
                                     .to_owned(),
                             )
                         }),
-                    ("vim.keys", Some(argument)) => argument
-                        .as_str()
-                        .filter(|keys| !keys.is_empty())
-                        .map(|keys| Action::VimKeys(VimKeys::intern(keys)))
-                        .ok_or_else(|| {
-                            ActionError(
-                                "`vim.keys` needs keys in Vim notation, e.g. \"<Esc>\"".to_owned(),
-                            )
-                        }),
-                    ("pane.activate" | "extension.run" | "vim.keys", None) => {
+                    ("pane.activate" | "extension.run", None) => {
                         Err(ActionError(format!("`{name}` needs a `with` argument")))
                     }
                     (_, Some(_)) if unit_action(name).is_some() => {
@@ -417,7 +380,6 @@ impl Action {
     pub fn to_value(self) -> Value {
         match self {
             Action::ActivateItem(index) => json!({ "do": self.name(), "with": index }),
-            Action::VimKeys(keys) => json!({ "do": self.name(), "with": keys.keys() }),
             Action::RunExtension(command) | Action::ExtensionKey(command) => {
                 json!({ "do": self.name(), "with": command.id() })
             }
@@ -536,7 +498,6 @@ mod tests {
     fn ids_round_trip_for_every_listed_action() {
         for meta in ACTIONS {
             let value = match meta.name {
-                "vim.keys" => json!({ "do": meta.name, "with": "<Esc>" }),
                 "extension.run" => json!({ "do": meta.name, "with": "example.tools.uppercase" }),
                 "extension.key" => json!({ "do": meta.name, "with": "example.tools.mode" }),
                 _ if meta.takes_argument => json!({ "do": meta.name, "with": 0 }),

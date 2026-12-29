@@ -2,9 +2,8 @@
 
 ## Configuration files
 
-User settings (`settings.json`), key bindings (`keymap.json`), Vim options and
-mappings (`vimrc`) and the saved session (`workspace.json`) live in the user
-configuration folder:
+User settings (`settings.json`), key bindings (`keymap.json`) and the saved
+session (`workspace.json`) live in the user configuration folder:
 
 | Platform | Folder |
 | --- | --- |
@@ -300,16 +299,10 @@ available value use their default or an empty string. Invalid or over-budget
 transforms preserve the input value; regular expression behavior is not fully
 compatible with ECMAScript UTF-16 semantics.
 
-In Vim's normal mode: `K` hover, `gd` definition, `gD` declaration, `gy` type
-definition, `gi` implementation, `gr` references.
-
-Vim options and key mappings are kept in a `vimrc` file in the same folder as
-`settings.json`; see [Vim mode](vim.md).
-
 ## Key bindings
 
-Shortcuts come from layers: Loog's own bindings, Vim's (when Vim mode is on),
-your Vim mappings and, on top, your `keymap.json`. The **Keymap** page
+Shortcuts come from layers: Loog's own bindings, those of extensions and, on
+top, your `keymap.json`. The **Keymap** page
 (Ctrl + K Ctrl + S, or Settings → Keyboard → Open Keymap) opens in its own tab
 and lists every action with its bindings and the layer each comes from; filter it
 by action, keystroke or scope. Rows can be rebound, switched off or reset there.
@@ -337,15 +330,14 @@ of earlier versions (a top-level array) is no longer read and must be rewritten.
 - **Keystrokes** join modifiers with `+`: `ctrl`, `alt`, `shift`, `meta`, and
   `mod` (Command on macOS, Ctrl elsewhere). Separate a sequence with spaces.
   Write the + key as `plus`; punctuation is written as typed (`mod+{`).
-- **Scopes** follow where the focus is: `workspace` (always), `editor`, `vim`,
+- **Scopes** follow where the focus is: `workspace` (always), `editor`,
   `terminal`, `input`, `menu`, `popup`, `dialog` and others; `"*"` means any. A
-  rule can add a `when` condition such as `vim.mode == normal` or `os == windows`.
+  rule can add a `when` condition such as `editor.extension == rs` or
+  `os == windows`.
 - **Precedence**: a binding in a deeper scope wins, then a higher layer, then a
-  more specific `when`, then a later entry. To override a Vim key, put your rule in
-  the `vim` scope.
+  more specific `when`, then a later entry.
 
-The built-in bindings are in [`assets/keymaps/loog.json`](../assets/keymaps/loog.json)
-and [`assets/keymaps/vim.json`](../assets/keymaps/vim.json).
+The built-in bindings are in [`assets/keymaps/loog.json`](../assets/keymaps/loog.json).
 `LOOG_LOG_KEYS=1` in a debug build prints how each keystroke resolved.
 
 ## Markdown reading

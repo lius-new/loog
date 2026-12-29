@@ -20,7 +20,6 @@ pub mod project_settings;
 pub mod settings_filesystem;
 
 pub mod keymap_filesystem;
-pub mod vimrc_filesystem;
 
 pub mod file_loader;
 pub(crate) mod file_saver;

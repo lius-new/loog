@@ -3,12 +3,11 @@ name = "loog-editor-core"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "Framework-independent text editing and Vim behaviour for Loog"
+description = "Framework-independent text editing for Loog"
 
 [features]
 diagnostics = []
 
 [dependencies]
-regex = "1"
 unicode-segmentation = "1.13"
 unicode-width = "0.2"

@@ -16,16 +16,15 @@ use crate::features::settings::jsonc::strip;
 pub const FILE_NAME: &str = "keymap.json";
 
 const LOOG: &str = include_str!("../../../assets/keymaps/loog.json");
-const VIM: &str = include_str!("../../../assets/keymaps/vim.json");
 
-pub const USER_TEMPLATE: &str = r#"// Your Loog key bindings. They apply above Loog's own and the Vim layer's.
+pub const USER_TEMPLATE: &str = r#"// Your Loog key bindings. They apply above Loog's own.
 //
 // Each rule says where its keys apply and what they do:
 //   - scope: where the focus is. One name, a list of names, or "*" for everywhere.
 //     The scopes are listed at the top of Loog's own bindings (assets/keymaps/loog.json):
-//     workspace, editor, vim, terminal, input, popup, menu, dialogs, and more.
+//     workspace, editor, terminal, input, popup, menu, dialogs, and more.
 //   - when: an optional condition on the scope, for example
-//     "vim.mode in [normal, visual]" or "editor.extension == rs".
+//     "input.field == commit_message" or "editor.extension == rs".
 //     Combine tests with &&, ||, ! and parentheses.
 //   - bind: key sequences to actions. Keys join modifiers with "+":
 //     ctrl, alt, shift, meta, and mod (Cmd on macOS, Ctrl elsewhere); a sequence
@@ -327,11 +326,6 @@ pub fn base_layer() -> Layer {
     builtin(LOOG, "loog.json")
 }
 
-/// The Vim layer.
-pub fn vim_layer() -> Layer {
-    builtin(VIM, "vim.json")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,22 +337,16 @@ mod tests {
 
     #[test]
     fn the_bundled_files_load_without_problems() {
-        for (source, name) in [(LOOG, "loog.json"), (VIM, "vim.json")] {
-            let loaded = load(source, Origin::Bundled, &VOCABULARY).unwrap();
-            assert!(loaded.problems.is_empty(), "{name}: {:?}", loaded.problems);
-            assert!(!loaded.layer.entries.is_empty());
-        }
+        let loaded = load(LOOG, Origin::Bundled, &VOCABULARY).unwrap();
+        assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
         assert_eq!(base_layer().info.id, "loog");
-        assert_eq!(vim_layer().info.switch.as_deref(), Some("vim"));
         assert!(base_layer().entries.len() > 150);
-        assert!(vim_layer().entries.len() > 30);
     }
 
     #[test]
     fn the_keymap_indexes_every_entry() {
-        let keymap = Keymap::new(vec![base_layer(), vim_layer()]);
-        let total = base_layer().entries.len() + vim_layer().entries.len();
-        assert_eq!(keymap.refs().count(), total);
+        let keymap = Keymap::new(vec![base_layer()]);
+        assert_eq!(keymap.refs().count(), base_layer().entries.len());
     }
 
     #[test]

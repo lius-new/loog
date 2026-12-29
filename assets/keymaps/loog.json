@@ -7,7 +7,7 @@
 //     input       field=text|commit_message|search_query|search_results
 //     terminal | output | markdown | diff | preview
 //     editor      extension=...
-//       vim         mode=normal|visual|insert|replace   (Vim mode is on)
+//       input_mode  owner=... name=...   (an extension's mode is on)
 //       snippet | snippet_choice | signature_help | language_peek | popup
 //     menu        an editor, Explorer, tab or Source Control menu is open
 //   dialog      (modal; workspace rules never reach through it)
@@ -16,7 +16,7 @@
 //     | language_services_menu | command_palette | branch_picker
 //
 // A deeper scope wins over a shallower one, a rule with a `when` over one without,
-// and a layer above (Vim, then your keymap.json) over this one. `unbind` takes
+// and a layer above (packages, then your keymap.json) over this one. `unbind` takes
 // keys back: the focused element receives them.
 //
 // Change a shortcut on the Keymap page (workspace.open_keymap), or by hand in

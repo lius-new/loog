@@ -382,7 +382,7 @@ pub struct HookDecl {
 }
 
 /// A layer of key bindings the package contributes. It sits above Loog's own bindings and
-/// below the Vim layer and the user's file; it declares no layer header, and its id and
+/// below the user's file; it declares no layer header, and its id and
 /// title come from here.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -17,7 +17,6 @@ pub const SCOPES: &[(&str, &[&str])] = &[
     ("diff", &[]),
     ("preview", &[]),
     ("editor", &["extension"]),
-    ("vim", &["mode"]),
     ("input_mode", &["owner", "name"]),
     ("snippet", &[]),
     ("snippet_choice", &[]),
@@ -40,9 +39,6 @@ pub const SCOPES: &[(&str, &[&str])] = &[
 
 /// Facts that are always available.
 pub const GLOBALS: &[&str] = &["os", "surface"];
-
-/// The switch that turns the Vim layer on.
-pub const VIM_SWITCH: &str = "vim";
 
 /// What key files may refer to.
 #[derive(Clone, Copy)]
@@ -83,7 +79,6 @@ impl Vocabulary {
 pub struct ContextFacts {
     pub surface: &'static str,
     pub extension: Option<String>,
-    pub vim_mode: &'static str,
     /// The question whether to trust an opened folder is showing.
     pub trust: bool,
     /// The highlight panel is open.
@@ -106,7 +101,6 @@ pub struct ContextFacts {
     /// Text is selected in the Output list.
     pub output_selection: bool,
     pub editor: bool,
-    pub vim_active: bool,
     pub menu: bool,
     /// A list is open over the code (completion, definitions, symbols).
     pub popup: bool,
@@ -193,9 +187,6 @@ pub fn focus_path(facts: &ContextFacts) -> FocusPath {
             editor = editor.with("extension", &extension.to_ascii_lowercase());
         }
         path.push(editor);
-        if facts.vim_active {
-            path.push(Scope::new("vim").with("mode", facts.vim_mode));
-        }
         if let Some((owner, name)) = &facts.input_mode {
             path.push(
                 Scope::new("input_mode")
@@ -219,15 +210,6 @@ pub fn focus_path(facts: &ContextFacts) -> FocusPath {
         path.push(Scope::new("menu"));
     }
     path
-}
-
-/// The switches that are on: the Vim layer applies while Vim drives the editor.
-pub fn switches(facts: &ContextFacts) -> Switches {
-    let mut on = Switches::new();
-    if facts.vim_active {
-        on.insert(VIM_SWITCH.to_owned());
-    }
-    on
 }
 
 /// The path of the workspace alone, for the shortcut shown beside a command
@@ -260,7 +242,6 @@ mod tests {
         ContextFacts {
             surface: "editor",
             extension: None,
-            vim_mode: "normal",
             trust: false,
             highlight_menu: false,
             language_services_menu: false,
@@ -278,7 +259,6 @@ mod tests {
             terminal: false,
             output_selection: false,
             editor: false,
-            vim_active: false,
             menu: false,
             popup: false,
             snippet: false,
@@ -302,12 +282,11 @@ mod tests {
             describe(|f| {
                 f.editor = true;
                 f.extension = Some("RS".into());
-                f.vim_active = true;
                 f.popup = true;
                 f.snippet = true;
                 f.menu = true;
             }),
-            "workspace(os=OS, surface=editor) > editor(extension=rs) > vim(mode=normal) > snippet > popup > menu"
+            "workspace(os=OS, surface=editor) > editor(extension=rs) > snippet > popup > menu"
         );
         assert_eq!(
             describe(|f| {
@@ -320,7 +299,6 @@ mod tests {
             describe(|f| {
                 f.surface = "markdown";
                 f.editor = true;
-                f.vim_active = true;
             }),
             "workspace(os=OS, surface=markdown) > markdown"
         );
@@ -347,7 +325,6 @@ mod tests {
     fn every_scope_the_path_can_hold_is_in_the_vocabulary() {
         let mut facts = blank();
         facts.editor = true;
-        facts.vim_active = true;
         facts.snippet = true;
         facts.snippet_choice = true;
         facts.signature = true;
@@ -360,9 +337,9 @@ mod tests {
         for scope in ["input", "terminal", "output", "markdown", "diff", "preview"] {
             assert!(VOCABULARY.knows_scope(scope));
         }
-        assert!(VOCABULARY.knows_name("vim.mode"));
+        assert!(VOCABULARY.knows_name("input.field"));
         assert!(VOCABULARY.knows_name("os"));
-        assert!(!VOCABULARY.knows_name("vim.nope"));
+        assert!(!VOCABULARY.knows_name("input.nope"));
         assert!(!VOCABULARY.knows_name("nope"));
     }
 

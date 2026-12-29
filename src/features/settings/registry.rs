@@ -587,46 +587,6 @@ static DEFS: &[Def] = &[
         },
     },
     switch!(
-        "vim.enabled",
-        "Vim mode",
-        "Modal editing with Vim keys.",
-        Editor,
-        "Vim",
-        vim.enabled
-    ),
-    switch!(
-        "vim.system_clipboard",
-        "Use system clipboard",
-        "Yank, delete and put without a register use the system clipboard.",
-        Editor,
-        "Vim",
-        vim.system_clipboard
-    ),
-    switch!(
-        "vim.ignore_case",
-        "Ignore case in search",
-        "Search ignores letter case.",
-        Editor,
-        "Vim",
-        vim.ignore_case
-    ),
-    switch!(
-        "vim.smart_case",
-        "Smart case",
-        "Ignore case unless the pattern has a capital letter.",
-        Editor,
-        "Vim",
-        vim.smart_case
-    ),
-    switch!(
-        "vim.hlsearch",
-        "Highlight search matches",
-        "Keep the matches of the last search highlighted.",
-        Editor,
-        "Vim",
-        vim.hlsearch
-    ),
-    switch!(
         "language_features.completion.auto",
         "Open completions while typing",
         "Off: the list opens only with Ctrl+Space.",

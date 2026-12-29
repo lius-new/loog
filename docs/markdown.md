@@ -39,7 +39,7 @@ Arrow keys move the selection by grapheme/visual line; Shift extends it.
 Home/End go to the document edges, Page Up/Down scroll, Escape clears selection,
 and Ctrl/Command+A/C select all/copy. Tab and Shift+Tab visit document links;
 Enter opens the selected link. Tab leaves the reader at the end of the links.
-Text input, paste, Vim edits and IME composition cannot edit the reading surface.
+Text input, paste and IME composition cannot edit the reading surface.
 Save still saves the shared document.
 
 Hover, completion and signature documentation use the same parser, paragraph

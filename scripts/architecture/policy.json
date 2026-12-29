@@ -183,10 +183,6 @@
       "owner": "app/state/editor",
       "migrated_in": "R3"
     },
-    "vim": {
-      "owner": "app/state/editor",
-      "migrated_in": "R3"
-    },
     "modifiers": {
       "owner": "app/state/editor",
       "migrated_in": "R3"
@@ -1243,7 +1239,6 @@
     "src/app/code_action_lightbulb_tests.rs",
     "src/app/snippet_choice_tests.rs",
     "src/app/signature_help_tests.rs",
-    "src/app/editor_vim_integration_tests.rs",
     "src/app/git_view_tests/panel_virtualization_tests/drawer_labels.rs",
     "src/app/git_view_tests/panel_virtualization_tests/tags.rs",
     "src/app/layout_visibility/drag_tests.rs",

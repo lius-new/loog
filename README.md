@@ -34,7 +34,7 @@ window.
 
 - **Editing** — grapheme-aware text editing (CJK, combining marks, emoji),
   multiple cursors, rectangular selections, soft wrap, code folding, split panes,
-  IME input and an optional Vim mode. Views of the same file share text and
+  and IME input. Views of the same file share text and
   undo history while keeping their own selection and scroll position. Files
   open on a background worker; very large files, including ones over 64 MiB,
   are edited in place without loading the whole text into memory and are drawn
@@ -166,11 +166,10 @@ the first build; no system CMake or manual Skia download is required. See
 
 ## Documentation
 
-- [Editing](docs/editing.md) — files, sessions, multiple cursors, folding, soft wrap and Vim
+- [Editing](docs/editing.md) — files, sessions, multiple cursors, folding, and soft wrap
 - [Text file encodings](docs/encoding.md) — detection, switching and saving
 - [Languages and syntax highlighting](docs/languages.md) — where languages come from and the highlight panel
 - [Settings and key bindings](docs/settings.md) — language providers, formatting, themes and shortcuts
-- [Vim mode](docs/vim.md) — the `vimrc` file, options, mappings, text objects and Ex commands
 - [Markdown reading](docs/markdown.md) — reading mode and live previews
 - [Workspace search](docs/search.md) and [Outline](docs/outline.md) — find text and navigate file structure
 - [Terminal](docs/terminal.md) — shells, WSL and working directories

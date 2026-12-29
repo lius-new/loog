@@ -75,7 +75,7 @@ fn fit_row(
     end
 }
 impl DisplayMap {
-    /// The single display-row movement rule used by ordinary and Vim input.
+    /// The single display-row movement rule every input uses.
     pub fn navigate(
         &self,
         buffer: &TextBuffer,
@@ -150,7 +150,7 @@ impl DisplayMap {
         }
         after
     }
-    /// Logical Vim j/k steps skip folds while retaining source-line columns.
+    /// Logical line steps skip folds while retaining source-line columns.
     pub fn adjacent_line(
         &self,
         buffer: &TextBuffer,

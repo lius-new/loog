@@ -479,7 +479,7 @@ fn same_keys(spelling: &str, keys: &[Keystroke]) -> bool {
 mod tests {
     use super::*;
     use crate::features::keys::focus_path::VOCABULARY;
-    use crate::features::keys::load::{Origin, USER_TEMPLATE, base_layer, load, vim_layer};
+    use crate::features::keys::load::{Origin, USER_TEMPLATE, base_layer, load};
     use crate::features::keys::rules::{Env, Switches};
     use crate::features::keys::scope::{FocusPath, Scope};
 
@@ -492,14 +492,14 @@ mod tests {
     }
 
     fn lower() -> Keymap {
-        Keymap::new(vec![base_layer(), vim_layer()])
+        Keymap::new(vec![base_layer()])
     }
 
     /// The whole stack as the application builds it, with `text` as the user's file.
     fn stack(text: &str) -> Keymap {
         let loaded = load(text, Origin::User, &VOCABULARY).expect("the file loads");
         assert!(loaded.problems.is_empty(), "{:?}\n{text}", loaded.problems);
-        Keymap::new(vec![base_layer(), vim_layer(), loaded.layer])
+        Keymap::new(vec![base_layer(), loaded.layer])
     }
 
     fn run(keymap: &Keymap, scopes: &[&str], pressed: &str) -> Option<&'static str> {
@@ -654,10 +654,10 @@ mod tests {
 
     #[test]
     fn places_compare_by_meaning() {
-        let a = Place::new(&["output", "diff"], Some("vim.mode == normal"));
-        let b = Place::new(&["diff", "output"], Some("vim.mode  ==  normal"));
+        let a = Place::new(&["output", "diff"], Some("os == windows"));
+        let b = Place::new(&["diff", "output"], Some("os  ==  windows"));
         assert_eq!(a, b);
-        assert_eq!(a.to_string(), "diff, output when vim.mode == normal");
+        assert_eq!(a.to_string(), "diff, output when os == windows");
     }
 
     #[test]

@@ -27,8 +27,8 @@ pub struct Resolution {
 }
 
 /// How an applicable entry ranks; the greater wins. The place comes first: a
-/// popup's Escape beats Vim's taking Escape back, because the popup is the more
-/// specific place. In the same place the upper layer wins, then the more
+/// popup's Escape beats an input mode taking Escape back, because the popup is the
+/// more specific place. In the same place the upper layer wins, then the more
 /// specific condition, then the later entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Rank {
@@ -266,16 +266,16 @@ mod tests {
                     &[],
                 )],
             ),
-            layer("vim", Some("vim"), &[("vim", None, &[], &["ctrl+d"])]),
+            layer("modal", Some("modal"), &[("modal", None, &[], &["ctrl+d"])]),
             layer(
                 "user",
                 None,
-                &[("vim", None, &[("ctrl+d", "editor.find")], &[])],
+                &[("modal", None, &[("ctrl+d", "editor.find")], &[])],
             ),
         ]);
         let mut switches = Switches::new();
-        switches.insert("vim".to_owned());
-        let path = path(&["workspace", "editor", "vim"]);
+        switches.insert("modal".to_owned());
+        let path = path(&["workspace", "editor", "modal"]);
         let first = |keymap: &Keymap, switches: &Switches| {
             keymap
                 .resolve(&keys("ctrl+d"), &env(&path, switches))
@@ -283,12 +283,12 @@ mod tests {
                 .first()
                 .map(|c| c.action.name())
         };
-        // The user's rule is in the Vim scope, above the Vim layer: it wins.
+        // The user's rule is in the same scope, above the switched layer: it wins.
         assert_eq!(first(&keymap, &switches), Some("editor.find"));
-        // Without it, the Vim layer takes the key back from the base.
+        // Without it, the switched layer takes the key back from the base.
         let without_user = Keymap::new(keymap.layers()[..2].to_vec());
         assert_eq!(first(&without_user, &switches), None);
-        // With Vim off the layer does not apply.
+        // With its switch off the layer does not apply.
         assert_eq!(
             first(&without_user, &Switches::new()),
             Some("editor.select_next_occurrence")
@@ -303,7 +303,7 @@ mod tests {
                 None,
                 &[("popup", None, &[("escape", "menu.cancel")], &[])],
             ),
-            layer("vim", Some("vim"), &[("vim", None, &[], &["escape"])]),
+            layer("modal", Some("modal"), &[("modal", None, &[], &["escape"])]),
             layer(
                 "user",
                 None,
@@ -316,7 +316,7 @@ mod tests {
             ),
         ]);
         let mut switches = Switches::new();
-        switches.insert("vim".to_owned());
+        switches.insert("modal".to_owned());
         let first = |scopes: &[&str]| {
             let path = path(scopes);
             keymap
@@ -325,13 +325,13 @@ mod tests {
                 .first()
                 .map(|c| c.action.name())
         };
-        // The popup is deeper than Vim: its Escape stays.
+        // The popup is deeper than the modal scope: its Escape stays.
         assert_eq!(
-            first(&["workspace", "editor", "vim", "popup"]),
+            first(&["workspace", "editor", "modal", "popup"]),
             Some("menu.cancel")
         );
-        // Vim is deeper than the user's workspace rule: the key goes to Vim.
-        assert_eq!(first(&["workspace", "editor", "vim"]), None);
+        // It is deeper than the user's workspace rule: the key is taken back.
+        assert_eq!(first(&["workspace", "editor", "modal"]), None);
         assert_eq!(
             first(&["workspace", "terminal"]),
             Some("workspace.close_overlay")
@@ -544,7 +544,7 @@ mod tests {
                     ("terminal", None, &[("ctrl+y", "terminal.paste")], &[]),
                 ],
             ),
-            layer("vim", Some("vim"), &[("vim", None, &[], &["ctrl+z"])]),
+            layer("modal", Some("modal"), &[("modal", None, &[], &["ctrl+z"])]),
             layer("user", None, &[("editor", None, &[], &["ctrl+y"])]),
         ]);
         let listed: Vec<_> = keymap
@@ -553,7 +553,7 @@ mod tests {
             .map(|at| keymap.entry(at).action.unwrap().name())
             .collect();
         // The user's unbinding covers the editor's binding but not the terminal's,
-        // and the Vim unbinding applies in a narrower scope than the binding.
+        // and the other unbinding applies in a narrower scope than the binding.
         assert_eq!(listed, ["editor.undo", "terminal.paste"]);
     }
 }

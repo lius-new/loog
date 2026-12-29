@@ -1,5 +1,5 @@
 // A layer is data: rules in the format of the user's keymap.json, without a `layer` header.
-// It sits above Loog's own bindings and below Vim and the user's file, so the user can
+// It sits above Loog's own bindings and below the user's file, so the user can
 // always override it. Actions that do not exist are reported and left out; the rest load.
 {
   "rules": [

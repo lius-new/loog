@@ -460,7 +460,7 @@ mod tests {
         let mut path = FocusPath::new().global("os", "windows");
         path.push(Scope::new("workspace"));
         path.push(Scope::new("editor").with("extension", "rs"));
-        path.push(Scope::new("vim").with("mode", mode));
+        path.push(Scope::new("modal").with("mode", mode));
         path
     }
 
@@ -474,16 +474,16 @@ mod tests {
         assert!(holds("editor", &path));
         assert!(!holds("terminal", &path));
         assert!(holds("!terminal", &path));
-        assert!(holds("editor && vim", &path));
+        assert!(holds("editor && modal", &path));
     }
 
     #[test]
     fn comparisons_read_facts() {
         let normal = path("normal");
-        assert!(holds("vim.mode == normal", &normal));
-        assert!(holds("vim.mode != insert", &normal));
-        assert!(holds("vim.mode in [normal, visual]", &normal));
-        assert!(!holds("vim.mode in [insert, replace]", &normal));
+        assert!(holds("modal.mode == normal", &normal));
+        assert!(holds("modal.mode != insert", &normal));
+        assert!(holds("modal.mode in [normal, visual]", &normal));
+        assert!(!holds("modal.mode in [insert, replace]", &normal));
         assert!(holds("os == windows", &normal));
         assert!(holds("editor.extension == \"rs\"", &normal));
     }
@@ -501,11 +501,11 @@ mod tests {
     fn operators_group_and_bind_in_the_usual_order() {
         let insert = path("insert");
         assert!(holds(
-            "vim && (vim.mode == insert || vim.mode == replace)",
+            "modal && (modal.mode == insert || modal.mode == replace)",
             &insert
         ));
         assert!(!holds("terminal && editor || popup", &insert));
-        assert!(holds("terminal && editor || vim", &insert));
+        assert!(holds("terminal && editor || modal", &insert));
         assert!(holds("!(terminal || popup)", &insert));
         assert!(holds("!!editor", &insert));
     }
@@ -531,8 +531,8 @@ mod tests {
     fn normalized_text_is_stable() {
         for (source, text) in [
             (
-                "vim.mode!=insert&&vim.mode!=replace",
-                "vim.mode != insert && vim.mode != replace",
+                "modal.mode!=insert&&modal.mode!=replace",
+                "modal.mode != insert && modal.mode != replace",
             ),
             ("a||b&&c", "a || b && c"),
             ("(a||b)&&c", "(a || b) && c"),

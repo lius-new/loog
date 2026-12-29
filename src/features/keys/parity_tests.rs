@@ -9,8 +9,8 @@ use serde_json::Value;
 
 use super::actions::{ACTIONS, Action};
 use super::chord::Keystroke;
-use super::focus_path::{ContextFacts, VIM_SWITCH, focus_path};
-use super::load::{base_layer, vim_layer};
+use super::focus_path::{ContextFacts, focus_path};
+use super::load::base_layer;
 use super::rules::{Env, Keymap, Layer, ScopeSpec, Switches};
 use super::session::{Step, dispatch, flush};
 
@@ -41,20 +41,12 @@ fn surface(name: &str) -> &'static str {
     .unwrap_or_else(|| panic!("surface {name}"))
 }
 
-fn mode(name: &str) -> &'static str {
-    ["normal", "visual", "insert", "replace"]
-        .into_iter()
-        .find(|known| *known == name)
-        .unwrap_or_else(|| panic!("mode {name}"))
-}
-
 fn facts_from(value: &Value) -> ContextFacts {
     let flag = |name: &str| value[name].as_bool().unwrap_or_else(|| panic!("{name}"));
     ContextFacts {
         input_mode: None,
         surface: surface(value["surface"].as_str().unwrap()),
         extension: value["extension"].as_str().map(str::to_owned),
-        vim_mode: mode(value["vim_mode"].as_str().unwrap()),
         trust: flag("trust"),
         highlight_menu: flag("highlight_menu"),
         language_services_menu: flag("language_services_menu"),
@@ -72,7 +64,6 @@ fn facts_from(value: &Value) -> ContextFacts {
         terminal: flag("terminal"),
         output_selection: flag("output_selection"),
         editor: flag("editor"),
-        vim_active: flag("vim_active"),
         menu: flag("menu"),
         popup: flag("popup"),
         snippet: flag("snippet"),
@@ -194,15 +185,7 @@ fn expected_step(old: &Value) -> Value {
 }
 
 fn keymap() -> Keymap {
-    Keymap::new(vec![base_layer(), vim_layer()])
-}
-
-fn switches_for(facts: &ContextFacts) -> Switches {
-    let mut switches = Switches::new();
-    if facts.vim_active {
-        switches.insert(VIM_SWITCH.to_owned());
-    }
-    switches
+    Keymap::new(vec![base_layer()])
 }
 
 #[test]
@@ -221,7 +204,7 @@ fn every_state_and_sequence_behaves_as_before() {
         let name = context["name"].as_str().unwrap();
         let facts = facts_from(&context["facts"]);
         let path = focus_path(&facts);
-        let switches = switches_for(&facts);
+        let switches = Switches::new();
         let env = Env {
             path: &path,
             switches: &switches,
@@ -284,7 +267,7 @@ fn labels_show_the_same_shortcuts() {
         let name = context["name"].as_str().unwrap();
         let facts = facts_from(&context["facts"]);
         let path = focus_path(&facts);
-        let switches = switches_for(&facts);
+        let switches = Switches::new();
         let env = Env {
             path: &path,
             switches: &switches,
@@ -364,7 +347,7 @@ fn scripted_sessions_behave_as_before() {
         };
         let facts = facts_from(&contexts[script["context"].as_str().unwrap()]["facts"]);
         let path = focus_path(&facts);
-        let switches = switches_for(&facts);
+        let switches = Switches::new();
         let env = Env {
             path: &path,
             switches: &switches,

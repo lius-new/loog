@@ -13,7 +13,7 @@ fn service(name: &str) -> ExtensionService {
 }
 
 #[test]
-fn a_package_contributes_a_key_layer_between_loog_and_vim_and_losing_the_package_removes_it() {
+fn a_package_contributes_a_key_layer_over_loog_and_losing_the_package_removes_it() {
     use crate::features::keys::{active, rules::Keymap};
     let ids = |keymap: &Keymap| -> Vec<String> {
         keymap.layers().iter().map(|l| l.info.id.clone()).collect()
@@ -47,10 +47,9 @@ fn a_package_contributes_a_key_layer_between_loog_and_vim_and_losing_the_package
 
     let mut parts = vec![crate::features::keys::load::base_layer()];
     parts.extend(layers);
-    parts.push(crate::features::keys::load::vim_layer());
     assert_eq!(
         ids(&Keymap::new(parts)),
-        ["loog", "ext:loog.sample-keys.scheme", "vim"]
+        ["loog", "ext:loog.sample-keys.scheme"]
     );
     // Installing is what the window sees; removing the package empties the contribution.
     active::set_contributed(service.keymap_layers());
