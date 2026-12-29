@@ -699,7 +699,7 @@ fn under_pointer(c: &mut Canvas<'_>, ui: &mut Ui, row: Id, r: Rect, chosen: f32)
 }
 
 /// A plain table with a caption, a header, rows and a footer.
-pub fn table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, caption: &str, head: &[&str], rows: &[&[&str]], footer: (&str, &str), actions: &'static [Menu]) {
+pub fn table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, caption: &str, head: &[&str], rows: &[&[&str]], footer: (&str, &str), actions: &[Menu<'_>]) {
     let t = ui.theme;
     let extra = if actions.is_empty() { 0.0 } else { 40.0 };
     let width = (at.w - extra) / head.len() as f32;
@@ -731,43 +731,47 @@ pub fn table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, caption: &str, h
             }
         }
     }
-    let y = at.y + 30.0 * (rows.len() + 1) as f32;
-    c.fill(Rect::new(at.x, y, at.w, 30.0), t.muted);
-    label(c, ui, cell(ui, 0, y), TEXT, t.foreground, footer.0);
-    label(c, ui, cell(ui, head.len() - 1, y), TEXT, t.foreground, footer.1);
-    let note = Rect::new(at.x, y + 34.0, at.w, 20.0);
+    let mut y = at.y + 30.0 * (rows.len() + 1) as f32;
+    if footer != ("", "") {
+        c.fill(Rect::new(at.x, y, at.w, 30.0), t.muted);
+        label(c, ui, cell(ui, 0, y), TEXT, t.foreground, footer.0);
+        label(c, ui, cell(ui, head.len() - 1, y), TEXT, t.foreground, footer.1);
+        y += 30.0;
+    }
+    let note = Rect::new(at.x, y + 4.0, at.w, 20.0);
     centered(c, note, SMALL, t.muted_foreground, caption);
 }
 
-pub struct Row {
-    pub cells: [&'static str; 3],
+pub struct Row<'a> {
+    pub cells: [&'a str; 3],
     pub amount: f32,
 }
 
 /// Filtering, sorting by a header, paging, hiding columns, choosing rows and a
 /// menu on each row.
-pub fn data_table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, head: [&'static str; 3], rows: &[Row], actions: &'static [Menu]) {
+pub fn data_table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, head: [&str; 3], rows: &[Row<'_>], actions: &[Menu<'_>]) {
     let t = ui.theme;
     let filter = part(id, 1);
     let query = ui.text(filter).to_lowercase();
-    let entry = forms::Entry { name: "筛选邮箱", placeholder: "筛选邮箱…", ..Default::default() };
+    let entry = forms::Entry { name: "Filter", placeholder: "Filter…", ..Default::default() };
     forms::input(c, ui, filter, flip(ui, Rect::new(at.x, at.y, 220.0, 34.0), at), entry);
 
     // Which columns show.
     let columns = part(id, 2);
     let popup = part(columns, 100);
     let r = flip(ui, Rect::new(at.x + at.w - 90.0, at.y, 90.0, 34.0), at);
-    surfaces::opener(c, ui, columns, r, "显示列", popup);
+    surfaces::opener(c, ui, columns, r, "Columns", popup);
     let hidden: Vec<bool> = (0..3).map(|i| ui.flag(part(id, 10 + i))).collect();
     if ui.showing(popup) {
         let area = beside(ui, r, (160.0, 100.0), crate::overlay::Side::Bottom);
+        let names = head.map(str::to_string);
         ui.popup(popup, area, move |ui, c| {
             backing(c, ui, popup, area);
-            for (i, name) in head.iter().enumerate() {
+            for (i, name) in names.iter().enumerate() {
                 let item = part(id, 10 + i);
                 let r = Rect::new(area.x + 8.0, area.y + 6.0 + i as f32 * 30.0, area.w - 16.0, 28.0);
                 let on = !ui.flag(item);
-                let mut node = Node::new(item, Role::MenuItem, &format!("显示{name}"), r, Behaviour::Toggle);
+                let mut node = Node::new(item, Role::MenuItem, &format!("Show {name}"), r, Behaviour::Toggle);
                 node.checked = Some(on);
                 let look = ui.add(node);
                 let strength = if look.focused { 1.0 } else { look.glow };
@@ -834,12 +838,12 @@ pub fn data_table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, head: [&'st
     let cell = |ui: &Ui, col: usize, y: f32| flip(ui, Rect::new(at.x + 36.0 + width * col as f32, y, width - 8.0, 28.0), at);
     let tick = |ui: &Ui, y: f32| flip(ui, Rect::new(at.x + 4.0, y + 2.0, 24.0, 24.0), at);
     forms::checkbox(c, ui, all, tick(ui, top), "", Tick::default());
-    ui.rename(all, "全选");
+    ui.rename(all, "Choose all");
     for (n, &i) in cols.iter().enumerate() {
         let r = cell(ui, n, top);
         let header = part(id, 20 + i);
         let mut node = Node::new(header, Role::Button, head[i], r, Behaviour::Press);
-        node.value = (by.abs() as usize == i + 1).then(|| if by > 0.0 { "升序".into() } else { "降序".into() });
+        node.value = (by.abs() as usize == i + 1).then(|| if by > 0.0 { "ascending".into() } else { "descending".into() });
         let look = ui.add(node);
         label(c, ui, r, SMALL, t.muted_foreground.mix(t.foreground, look.glow), head[i]);
         if by.abs() as usize == i + 1 {
@@ -863,7 +867,7 @@ pub fn data_table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, head: [&'st
             under_pointer(c, ui, part(id, 4000 + i), Rect::new(at.x, y, at.w, 28.0), chosen);
             c.fill(Rect::new(at.x, y, at.w, 1.0), t.border);
             forms::checkbox(c, ui, item, tick(ui, y), "", Tick::default());
-            ui.rename(item, &format!("选择 {}", rows[i].cells[0]));
+            ui.rename(item, &format!("Choose {}", rows[i].cells[0]));
             for (n, &col) in cols.iter().enumerate() {
                 label(c, ui, cell(ui, n, y), TEXT, t.foreground, rows[i].cells[col]);
             }
@@ -871,7 +875,7 @@ pub fn data_table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, head: [&'st
             let trigger = part(id, 3000 + i);
             let popup = part(trigger, 100);
             let spot = flip(ui, Rect::new(at.x + at.w - 32.0, y + 1.0, 26.0, 26.0), at);
-            let mut node = Node::new(trigger, Role::Button, &format!("{} 的操作", rows[i].cells[0]), spot, Behaviour::Open(popup));
+            let mut node = Node::new(trigger, Role::Button, &format!("Actions for {}", rows[i].cells[0]), spot, Behaviour::Open(popup));
             node.expanded = Some(ui.is_open(popup));
             let look = ui.add(node);
             icon(c, spot, Icon::Dots, 16.0, t.foreground);
@@ -884,16 +888,16 @@ pub fn data_table(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, head: [&'st
 
     let y = at.y + at.h - 34.0;
     let chosen = (0..rows.len()).filter(|&i| ui.flag(part(id, 1000 + i))).count();
-    let summary = format!("已选 {chosen} / {} 行，第 {} / {pages} 页", shown.len(), page + 1);
-    label(c, ui, flip(ui, Rect::new(at.x, y, 240.0, 34.0), at), SMALL, t.muted_foreground, &summary);
-    let sizes = [forms::Item::Option("每页 10"), forms::Item::Option("每页 20"), forms::Item::Option("每页 50")];
+    let summary = format!("{chosen}/{} chosen · {}/{pages}", shown.len(), page + 1);
+    label(c, ui, flip(ui, Rect::new(at.x, y, (at.w - 308.0).min(240.0), 34.0), at), SMALL, t.muted_foreground, &summary);
+    let sizes = [forms::Item::Option("10 a page"), forms::Item::Option("20 a page"), forms::Item::Option("50 a page")];
     if ui.number(part(per, 101)) == 0.0 {
         ui.set_number(part(per, 101), 1.0);
     }
     let r = flip(ui, Rect::new(at.x + at.w - 300.0, y, 120.0, 32.0), at);
-    forms::select(c, ui, per, r, "每页条数", "", &sizes, forms::Entry::default());
+    forms::select(c, ui, per, r, "Rows a page", "", &sizes, forms::Entry::default());
     for (i, (button_id, text, off)) in
-        [(previous, "上一页", page == 0), (next, "下一页", page + 1 >= pages)].into_iter().enumerate()
+        [(previous, "Previous", page == 0), (next, "Next", page + 1 >= pages)].into_iter().enumerate()
     {
         let r = flip(ui, Rect::new(at.x + at.w - 170.0 + i as f32 * 86.0, y, 80.0, 32.0), at);
         let style = ButtonStyle { size: Size::Sm, variant: Variant::Outline, disabled: off, ..Default::default() };

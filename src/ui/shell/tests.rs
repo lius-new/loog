@@ -2844,7 +2844,7 @@ fn the_components_an_extension_asks_for_are_drawn_and_answer() {
             (Component::parse(name, props).unwrap_or_else(|error| panic!("{error}")), height)
         })
         .collect();
-    assert_eq!(listed.len(), 62);
+    assert_eq!(listed.len(), 75);
 
     let node = |id: u64, parent: Option<u64>, width: f32, height: Option<f32>, component: Option<Component>| FlatNode {
         node: id,
@@ -3081,4 +3081,150 @@ fn a_navigation_component_tells_where_it_was_taken() {
     frame(&mut view, &mut shell);
     shot(&view, "components-scrolled");
     assert_ne!(before, view.pixels().unwrap());
+}
+
+/// What opens over the window tells what was chosen, and goes with whatever
+/// opened it.
+#[test]
+fn a_popup_component_tells_the_choice_and_goes_with_its_node() {
+    use crate::features::extensions::ui::*;
+    use loog_extension_host::components::Component;
+    let node = |id: u64, parent: Option<u64>, component: Option<(&str, &str)>| FlatNode {
+        node: id,
+        parent,
+        attachment: match parent {
+            Some(_) => Attachment::Detached,
+            None => Attachment::Relative { target: "window.overlays".into(), relation: Relation::Append, order: 0 },
+        },
+        properties: Properties {
+            id: format!("n{id}").into(),
+            kind: Kind::Column,
+            text: None,
+            icon: None,
+            foreground: None,
+            background: None,
+            width: Some(360.0),
+            height: parent.map(|_| match id { 3 => 72.0, 11 => 200.0, _ => 32.0 }),
+            padding: 12.0 * f32::from(u8::from(parent.is_none())),
+            gap: 12.0,
+            visible: true,
+            label: None,
+            cursor: None,
+            style: Style::default(),
+            control: None,
+            component: component.map(|(name, props)| std::sync::Arc::new(Component::parse(name, props).unwrap())),
+            list: Listing::default(),
+        },
+        motion: Default::default(),
+    };
+    let items = r#"[{"kind":"item","text":"Copy"},{"kind":"sub","text":"More","items":[{"kind":"item","text":"Deeper"}]}]"#;
+    let dropdown = format!(r#"{{"text":"Open menu","items":{items}}}"#);
+    let context = format!(r#"{{"text":"Right-click here","items":{items}}}"#);
+    let model = |nodes| {
+        let mut model = Model::default();
+        model.begin_session(1);
+        model.replace(1, "test.popups".into(), 1, nodes);
+        model.roots()
+    };
+    let whole = vec![
+        node(1, None, None),
+        node(2, Some(1), Some(("dropdown", &dropdown))),
+        node(3, Some(1), Some(("context-menu", &context))),
+        node(4, Some(1), Some(("dialog", r#"{"text":"Dialog","title":"Edit","lines":["a"],"actions":["Save"]}"#))),
+        node(5, Some(1), Some(("toast", r#"{"text":"Toast","message":"Saved","action":"Undo"}"#))),
+    ];
+    let pressed = |value: &str| Payload::Component { action: "press", value: value.into() };
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.widgets.roots = model(whole);
+    frame(&mut view, &mut shell);
+    let at = |shell: &Shell, name: &str| {
+        let found = shell.controls.ui.nodes().iter().rev().find(|node| node.name == name);
+        let r = found.unwrap_or_else(|| panic!("{name} is not drawn")).rect;
+        (r.x + r.w * 0.5, r.y + r.h * 0.5)
+    };
+    let press = |view: &mut Offscreen, shell: &mut Shell, (x, y): (f32, f32), button: Button| {
+        shell.event(Event::PointerMove { x, y });
+        shell.event(Event::PointerDown { x, y, button, mods: Modifiers::default(), clicks: 1 });
+        shell.event(Event::PointerUp { x, y, button });
+        frame(view, shell);
+    };
+    macro_rules! click {
+        ($name:expr) => {{
+            let place = at(&shell, $name);
+            press(&mut view, &mut shell, place, Button::Primary);
+        }};
+    }
+
+    click!("Open menu");
+    click!("Copy");
+    let target = at(&shell, "Right-click here");
+    press(&mut view, &mut shell, target, Button::Secondary);
+    shot(&view, "components-menu");
+    click!("Copy");
+    assert_eq!(shell.widgets.told, [pressed(r#""Copy""#), pressed(r#""Copy""#)]);
+
+    click!("Dialog");
+    shot(&view, "components-dialog");
+    click!("Save");
+    assert_eq!(shell.widgets.told[2..], [pressed("0")]);
+
+    click!("Toast");
+    shot(&view, "components-toast");
+    click!("Undo");
+    assert_eq!(shell.widgets.told[3..], [Payload::Component { action: "action", value: "null".into() }]);
+
+    // The other panels, each opened and closed in turn.
+    shell.widgets.roots = model(vec![
+        node(1, None, None),
+        node(6, Some(1), Some(("alert-dialog", r#"{"text":"Alert","title":"Delete?","action":"Delete","destructive":true}"#))),
+        node(7, Some(1), Some(("sheet", r#"{"text":"Sheet","title":"Details","side":"right","lines":["Three files"],"actions":["Done"]}"#))),
+        node(8, Some(1), Some(("drawer", r#"{"text":"Drawer","title":"Drag me down"}"#))),
+        node(9, Some(1), Some(("popover", r#"{"text":"Popover","lines":["Beside its button"],"actions":["Got it"]}"#))),
+        node(10, Some(1), Some(("menubar", r#"{"menus":[{"text":"File","items":[{"kind":"item","text":"New File"}]}]}"#))),
+    ]);
+    frame(&mut view, &mut shell);
+    shell.widgets.told.clear();
+    let escape = |view: &mut Offscreen, shell: &mut Shell| {
+        shell.event(Event::Key { key: Key::Escape, mods: Modifiers::default() });
+        frame(view, shell);
+    };
+    click!("Alert");
+    shot(&view, "components-alert");
+    click!("Delete");
+    click!("Sheet");
+    shot(&view, "components-sheet");
+    click!("Done");
+    click!("Drawer");
+    shot(&view, "components-drawer");
+    escape(&mut view, &mut shell);
+    click!("Popover");
+    shot(&view, "components-popover");
+    click!("Got it");
+    click!("File");
+    click!("New File");
+    assert_eq!(shell.widgets.told, [pressed("1"), pressed("0"), pressed("0"), pressed(r#"[0,"New File"]"#)]);
+
+    shell.widgets.roots = model(vec![
+        node(1, None, None),
+        node(11, Some(1), Some(("data-table", r#"{"head":["Name","Status","Time"],"rows":[{"cells":["build","Passed","12 s"]}],"actions":[{"kind":"item","text":"Open log"}]}"#))),
+    ]);
+    frame(&mut view, &mut shell);
+    shell.widgets.told.clear();
+    click!("Choose build");
+    click!("Actions for build");
+    click!("Open log");
+    assert_eq!(
+        shell.widgets.told,
+        [Payload::Component { action: "change", value: "[0]".into() }, pressed(r#"[0,"Open log"]"#)]
+    );
+
+    // Its node taken away, an open dialog goes and lets the window be used.
+    shell.widgets.roots = model(vec![node(1, None, None), node(4, Some(1), Some(("dialog", r#"{"text":"Dialog","title":"Edit"}"#)))]);
+    frame(&mut view, &mut shell);
+    click!("Dialog");
+    shell.widgets.roots = model(vec![node(1, None, None)]);
+    frame(&mut view, &mut shell);
+    assert!(!shell.controls.listing(Event::PointerMove { x: 1.0, y: 1.0 }));
 }

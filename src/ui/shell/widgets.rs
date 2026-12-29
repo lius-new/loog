@@ -21,6 +21,7 @@ use std::sync::Arc;
 mod components;
 mod form;
 mod nav;
+mod popup;
 
 type Heights = HashMap<Arc<str>, f32>;
 
@@ -86,8 +87,10 @@ pub(super) struct Widgets {
     held: HashMap<std::sync::Arc<str>, Option<form::Held>>,
     /// The spots of components that scroll their own content.
     scrolling: Vec<usize>,
-    /// The popups of the components drawn, by what opens them.
+    /// The popups of the components drawn, by what opens them, in this frame
+    /// and the one before.
     lists: Vec<u64>,
+    listed: Vec<u64>,
 }
 
 #[derive(Default)]
@@ -716,7 +719,7 @@ impl Shell {
     pub(super) fn begin_widgets(&mut self) {
         self.widgets.spots.clear();
         self.widgets.parts.clear();
-        self.widgets.lists.clear();
+        self.widgets.listed = std::mem::take(&mut self.widgets.lists);
         self.widgets.scrolling.clear();
         self.widgets.pointer = self.pointer;
     }
@@ -725,6 +728,17 @@ impl Shell {
     pub(super) fn name_parts(&mut self) {
         for &list in &self.widgets.lists {
             self.controls.list_of(list);
+        }
+        // What opened a popup is gone, so the popup goes too: left open it
+        // would keep every event, with nothing shown to take them.
+        for &list in &self.widgets.listed {
+            if !self.widgets.lists.contains(&list) {
+                self.controls.ui.close(loog_ui::core::part(list, 100));
+            }
+        }
+        // The buttons of a component's notices are pressed like its parts.
+        for button in self.controls.ui.toast_controls() {
+            self.controls.named(button, Hit::Panel);
         }
         for &(part, spot) in &self.widgets.parts {
             self.controls.named(part, Hit::Widget(spot));
@@ -740,6 +754,15 @@ impl Shell {
     /// Gives a key to the component that has them, and takes them from it on a
     /// press elsewhere or Escape. True when the event is used up.
     pub(super) fn component_keys(&mut self, event: Event) -> bool {
+        // A menu opens on the other button, which the window keeps otherwise.
+        if let Event::PointerDown { x, y, button: Button::Secondary, .. } = event {
+            let under = self.controls.ui.under(x, y);
+            if under.is_some_and(|at| self.widgets.parts.iter().any(|(part, _)| *part == at))
+                && self.controls.ui.event(event)
+            {
+                return true;
+            }
+        }
         if !self.component_focused() {
             return false;
         }

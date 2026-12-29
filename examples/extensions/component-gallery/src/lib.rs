@@ -23,7 +23,7 @@ use loog::ui::tree::{self, Placement, Relation, Target};
 use std::cell::RefCell;
 
 const WIDTH: f32 = 440.0;
-const VIEW: f32 = 480.0;
+const VIEW: f32 = 420.0;
 const CAPTION: f32 = 18.0;
 const GAP: f32 = 8.0;
 
@@ -38,6 +38,8 @@ const PAGES: &[(&str, &[Shown])] = &[
     ("Pickers", PICKERS),
     ("Navigate", NAVIGATE),
     ("Boxes", BOXES),
+    ("Menus", MENUS),
+    ("Overlays", OVERLAYS),
 ];
 
 /// A component: its name, what it is told and the height it is given.
@@ -47,14 +49,14 @@ const DISPLAY: &[Shown] = &[
     ("alert", r#"{"title":"Changes saved","text":"Three files were written.","action":"Undo"}"#, 66.0),
     ("alert", r#"{"title":"Build failed","text":"The linker returned 1.","destructive":true}"#, 66.0),
     ("aspect-ratio", r#"{"ratio":1.7778,"name":"A 16 by 9 box"}"#, 135.0),
-    ("avatar", r#"{"name":"Ada Lovelace","badge":true}"#, 40.0),
-    ("avatar-group", r#"{"names":["Ada Lovelace","Alan Turing","Grace Hopper","Linus Torvalds"],"most":3}"#, 40.0),
     ("badge", r#"{"text":"Verified","icon":"check"}"#, 22.0),
     ("badge", r#"{"text":"Syncing","variant":"secondary","spinner":true}"#, 22.0),
     ("badge", r#"{"text":"Blocked","variant":"destructive"}"#, 22.0),
 ];
 
 const DATA: &[Shown] = &[
+    ("avatar-group", r#"{"names":["Ada Lovelace","Alan Turing","Grace Hopper","Linus Torvalds"],"most":3}"#, 40.0),
+    ("avatar", r#"{"name":"Ada Lovelace","badge":true}"#, 40.0),
     ("card", r#"{"title":"Project","description":"A card with an action and a footer","action":"Edit","footer":["Deploy","Cancel"]}"#, 154.0),
     ("chart", r#"{"labels":["Jan","Feb","Mar","Apr"],"series":[{"name":"Desktop","values":[186,305,237,173]},{"name":"Mobile","values":[80,200,120,190]}]}"#, 200.0),
     ("empty", r#"{"icon":"folder","title":"No projects yet","text":"Create one to get started.","actions":["Create project","Import"]}"#, 180.0),
@@ -129,6 +131,25 @@ const BOXES: &[Shown] = &[
     ("fade-text", r#"{"text":"A line much longer than the room it has fades out at its end instead of being cut off or closed with dots."}"#, 22.0),
 ];
 
+const MENUS: &[Shown] = &[
+    ("dropdown", r#"{"text":"Open menu","items":[{"kind":"label","text":"Account"},{"kind":"item","text":"Profile","keys":"Ctrl+P"},{"kind":"sub","text":"More","items":[{"kind":"item","text":"Settings"}]},{"kind":"separator"},{"kind":"danger","text":"Sign out"}]}"#, 32.0),
+    ("context-menu", r#"{"text":"Right-click here","items":[{"kind":"item","text":"Copy"},{"kind":"disabled","text":"Paste"}]}"#, 72.0),
+    ("menubar", r#"{"menus":[{"text":"File","items":[{"kind":"item","text":"New File"}]},{"text":"Edit","items":[{"kind":"item","text":"Undo"}]}]}"#, 36.0),
+    ("table", r#"{"caption":"Each row has a menu","head":["Name","Status"],"rows":[["build","Passed"]],"actions":[{"kind":"item","text":"Run again"}]}"#, 116.0),
+    ("data-table", r#"{"head":["Name","Status","Time"],"rows":[{"cells":["build","Passed","12 s"],"amount":12},{"cells":["test","Failed","48 s"],"amount":48},{"cells":["lint","Passed","3 s"],"amount":3}],"actions":[{"kind":"item","text":"Open log"}]}"#, 260.0),
+];
+
+const OVERLAYS: &[Shown] = &[
+    ("dialog", r#"{"text":"Dialog","title":"Edit profile","description":"A panel in the middle of the window.","lines":["Name: Ada","Role: Engineer"],"actions":["Save","Cancel"]}"#, 32.0),
+    ("alert-dialog", r#"{"text":"Alert dialog","title":"Delete the project?","description":"This cannot be undone.","action":"Delete","destructive":true}"#, 32.0),
+    ("sheet", r#"{"text":"Sheet","title":"Details","side":"right","lines":["Three files changed"],"actions":["Done"]}"#, 32.0),
+    ("drawer", r#"{"text":"Drawer","title":"Drag me down"}"#, 32.0),
+    ("popover", r#"{"text":"Popover","lines":["A panel beside its button"],"actions":["Got it"]}"#, 32.0),
+    ("hover-card", r#"{"text":"Hover card","title":"Loog","body":"Rest the pointer here and a card shows."}"#, 32.0),
+    ("tooltip", r#"{"text":"Tooltip","tip":"Save the file","keys":"Ctrl+S"}"#, 32.0),
+    ("toast", r#"{"text":"Toast","message":"Saved","kind":"success","action":"Undo"}"#, 32.0),
+];
+
 #[derive(Default)]
 struct Panel {
     root: Option<u64>,
@@ -136,6 +157,8 @@ struct Panel {
     status: Option<u64>,
     /// The button of each page, and the list of the page shown.
     tabs: Vec<u64>,
+    /// The page shown, once one is.
+    page: Option<usize>,
     list: Option<u64>,
     /// The component nodes and which component each is.
     shown: Vec<(u64, &'static str)>,
@@ -206,7 +229,7 @@ fn open() {
     if PANEL.with(|p| p.borrow().root.is_some()) {
         return;
     }
-    let mut frame = describe("components", UiKind::Column, None, WIDTH + 24.0, VIEW + 124.0);
+    let mut frame = describe("components", UiKind::Column, None, WIDTH + 24.0, VIEW + 158.0);
     frame.padding = 12.0;
     frame.gap = GAP;
     let root = create(UiParent::Mount("ui.detached".into()), frame);
@@ -257,6 +280,7 @@ fn open() {
             close: Some(close),
             status: Some(status),
             tabs,
+            page: None,
             list: None,
             shown: Vec::new(),
         };
@@ -279,9 +303,9 @@ fn button(parent: u64, id: &str, label: &str, width: f32, role: ButtonRole) -> u
 
 /// Replaces the list with the one of page `page`.
 fn show(page: usize) {
-    let (root, old, tabs) = PANEL.with(|p| {
+    let (root, old, tabs, was) = PANEL.with(|p| {
         let p = p.borrow();
-        (p.root, p.list, p.tabs.clone())
+        (p.root, p.list, p.tabs.clone(), p.page)
     });
     let Some(root) = root else {
         return;
@@ -289,7 +313,11 @@ fn show(page: usize) {
     if let Some(old) = old {
         host::ui_remove(old).ok();
     }
+    // Every button the first time, then only the two whose look changes.
     for (at, tab) in tabs.iter().enumerate() {
+        if was.is_some_and(|was| at != was && at != page) {
+            continue;
+        }
         let role = if at == page { ButtonRole::Primary } else { ButtonRole::Quiet };
         controls::set(
             *tab,
@@ -334,6 +362,7 @@ fn show(page: usize) {
 
     PANEL.with(|p| {
         let mut p = p.borrow_mut();
+        p.page = Some(page);
         p.list = Some(list);
         p.shown = shown;
     });

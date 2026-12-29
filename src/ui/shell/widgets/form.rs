@@ -4,6 +4,7 @@
 
 use super::components::{icon, variant, Done};
 use super::nav;
+use super::popup;
 use loog_extension_host::components::{day, month, Addon as Set, Choice, Component};
 use loog_render::{Canvas, Rect};
 use loog_ui::core::{part, Id, Ui};
@@ -108,6 +109,8 @@ fn given(component: &Component) -> Option<Value> {
         C::Carousel { index, .. } => json!(index),
         C::Resizable { split, .. } => json!(split.round() as u32),
         C::Sidebar { selected, .. } => json!(selected),
+        // None chosen to begin with.
+        C::DataTable { .. } => json!([]),
         _ => return None,
     })
 }
@@ -170,6 +173,11 @@ fn write(ui: &mut Ui, id: Id, component: &Component, value: &Value) {
         C::Collapsible { .. } => ui.set_flag(id, value == &json!(true)),
         C::Resizable { vertical, .. } => ui.set_number(id, nav::stored(*vertical, value.as_f64().unwrap_or(50.0) as f32)),
         C::Sidebar { .. } => ui.set_text(id, value.as_str().unwrap_or_default()),
+        C::DataTable { rows, .. } => {
+            for at in 0..rows.len() {
+                ui.set_flag(part(id, 1000 + at), false);
+            }
+        }
         _ => {}
     }
 }
@@ -215,6 +223,10 @@ fn read(ui: &mut Ui, id: Id, component: &Component) -> Value {
             json!(nav::stored(*vertical, stored).round() as u32)
         }
         C::Sidebar { .. } => json!(ui.text(id)),
+        C::DataTable { rows, .. } => {
+            let chosen: Vec<usize> = (0..rows.len()).filter(|at| ui.flag(part(id, 1000 + at))).collect();
+            json!(chosen)
+        }
         _ => Value::Null,
     }
 }
@@ -241,6 +253,7 @@ pub(super) fn lists(id: Id, component: &Component) -> Vec<Id> {
         C::Calendar { .. } => dropdowns(id).to_vec(),
         C::DatePicker { .. } => [id].into_iter().chain(dropdowns(part(id, 110))).collect(),
         C::NavigationMenu { entries } => (0..entries.len()).map(|at| part(id, at)).collect(),
+        _ if popup::opens(component).is_some() => popup::opens(component).map_or_else(Vec::new, |opens| opens(id)),
         _ => Vec::new(),
     }
 }

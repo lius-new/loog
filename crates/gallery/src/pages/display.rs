@@ -203,7 +203,7 @@ const PAYMENTS: [(&str, &str, &str, f32); 24] = [
 
 pub fn data_table(c: &mut Canvas<'_>, ui: &mut Ui, area: Rect) {
     thread_local! {
-        static ROWS: Vec<Row> =
+        static ROWS: Vec<Row<'static>> =
             PAYMENTS.iter().map(|&(mail, state, money, amount)| Row { cells: [mail, state, money], amount }).collect();
     }
     let table = id("payments");

@@ -205,6 +205,73 @@ pub enum Collapse {
     Away,
 }
 
+/// A row of a menu.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Entry {
+    Item {
+        text: String,
+        /// The shortcut shown beside it.
+        #[serde(default)]
+        keys: String,
+    },
+    Danger { text: String },
+    Disabled { text: String },
+    Label { text: String },
+    Separator,
+    Sub { text: String, items: Vec<Entry> },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Menu {
+    pub text: String,
+    pub items: Vec<Entry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DataRow {
+    /// The third is shown as written and sorted by `amount`.
+    pub cells: [String; 3],
+    #[serde(default)]
+    pub amount: f32,
+}
+
+/// Which side of the window a panel comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Edge {
+    Top,
+    #[default]
+    Bottom,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToastKind {
+    #[default]
+    Plain,
+    Success,
+    Info,
+    Warning,
+    Error,
+}
+
+/// Whether `items` make a menu that fits: some rows, few enough, not too deep.
+fn menu(items: &[Entry]) -> bool {
+    fn count(items: &[Entry], depth: usize) -> Option<usize> {
+        items.iter().try_fold(0, |total, item| match item {
+            Entry::Sub { items, .. } if depth < 2 && !items.is_empty() => Some(total + 1 + count(items, depth + 1)?),
+            Entry::Sub { .. } => None,
+            _ => Some(total + 1),
+        })
+    }
+    !items.is_empty() && count(items, 0).is_some_and(|rows| rows <= 64)
+}
+
 /// A day, written `2026-12-28`.
 pub fn day(text: &str) -> Option<(i32, u32, u32)> {
     let mut parts = text.split('-');
@@ -433,6 +500,9 @@ pub enum Component {
         rows: Vec<Vec<String>>,
         #[serde(default)]
         footer: Option<(String, String)>,
+        /// A menu on each row.
+        #[serde(default)]
+        actions: Vec<Entry>,
     },
     Trace {
         lines: Vec<TraceLine>,
@@ -735,6 +805,88 @@ pub enum Component {
     FadeText {
         text: String,
     },
+    // What opens over the window. Each is drawn as what opens it, and `text`
+    // is written on that.
+    Dropdown {
+        text: String,
+        items: Vec<Entry>,
+    },
+    ContextMenu {
+        text: String,
+        items: Vec<Entry>,
+    },
+    Menubar {
+        menus: Vec<Menu>,
+    },
+    DataTable {
+        head: [String; 3],
+        rows: Vec<DataRow>,
+        #[serde(default)]
+        actions: Vec<Entry>,
+    },
+    Dialog {
+        text: String,
+        title: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        lines: Vec<String>,
+        #[serde(default)]
+        actions: Vec<String>,
+    },
+    AlertDialog {
+        text: String,
+        title: String,
+        #[serde(default)]
+        description: String,
+        action: String,
+        #[serde(default)]
+        destructive: bool,
+    },
+    Sheet {
+        text: String,
+        title: String,
+        #[serde(default)]
+        side: Edge,
+        #[serde(default)]
+        lines: Vec<String>,
+        #[serde(default)]
+        actions: Vec<String>,
+    },
+    Drawer {
+        text: String,
+        title: String,
+        #[serde(default)]
+        side: Edge,
+    },
+    Popover {
+        text: String,
+        #[serde(default)]
+        lines: Vec<String>,
+        #[serde(default)]
+        actions: Vec<String>,
+    },
+    HoverCard {
+        text: String,
+        title: String,
+        #[serde(default)]
+        body: String,
+    },
+    Tooltip {
+        text: String,
+        tip: String,
+        #[serde(default)]
+        keys: String,
+    },
+    Toast {
+        text: String,
+        message: String,
+        #[serde(default)]
+        kind: ToastKind,
+        /// A button on the notice itself.
+        #[serde(default)]
+        action: String,
+    },
 }
 
 fn first() -> usize {
@@ -858,6 +1010,23 @@ impl Component {
                 Err("count must be between 1 and 50, and index below it")
             }
             Self::Resizable { split, .. } if !(15.0..=85.0).contains(split) => Err("split must be between 15 and 85"),
+            Self::Dropdown { items, .. } | Self::ContextMenu { items, .. } if !menu(items) => {
+                Err("a menu has 1 to 64 rows, nested at most twice")
+            }
+            Self::Menubar { menus } if menus.is_empty() || menus.len() > 8 || !menus.iter().all(|m| menu(&m.items)) => {
+                Err("a menubar has 1 to 8 menus of 1 to 64 rows each")
+            }
+            Self::Table { actions, .. } | Self::DataTable { actions, .. } if !actions.is_empty() && !menu(actions) => {
+                Err("a menu has 1 to 64 rows, nested at most twice")
+            }
+            Self::DataTable { rows, .. } if rows.len() > 500 || rows.iter().any(|r| !r.amount.is_finite()) => {
+                Err("a data table has at most 500 rows with finite amounts")
+            }
+            Self::Dialog { lines, actions, .. } | Self::Sheet { lines, actions, .. } | Self::Popover { lines, actions, .. }
+                if lines.len() > 12 || actions.len() > 3 =>
+            {
+                Err("at most 12 lines and 3 actions")
+            }
             _ => Ok(()),
         }
     }

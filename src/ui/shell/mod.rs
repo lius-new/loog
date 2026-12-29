@@ -1159,6 +1159,8 @@ impl App for Shell {
         }
         self.ask_about_link();
         self.paint(canvas, info);
+        // The notices components raise; nothing when there are none.
+        loog_ui::surfaces::toaster(canvas, &mut self.controls.ui);
         self.controls.end(canvas);
         if let Some(text) = self.copied.take() {
             canvas.set_clipboard(&text);

@@ -394,8 +394,8 @@ pub struct Prompt<'a> {
     pub files: &'a [&'a str],
     /// A reply is arriving: the send button stops it.
     pub busy: bool,
-    pub models: &'static [Menu],
-    pub efforts: &'static [Menu],
+    pub models: &'static [Menu<'static>],
+    pub efforts: &'static [Menu<'static>],
 }
 
 /// The field of the prompt, for putting text back into it.

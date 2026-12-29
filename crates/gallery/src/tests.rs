@@ -594,18 +594,18 @@ const CTRL: Modifiers = Modifiers { ctrl: true, shift: false, alt: false, meta: 
 fn goal_c20_alert_dialog() {
     let mut b = Bench::open("Alert Dialog");
     b.click("默认对话框");
-    assert!(b.has("取消") && b.has("继续"));
+    assert!(b.has("Cancel") && b.has("继续"));
     b.key(Key::Escape);
-    assert!(b.has("取消"), "Escape does not answer");
+    assert!(b.has("Cancel"), "Escape does not answer");
     b.click_at(1050.0, 700.0);
-    assert!(b.has("取消"), "nor does pressing outside");
+    assert!(b.has("Cancel"), "nor does pressing outside");
     b.key(Key::Tab);
     b.key(Key::Tab);
     b.key(Key::Tab);
-    assert!(["取消", "继续"].contains(&b.focused().as_str()), "focus stays inside");
-    b.click("取消");
-    assert!(!b.has("取消"));
-    assert_eq!(b.app.ui.text(part(id("alert"), 0)), "取消");
+    assert!(["Cancel", "继续"].contains(&b.focused().as_str()), "focus stays inside");
+    b.click("Cancel");
+    assert!(!b.has("Cancel"));
+    assert_eq!(b.app.ui.text(part(id("alert"), 0)), "Cancel");
     b.tab_to("小尺寸");
     b.key(Key::Enter);
     b.tab_to("继续");
@@ -698,16 +698,16 @@ fn goal_c24_dialog() {
     b.write("甲");
     for _ in 0..6 {
         b.key(Key::Tab);
-        assert!(["名字", "保存", "关闭"].contains(&b.focused().as_str()), "focus is trapped: {}", b.focused());
+        assert!(["名字", "保存", "Close"].contains(&b.focused().as_str()), "focus is trapped: {}", b.focused());
     }
     b.key(Key::Escape);
     assert!(!b.has("保存"));
     assert_eq!(b.focused(), "编辑资料", "focus goes back to the opener");
     b.key(Key::Enter);
-    b.click("关闭");
+    b.click("Close");
     assert!(!b.has("保存"));
     b.click("无关闭按钮");
-    assert!(!b.has("关闭"));
+    assert!(!b.has("Close"));
     b.click_at(1050.0, 700.0);
     assert!(!b.has("保存"), "outside press closes");
     b.click("长内容");
@@ -725,7 +725,7 @@ fn goal_c25_drawer() {
     let mut b = Bench::open("Drawer");
     for name in ["从下方", "从上方", "从左侧", "从右侧"] {
         b.click(name);
-        let (x, y) = b.node("拖动把手").rect.center();
+        let (x, y) = b.node("Drag handle").rect.center();
         let (dx, dy): (f32, f32) = match name {
             "从下方" => (0.0, 1.0),
             "从上方" => (0.0, -1.0),
@@ -736,19 +736,19 @@ fn goal_c25_drawer() {
         b.app.event(Event::press(x, y));
         b.send(Event::PointerMove { x: x + dx * 30.0, y: y + dy * 30.0 });
         b.send(Event::release(x + dx * 30.0, y + dy * 30.0));
-        assert!(b.has("拖动把手"), "{name}");
+        assert!(b.has("Drag handle"), "{name}");
         // A long one dismisses.
-        let (x, y) = b.node("拖动把手").rect.center();
+        let (x, y) = b.node("Drag handle").rect.center();
         b.app.event(Event::press(x, y));
         b.send(Event::PointerMove { x: x + dx * 160.0, y: y + dy * 160.0 });
         b.send(Event::release(x + dx * 160.0, y + dy * 160.0));
-        assert!(!b.has("拖动把手"), "{name}");
+        assert!(!b.has("Drag handle"), "{name}");
     }
     b.tab_to("从下方");
     b.key(Key::Enter);
-    assert_eq!(b.focused(), "拖动把手");
+    assert_eq!(b.focused(), "Drag handle");
     b.key(Key::Escape);
-    assert!(!b.has("拖动把手"));
+    assert!(!b.has("Drag handle"));
 }
 
 #[test]
@@ -913,12 +913,12 @@ fn goal_c32_sheet() {
             "左侧面板" => assert!(x < 100.0),
             _ => assert!(b.node("姓名").rect.y < 220.0),
         }
-        b.click("关闭");
+        b.click("Close");
         assert!(!b.has("姓名"));
     }
     b.tab_to("底部无按钮");
     b.key(Key::Enter);
-    assert!(b.node("姓名").rect.y > 500.0 && !b.has("关闭"));
+    assert!(b.node("姓名").rect.y > 500.0 && !b.has("Close"));
     b.key(Key::Tab);
     assert_eq!(b.focused(), "姓名", "focus is trapped");
     b.key(Key::Escape);
@@ -986,7 +986,7 @@ fn goal_c35_toast() {
     }
     assert_eq!(count(&b), 4);
     b.key(Key::F(8));
-    assert_eq!(b.focused(), "关闭通知");
+    assert_eq!(b.focused(), "Dismiss notification");
     b.pass(10.0);
     assert_eq!(count(&b), 4, "focus holds them");
     b.key(Key::Enter);
@@ -1694,7 +1694,7 @@ fn goal_c46_data_table() {
         all.into_iter().map(|n| n.name).collect::<Vec<_>>()
     };
     assert_eq!(rows(&b).len(), 10);
-    b.click("筛选邮箱");
+    b.click("Filter");
     b.write("lee");
     assert_eq!(rows(&b), ["lee12@example.com 待付款 ¥100.00"]);
     (0..3).for_each(|_| b.key(Key::Backspace));
@@ -1702,26 +1702,26 @@ fn goal_c46_data_table() {
     assert!(rows(&b)[0].ends_with("¥18.00"));
     b.click("金额");
     assert!(rows(&b)[0].ends_with("¥920.00"));
-    b.click("下一页");
+    b.click("Next");
     assert!(!rows(&b)[0].ends_with("¥920.00"));
-    b.tab_to("上一页");
+    b.tab_to("Previous");
     b.key(Key::Enter);
     assert!(rows(&b)[0].ends_with("¥920.00"));
-    b.click("选择 vic48@example.com");
-    assert_eq!(b.access("选择 vic48@example.com").checked, Some(true));
-    b.click("全选");
+    b.click("Choose vic48@example.com");
+    assert_eq!(b.access("Choose vic48@example.com").checked, Some(true));
+    b.click("Choose all");
     assert_eq!((0..24).filter(|&i| b.app.ui.flag(part(table, 1000 + i))).count(), 10);
-    b.click("全选");
+    b.click("Choose all");
     assert_eq!((0..24).filter(|&i| b.app.ui.flag(part(table, 1000 + i))).count(), 0);
-    b.click("每页条数");
-    b.click("每页 20");
+    b.click("Rows a page");
+    b.click("20 a page");
     let listed = b.app.ui.nodes().iter().filter(|n| n.role == Role::ListItem && n.name.contains('@')).count();
     assert!(listed > 10, "{listed}");
-    b.click("显示列");
-    b.click("显示状态");
+    b.click("Columns");
+    b.click("Show 状态");
     assert!(!b.has("状态"));
     b.key(Key::Escape);
-    b.click("vic48@example.com 的操作");
+    b.click("Actions for vic48@example.com");
     b.click("查看详情");
     assert_eq!(b.text("payments.done"), "vic48@example.com：查看详情");
 }

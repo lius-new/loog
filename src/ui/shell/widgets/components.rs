@@ -4,6 +4,7 @@
 
 use super::form;
 use super::nav;
+use super::popup;
 use loog_extension_host::components::{
     Block, Component, Ground, Look as Wanted, Mark as Sign, MarkerKind, Step, Tone, Upload,
 };
@@ -97,6 +98,18 @@ pub(super) fn size(canvas: &mut Canvas<'_>, component: &Component, drawn: Option
         | C::ScrollArea { .. }
         | C::Sidebar { .. }
         | C::FadeText { .. } => nav::size(component, drawn),
+        C::Dropdown { .. }
+        | C::ContextMenu { .. }
+        | C::Menubar { .. }
+        | C::DataTable { .. }
+        | C::Dialog { .. }
+        | C::AlertDialog { .. }
+        | C::Sheet { .. }
+        | C::Drawer { .. }
+        | C::Popover { .. }
+        | C::HoverCard { .. }
+        | C::Tooltip { .. }
+        | C::Toast { .. } => popup::size(canvas, component),
         _ => form::size(canvas, component),
     }
 }
@@ -237,12 +250,18 @@ pub(super) fn draw(
         C::Separator {} => display::separator(canvas, ui, id, r),
         C::Skeleton { radius } => display::skeleton(canvas, ui, id, r, *radius),
         C::Spinner {} => display::spinner(canvas, ui, id, r.x, r.y, r.w.min(r.h)),
-        C::Table { caption, head, rows, footer } => {
+        C::Table { caption, head, rows, footer, actions } => {
             let head: Vec<&str> = head.iter().map(String::as_str).collect();
             let cells: Vec<Vec<&str>> = rows.iter().map(|row| row.iter().map(String::as_str).collect()).collect();
             let rows: Vec<&[&str]> = cells.iter().map(Vec::as_slice).collect();
             let footer = footer.as_ref().map_or(("", ""), |(a, b)| (a.as_str(), b.as_str()));
-            display::table(canvas, ui, id, r, caption, &head, &rows, footer, &[]);
+            popup::with_menu(actions, |menu| {
+                display::table(canvas, ui, id, r, caption, &head, &rows, footer, menu);
+            });
+            done = (0..rows.len()).find_map(|row| {
+                let label = popup::chosen(ui, part(part(id, 500 + row), 100))?;
+                Some(("press", serde_json::json!([row, label]).to_string()))
+            });
         }
         C::Trace { lines } => {
             let more: Vec<Vec<&str>> = lines.iter().map(|l| l.more.iter().map(String::as_str).collect()).collect();
@@ -290,6 +309,18 @@ pub(super) fn draw(
         | C::ScrollArea { .. }
         | C::Sidebar { .. }
         | C::FadeText { .. } => (done, used) = nav::draw(canvas, ui, id, r, component),
+        C::Dropdown { .. }
+        | C::ContextMenu { .. }
+        | C::Menubar { .. }
+        | C::DataTable { .. }
+        | C::Dialog { .. }
+        | C::AlertDialog { .. }
+        | C::Sheet { .. }
+        | C::Drawer { .. }
+        | C::Popover { .. }
+        | C::HoverCard { .. }
+        | C::Tooltip { .. }
+        | C::Toast { .. } => done = popup::draw(canvas, ui, id, r, component),
         _ => done = form::draw(canvas, ui, id, r, component),
     }
     (done, used)

@@ -1,5 +1,6 @@
 //! Overlays and navigation: C20 to C36.
 
+use std::rc::Rc;
 use crate::kit::{cross, framed, hot, row_fill, line_top, place_id, Mark};
 use loog_render::Font;
 use crate::core::{Look, part, Behaviour, Id, Node, Ui};
@@ -18,65 +19,102 @@ const ASIDE: f32 = 0.12;
 // ---- menus: C23, C26, C28 -----------------------------------------------------
 
 #[derive(Clone, Copy)]
-pub enum Menu {
+pub enum Menu<'a> {
     /// Label and the shortcut shown beside it.
-    Item(&'static str, &'static str),
-    Danger(&'static str),
-    Disabled(&'static str),
+    Item(&'a str, &'a str),
+    Danger(&'a str),
+    Disabled(&'a str),
     /// Label and the flag it turns on and off.
-    Check(&'static str, &'static str),
+    Check(&'a str, &'a str),
     /// Label, the number it sets and its value.
-    Radio(&'static str, &'static str, usize),
-    Sub(&'static str, &'static [Menu]),
-    Label(&'static str),
+    Radio(&'a str, &'a str, usize),
+    Sub(&'a str, &'a [Menu<'a>]),
+    Label(&'a str),
     Separator,
 }
 
-fn menu_height(items: &[Menu]) -> f32 {
-    items.iter().map(|i| if matches!(i, Menu::Separator) { 9.0 } else { 30.0 }).sum::<f32>() + 8.0
+/// A [`Menu`] that the panel, drawn after the frame's other work, can keep.
+enum Row {
+    Item(String, String),
+    Danger(String),
+    Disabled(String),
+    Check(String, String),
+    Radio(String, String, usize),
+    Sub(String, Rc<[Row]>),
+    Label(String),
+    Separator,
+}
+
+fn rows_of(items: &[Menu<'_>]) -> Rc<[Row]> {
+    items
+        .iter()
+        .map(|item| match *item {
+            Menu::Item(text, hint) => Row::Item(text.into(), hint.into()),
+            Menu::Danger(text) => Row::Danger(text.into()),
+            Menu::Disabled(text) => Row::Disabled(text.into()),
+            Menu::Check(text, flag) => Row::Check(text.into(), flag.into()),
+            Menu::Radio(text, number, value) => Row::Radio(text.into(), number.into(), value),
+            Menu::Sub(text, children) => Row::Sub(text.into(), rows_of(children)),
+            Menu::Label(text) => Row::Label(text.into()),
+            Menu::Separator => Row::Separator,
+        })
+        .collect()
+}
+
+fn menu_height(separators: impl Iterator<Item = bool>) -> f32 {
+    separators.map(|separator| if separator { 9.0 } else { 30.0 }).sum::<f32>() + 8.0
+}
+
+fn height_of(items: &[Menu<'_>]) -> f32 {
+    menu_height(items.iter().map(|i| matches!(i, Menu::Separator)))
+}
+
+fn rows_height(rows: &[Row]) -> f32 {
+    menu_height(rows.iter().map(|i| matches!(i, Row::Separator)))
 }
 
 /// Draws the menu `popup` at `at`. The label of the chosen item is stored as
 /// the text of `root`, and choosing closes `root` with all its submenus.
 /// \`beside\` adds keys to every item, to move on to a neighbouring menu.
-fn menu_panel(ui: &mut Ui, popup: Id, root: Id, at: Rect, items: &'static [Menu], beside_keys: Vec<(Key, Id)>) {
+fn menu_panel(ui: &mut Ui, popup: Id, root: Id, at: Rect, items: Rc<[Row]>, beside_keys: Vec<(Key, Id)>) {
     ui.popup(popup, at, move |ui, c| {
         backing(c, ui, popup, at);
         let t = ui.theme;
         let mut y = at.y + 4.0;
         for (i, item) in items.iter().enumerate() {
-            if let Menu::Separator = item {
+            if let Row::Separator = item {
                 c.fill(Rect::new(at.x + 4.0, y + 4.0, at.w - 8.0, 1.0), t.border);
                 y += 9.0;
                 continue;
             }
             let r = Rect::new(at.x + 4.0, y, at.w - 8.0, 30.0);
             y += 30.0;
-            let (text, hint, behaviour, checked, disabled, danger) = match *item {
-                Menu::Label(text) => {
+            let (text, hint, behaviour, checked, disabled, danger) = match item {
+                Row::Label(text) => {
                     label(c, ui, r.inset(6.0), SMALL, t.muted_foreground, text);
                     continue;
                 }
-                Menu::Item(text, hint) => (text, hint, Behaviour::Press, None, false, false),
-                Menu::Danger(text) => (text, "", Behaviour::Press, None, false, true),
-                Menu::Disabled(text) => (text, "", Behaviour::Press, None, true, false),
-                Menu::Check(text, flag) => {
+                Row::Item(text, hint) => (text.as_str(), hint.as_str(), Behaviour::Press, None, false, false),
+                Row::Danger(text) => (text.as_str(), "", Behaviour::Press, None, false, true),
+                Row::Disabled(text) => (text.as_str(), "", Behaviour::Press, None, true, false),
+                Row::Check(text, flag) => {
                     let flag = crate::core::id(flag);
-                    (text, "", Behaviour::Press, Some(ui.flag(flag)), false, false)
+                    (text.as_str(), "", Behaviour::Press, Some(ui.flag(flag)), false, false)
                 }
-                Menu::Radio(text, number, value) => {
+                Row::Radio(text, number, value) => {
+                    let value = *value;
                     let number = crate::core::id(number);
                     let on = ui.number(number) as usize == value;
-                    (text, "", Behaviour::Pick(number, value), Some(on), false, false)
+                    (text.as_str(), "", Behaviour::Pick(number, value), Some(on), false, false)
                 }
-                Menu::Sub(text, _) => (text, "", Behaviour::Open(part(popup, 500 + i)), None, false, false),
-                Menu::Separator => continue,
+                Row::Sub(text, _) => (text.as_str(), "", Behaviour::Open(part(popup, 500 + i)), None, false, false),
+                Row::Separator => continue,
             };
-            let item_id = match *item {
-                Menu::Check(_, flag) => crate::core::id(flag),
+            let item_id = match item {
+                Row::Check(_, flag) => crate::core::id(flag),
                 _ => part(popup, 600 + i),
             };
-            let behaviour = if matches!(item, Menu::Check(..)) { Behaviour::Toggle } else { behaviour };
+            let behaviour = if matches!(item, Row::Check(..)) { Behaviour::Toggle } else { behaviour };
             let role = Role::MenuItem;
             let mut node = Node::new(item_id, role, text, r, behaviour);
             (node.checked, node.disabled) = (checked, disabled);
@@ -85,7 +123,7 @@ fn menu_panel(ui: &mut Ui, popup: Id, root: Id, at: Rect, items: &'static [Menu]
                 node.left_closes = Some(popup);
                 node.keys.retain(|k| k.0 != Key::Left);
             }
-            let sub = matches!(item, Menu::Sub(..)).then(|| part(popup, 500 + i));
+            let sub = matches!(item, Row::Sub(..)).then(|| part(popup, 500 + i));
             if let Some(sub) = sub {
                 node.keys.retain(|k| k.0 != Key::Right);
                 node.keys.push((Key::Right, item_id));
@@ -103,7 +141,7 @@ fn menu_panel(ui: &mut Ui, popup: Id, root: Id, at: Rect, items: &'static [Menu]
             let (mark, rest) = lead(ui, r.inset(6.0), 16.0, 6.0);
             c.opacity(if disabled { 0.45 } else { 1.0 }, |c| {
                 if checked == Some(true) {
-                    let which = if matches!(item, Menu::Radio(..)) { Icon::Circle } else { Icon::Check };
+                    let which = if matches!(item, Row::Radio(..)) { Icon::Circle } else { Icon::Check };
                     icon(c, mark, which, 12.0, t.foreground);
                 }
                 label(c, ui, rest, TEXT, ink, text);
@@ -113,7 +151,7 @@ fn menu_panel(ui: &mut Ui, popup: Id, root: Id, at: Rect, items: &'static [Menu]
                     c.text(x, r.y + 6.0, SMALL, t.muted_foreground, hint);
                 }
             });
-            if let Menu::Sub(_, children) = *item {
+            if let Row::Sub(_, children) = item {
                 let chevron = Rect::new(if ui.rtl { r.x + 2.0 } else { r.x + r.w - 18.0 }, r.y, 16.0, r.h);
                 icon(c, chevron, if ui.rtl { Icon::ChevronLeft } else { Icon::ChevronRight }, 14.0, t.muted_foreground);
                 let sub = part(popup, 500 + i);
@@ -122,15 +160,15 @@ fn menu_panel(ui: &mut Ui, popup: Id, root: Id, at: Rect, items: &'static [Menu]
                     c.animate();
                 }
                 if ui.showing(sub) {
-                    let size = (190.0, menu_height(children));
+                    let size = (190.0, rows_height(children));
                     let side = if ui.rtl { Side::Left } else { Side::Right };
                     let (area, _) = place(r, size, ui.screen, side, 2.0);
-                    menu_panel(ui, sub, root, area, children, Vec::new());
+                    menu_panel(ui, sub, root, area, children.clone(), Vec::new());
                 }
             } else if look.hover && ui.moved() {
                 // Moving on to another item folds an open submenu away.
                 for (j, other) in items.iter().enumerate() {
-                    if matches!(other, Menu::Sub(..)) && ui.is_open(part(popup, 500 + j)) {
+                    if matches!(other, Row::Sub(..)) && ui.is_open(part(popup, 500 + j)) {
                         ui.close(part(popup, 500 + j));
                         c.animate();
                     }
@@ -141,9 +179,9 @@ fn menu_panel(ui: &mut Ui, popup: Id, root: Id, at: Rect, items: &'static [Menu]
 }
 
 /// Draws the open menu `popup` under `anchor`, for a button the caller drew.
-pub fn menu_at(ui: &mut Ui, popup: Id, anchor: Rect, items: &'static [Menu]) {
-    let area = beside(ui, anchor, (200.0, menu_height(items)), Side::Bottom);
-    menu_panel(ui, popup, popup, area, items, Vec::new());
+pub fn menu_at(ui: &mut Ui, popup: Id, anchor: Rect, items: &[Menu<'_>]) {
+    let area = beside(ui, anchor, (200.0, height_of(items)), Side::Bottom);
+    menu_panel(ui, popup, popup, area, rows_of(items), Vec::new());
 }
 
 /// What was last chosen in the menu of `popup`.
@@ -152,20 +190,20 @@ pub fn last_choice(ui: &Ui, popup: Id) -> &str {
 }
 
 /// C26: a button with a menu under it. Its popup is `part(id, 100)`.
-pub fn dropdown(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, items: &'static [Menu]) {
+pub fn dropdown(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, items: &[Menu<'_>]) {
     let popup = part(id, 100);
     let mut node = Node::new(id, Role::Button, text, r, Behaviour::Open(popup));
     node.expanded = Some(ui.is_open(popup));
     let look = ui.add(node);
     forms::face(c, ui, r, text, ButtonStyle { variant: Variant::Outline, ..Default::default() }, look);
     if ui.showing(popup) {
-        let area = beside(ui, r, (220.0, menu_height(items)), Side::Bottom);
-        menu_panel(ui, popup, popup, area, items, Vec::new());
+        let area = beside(ui, r, (220.0, height_of(items)), Side::Bottom);
+        menu_panel(ui, popup, popup, area, rows_of(items), Vec::new());
     }
 }
 
 /// C23: an area whose secondary press opens a menu there.
-pub fn context_menu(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, items: &'static [Menu]) {
+pub fn context_menu(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, items: &[Menu<'_>]) {
     let popup = part(id, 100);
     let t = ui.theme;
     let mut node = Node::new(id, Role::Group, text, r, Behaviour::Press);
@@ -176,14 +214,14 @@ pub fn context_menu(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str
     ring(c, ui, r, t.radius, look.ring);
     if ui.showing(popup) {
         let (x, y) = ui.context_point(popup);
-        let size = (220.0, menu_height(items));
+        let size = (220.0, height_of(items));
         let (area, _) = place(Rect::new(x, y, 0.0, 0.0), size, ui.screen, Side::Bottom, 0.0);
-        menu_panel(ui, popup, popup, area, items, Vec::new());
+        menu_panel(ui, popup, popup, area, rows_of(items), Vec::new());
     }
 }
 
 /// C28: several menus side by side; left and right move between them.
-pub fn menubar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, menus: &[(&'static str, &'static [Menu])]) {
+pub fn menubar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, menus: &[(&str, &[Menu<'_>])]) {
     let t = ui.theme;
     let count = menus.len();
     let triggers: Vec<Id> = (0..count).map(|i| part(id, i)).collect();
@@ -218,8 +256,8 @@ pub fn menubar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, menus: &[(&'st
             let next = triggers[(i + 1) % count];
             let previous = triggers[(i + count - 1) % count];
             let (right, left) = if ui.rtl { (previous, next) } else { (next, previous) };
-            let area = beside(ui, r, (220.0, menu_height(items)), Side::Bottom);
-            menu_panel(ui, popups[i], popups[i], area, items, vec![(Key::Right, right), (Key::Left, left)]);
+            let area = beside(ui, r, (220.0, height_of(items)), Side::Bottom);
+            menu_panel(ui, popups[i], popups[i], area, rows_of(items), vec![(Key::Right, right), (Key::Left, left)]);
         }
     }
 }
@@ -321,7 +359,7 @@ fn close_button(c: &mut Canvas<'_>, ui: &mut Ui, popup: Id, panel: Rect) {
     let x = if ui.rtl { panel.x + 8.0 } else { panel.x + panel.w - 36.0 };
     let r = Rect::new(x, panel.y + 8.0, 28.0, 28.0);
     let id = part(popup, 9997);
-    let node = Node::new(id, Role::Button, "关闭", r, Behaviour::Close(popup));
+    let node = Node::new(id, Role::Button, "Close", r, Behaviour::Close(popup));
     let look = ui.add(node);
     if look.glow > 0.0 {
         c.round(r, 6.0, ui.theme.muted.fade(look.glow));
@@ -350,30 +388,31 @@ pub fn opener(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, popu
 pub type Body = Box<dyn FnOnce(&mut Ui, &mut Canvas<'_>, Rect)>;
 
 #[derive(Clone, Copy)]
-pub struct Dialog {
-    pub title: &'static str,
-    pub description: &'static str,
+pub struct Dialog<'a> {
+    pub title: &'a str,
+    pub description: &'a str,
     pub size: (f32, f32),
     pub close: bool,
 }
 
 /// C24: a modal panel in the middle. `body` draws what is under the heading.
-pub fn dialog(ui: &mut Ui, popup: Id, d: Dialog, body: Body) {
+pub fn dialog(ui: &mut Ui, popup: Id, d: Dialog<'_>, body: Body) {
     if !ui.showing(popup) {
         return;
     }
     let (w, h) = d.size;
     let panel = Rect::new(((ui.screen.w - w) * 0.5).round(), ((ui.screen.h - h) * 0.5).round(), w, h);
+    let (title, description, close) = (d.title.to_string(), d.description.to_string(), d.close);
     ui.floating(popup, panel, MOVE, move |ui, c, p| {
         scrim(c, ui, popup, p);
         // The panel grows to its size while what is on it rises into place.
         backing(c, ui, popup, panel.inset((12.0 * (1.0 - p)).round()));
         ui.arriving(c, p, 0.0, 14.0, |ui, c| {
             let inner = panel.inset(20.0);
-            heading(c, ui, inner, d.title, d.description);
+            heading(c, ui, inner, &title, &description);
             let below = Rect::new(inner.x, inner.y + 76.0, inner.w, inner.h - 76.0);
             body(ui, c, below);
-            if d.close {
+            if close {
                 close_button(c, ui, popup, panel);
             }
         });
@@ -417,10 +456,10 @@ pub fn floating_panel(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, panel: Rect, open
 }
 
 #[derive(Clone, Copy)]
-pub struct Alert {
-    pub title: &'static str,
-    pub description: &'static str,
-    pub action: &'static str,
+pub struct Alert<'a> {
+    pub title: &'a str,
+    pub description: &'a str,
+    pub action: &'a str,
     pub small: bool,
     pub icon: bool,
     pub destructive: bool,
@@ -428,21 +467,24 @@ pub struct Alert {
 
 /// C20: asks, and stays until answered. The answer is `text(popup)`, the label
 /// of the button pressed.
-pub fn alert_dialog(ui: &mut Ui, popup: Id, a: Alert) {
+pub fn alert_dialog(ui: &mut Ui, popup: Id, a: Alert<'_>) {
     ui.set_modal(popup);
     let size = if a.small { (300.0, 190.0) } else { (440.0, if a.icon { 220.0 } else { 180.0 }) };
     if !ui.showing(popup) {
         return;
     }
     let panel = Rect::new(((ui.screen.w - size.0) * 0.5).round(), ((ui.screen.h - size.1) * 0.5).round(), size.0, size.1);
+    let [title, description, action] = [a.title, a.description, a.action].map(str::to_string);
+    let (small, has_icon, destructive) = (a.small, a.icon, a.destructive);
     ui.floating(popup, panel, MOVE, move |ui, c, p| {
         scrim(c, ui, popup, p);
         backing(c, ui, popup, panel.inset((12.0 * (1.0 - p)).round()));
+        let a = Alert { title: &title, description: &description, action: &action, small, icon: has_icon, destructive };
         ui.arriving(c, p, 0.0, 14.0, |ui, c| alert_panel(c, ui, popup, a, panel));
     });
 }
 
-fn alert_panel(c: &mut Canvas<'_>, ui: &mut Ui, popup: Id, a: Alert, panel: Rect) {
+fn alert_panel(c: &mut Canvas<'_>, ui: &mut Ui, popup: Id, a: Alert<'_>, panel: Rect) {
     let mut inner = panel.inset(20.0);
     if a.icon {
         let spot = Rect::new(inner.x, inner.y, 36.0, 36.0);
@@ -456,7 +498,7 @@ fn alert_panel(c: &mut Canvas<'_>, ui: &mut Ui, popup: Id, a: Alert, panel: Rect
     let (cancel, confirm) = (part(popup, 1), part(popup, 2));
     let row = Rect::new(panel.x + panel.w - 216.0, y, 196.0, 36.0);
     for (id, x, text, variant) in [
-        (cancel, row.x, "取消", Variant::Outline),
+        (cancel, row.x, "Cancel", Variant::Outline),
         (confirm, row.x + 102.0, a.action, if a.destructive { Variant::Destructive } else { Variant::Default }),
     ] {
         let r = flip(ui, Rect::new(x, y, 94.0, 36.0), row);
@@ -493,18 +535,19 @@ fn edge(ui: &Ui, side: Side, extent: f32) -> Rect {
 }
 
 /// C32: a panel along one side of the window.
-pub fn sheet(ui: &mut Ui, popup: Id, side: Side, close: bool, title: &'static str, body: Body) {
+pub fn sheet(ui: &mut Ui, popup: Id, side: Side, close: bool, title: &str, body: Body) {
     if !ui.showing(popup) {
         return;
     }
     let panel = edge(ui, side, if matches!(side, Side::Top | Side::Bottom) { 220.0 } else { 320.0 });
     let (dx, dy) = off_screen(panel, ui.screen);
+    let title = title.to_string();
     ui.floating(popup, panel, PANEL, move |ui, c, p| {
         scrim(c, ui, popup, p);
         c.shifted(dx * (1.0 - p), dy * (1.0 - p), |c| {
             backing(c, ui, popup, panel);
             let inner = panel.inset(20.0);
-            heading(c, ui, inner, title, "按 Esc 或点外面关闭。");
+            heading(c, ui, inner, &title, "Press Esc or click outside to close.");
             body(ui, c, Rect::new(inner.x, inner.y + 76.0, inner.w, (inner.h - 76.0).max(0.0)));
             if close {
                 close_button(c, ui, popup, panel);
@@ -514,7 +557,7 @@ pub fn sheet(ui: &mut Ui, popup: Id, side: Side, close: bool, title: &'static st
 }
 
 /// C25: a sheet with a handle, dragged back to its edge to dismiss it.
-pub fn drawer(ui: &mut Ui, popup: Id, side: Side, title: &'static str) {
+pub fn drawer(ui: &mut Ui, popup: Id, side: Side, title: &str) {
     let dragged = part(popup, 3);
     if !ui.showing(popup) {
         ui.set_number(dragged, 0.0);
@@ -554,13 +597,14 @@ pub fn drawer(ui: &mut Ui, popup: Id, side: Side, title: &'static str) {
     let panel = if vertical { rest.offset(0.0, pulled * sign) } else { rest.offset(pulled * sign, 0.0) };
     let away = (extent - pulled) * sign;
     let (dx, dy) = if vertical { (0.0, away) } else { (away, 0.0) };
+    let title = title.to_string();
     ui.floating(popup, panel, PANEL, move |ui, c, p| {
         scrim(c, ui, popup, p);
-        c.shifted(dx * (1.0 - p), dy * (1.0 - p), |c| drawer_panel(c, ui, popup, handle, side, panel, title));
+        c.shifted(dx * (1.0 - p), dy * (1.0 - p), |c| drawer_panel(c, ui, popup, handle, side, panel, &title));
     });
 }
 
-fn drawer_panel(c: &mut Canvas<'_>, ui: &mut Ui, popup: Id, handle: Id, side: Side, panel: Rect, title: &'static str) {
+fn drawer_panel(c: &mut Canvas<'_>, ui: &mut Ui, popup: Id, handle: Id, side: Side, panel: Rect, title: &str) {
     let vertical = matches!(side, Side::Top | Side::Bottom);
     let slid = part(popup, 5);
     backing(c, ui, popup, panel);
@@ -571,7 +615,7 @@ fn drawer_panel(c: &mut Canvas<'_>, ui: &mut Ui, popup: Id, handle: Id, side: Si
         Side::Left => Rect::new(panel.x + panel.w - 22.0, panel.y + panel.h * 0.5 - 40.0, 18.0, 80.0),
         Side::Right => Rect::new(panel.x + 4.0, panel.y + panel.h * 0.5 - 40.0, 18.0, 80.0),
     };
-    let node = Node::new(handle, Role::Button, "拖动把手", grip, Behaviour::Press);
+    let node = Node::new(handle, Role::Button, "Drag handle", grip, Behaviour::Press);
     let look = ui.add(node);
     // A click closes; letting go after a pull does not count as one.
     if ui.fired(handle) && !ui.flag(slid) {
@@ -584,7 +628,7 @@ fn drawer_panel(c: &mut Canvas<'_>, ui: &mut Ui, popup: Id, handle: Id, side: Si
     let bar = if vertical { Rect::new(grip.x + 16.0, grip.y + 7.0, 48.0, 5.0) } else { Rect::new(grip.x + 7.0, grip.y + 16.0, 5.0, 48.0) };
     c.round(bar, 2.5, t.border);
     ring(c, ui, bar, 2.5, look.ring);
-    heading(c, ui, Rect::new(panel.x + 30.0, panel.y + 30.0, panel.w - 60.0, 70.0), title, "向边缘拖动把手即可收起。");
+    heading(c, ui, Rect::new(panel.x + 30.0, panel.y + 30.0, panel.w - 60.0, 70.0), title, "Drag the handle to the edge to dismiss.");
 }
 
 // ---- C31 Popover, C27 Hover Card, C36 Tooltip ----------------------------------
@@ -616,7 +660,7 @@ pub fn popover(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, text: &str, ali
 
 /// C36: a line of help beside `target` while the pointer rests on it, or the
 /// keyboard is on it.
-pub fn tooltip(c: &mut Canvas<'_>, ui: &mut Ui, target: Id, anchor: Rect, side: Side, text: &'static str, keys: &'static str) {
+pub fn tooltip(c: &mut Canvas<'_>, ui: &mut Ui, target: Id, anchor: Rect, side: Side, text: &str, keys: &str) {
     let hinted = ui.hinted(c, target, 0.4);
     let p = ui.fade(part(target, 8100), channel::SHOW, hinted, MOVE);
     // Gone at once, not fading out beside what took its place.
@@ -626,19 +670,20 @@ pub fn tooltip(c: &mut Canvas<'_>, ui: &mut Ui, target: Id, anchor: Rect, side: 
     let w = c.text_width(SMALL, text) + if keys.is_empty() { 0.0 } else { c.text_width(SMALL, keys) + 14.0 } + 20.0;
     let (area, _) = place(anchor, (w, 28.0), ui.screen, side, 6.0);
     let (dx, dy) = towards(area, anchor, 5.0);
+    let (text, keys) = (text.to_string(), keys.to_string());
     ui.later(move |ui, c| {
         let was = ui.ghost;
         ui.ghost |= !hinted;
         ui.arriving(c, p, dx, dy, |ui, c| {
             let t = ui.theme;
             c.round(area, 6.0, t.primary);
-            let mut node = Node::new(part(target, 8888), Role::Text, text, area, Behaviour::Still);
-            node.value = Some(keys.to_string());
+            let mut node = Node::new(part(target, 8888), Role::Text, &text, area, Behaviour::Still);
+            node.value = Some(keys.clone());
             ui.add(node);
-            c.text(area.x + 10.0, area.y + 5.0, SMALL, t.primary_foreground, text);
+            c.text(area.x + 10.0, area.y + 5.0, SMALL, t.primary_foreground, &text);
             if !keys.is_empty() {
-                let kw = c.text_width(SMALL, keys);
-                c.text(area.x + area.w - kw - 10.0, area.y + 5.0, SMALL, t.primary_foreground.fade(0.7), keys);
+                let kw = c.text_width(SMALL, &keys);
+                c.text(area.x + area.w - kw - 10.0, area.y + 5.0, SMALL, t.primary_foreground.fade(0.7), &keys);
             }
         });
         ui.ghost = was;
@@ -647,11 +692,12 @@ pub fn tooltip(c: &mut Canvas<'_>, ui: &mut Ui, target: Id, anchor: Rect, side: 
 
 /// C27: a card that shows after resting on `target` and lingers a moment after
 /// leaving, or while the pointer is on the card.
-pub fn hover_card(c: &mut Canvas<'_>, ui: &mut Ui, target: Id, anchor: Rect, side: Side, title: &'static str, body: &'static str) {
+pub fn hover_card(c: &mut Canvas<'_>, ui: &mut Ui, target: Id, anchor: Rect, side: Side, title: &str, body: &str) {
+    let (name, text) = (title.to_string(), body.to_string());
     hover_panel(c, ui, target, anchor, side, (260.0, 90.0), title, move |ui, c, area| {
         let t = ui.theme;
-        label(c, ui, Rect::new(area.x + 14.0, area.y + 10.0, area.w - 28.0, 22.0), TEXT, t.foreground, title);
-        c.paragraph(Rect::new(area.x + 14.0, area.y + 36.0, area.w - 28.0, 44.0), SMALL, t.muted_foreground, Default::default(), body);
+        label(c, ui, Rect::new(area.x + 14.0, area.y + 10.0, area.w - 28.0, 22.0), TEXT, t.foreground, &name);
+        c.paragraph(Rect::new(area.x + 14.0, area.y + 36.0, area.w - 28.0, 44.0), SMALL, t.muted_foreground, Default::default(), &text);
     });
 }
 
@@ -891,7 +937,7 @@ pub fn pagination(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, count: usiz
 
 /// Links to where one is, the last being the current page. A step named \`…\`
 /// opens `hidden`. Returns the link pressed.
-pub fn breadcrumb(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, steps: &[&str], slash: bool, hidden: &'static [Menu]) -> Option<usize> {
+pub fn breadcrumb(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, steps: &[&str], slash: bool, hidden: &[Menu<'_>]) -> Option<usize> {
     let t = ui.theme;
     ui.add(Node::new(part(id, 9003), Role::Group, "Breadcrumb", Rect::new(at.x, at.y, at.w, 28.0), Behaviour::Still));
     let mut pressed = None;
@@ -909,8 +955,8 @@ pub fn breadcrumb(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, at: Rect, steps: &[&s
             icon(c, r, Icon::Dots, 16.0, t.muted_foreground);
             ring(c, ui, r, 4.0, look.ring);
             if ui.showing(popup) {
-                let area = beside(ui, r, (180.0, menu_height(hidden)), Side::Bottom);
-                menu_panel(ui, popup, popup, area, hidden, Vec::new());
+                let area = beside(ui, r, (180.0, height_of(hidden)), Side::Bottom);
+                menu_panel(ui, popup, popup, area, rows_of(hidden), Vec::new());
             }
         } else if last {
             let mut node = Node::new(part(id, i), Role::Text, name, r, Behaviour::Still);
@@ -1277,7 +1323,7 @@ pub struct Toast {
     pub serial: u32,
     pub kind: Kind,
     pub text: String,
-    pub action: &'static str,
+    pub action: String,
     /// Seconds left before it goes; loading ones stay.
     pub left: f64,
 }
@@ -1385,10 +1431,10 @@ fn toast_card(c: &mut Canvas<'_>, ui: &mut Ui, toast: &Toast, r: Rect) {
     if !toast.action.is_empty() {
         let at = Rect::new(r.x + 200.0, r.y + 11.0, 72.0, 28.0);
         let style = ButtonStyle { size: Size::Sm, variant: Variant::Outline, ..Default::default() };
-        button(c, ui, part(serial, 2), at, toast.action, style);
+        button(c, ui, part(serial, 2), at, &toast.action, style);
     }
     let at = Rect::new(r.x + r.w - 36.0, r.y + 11.0, 28.0, 28.0);
-    let look = ui.add(Node::new(part(serial, 1), Role::Button, "关闭通知", at, Behaviour::Press));
+    let look = ui.add(Node::new(part(serial, 1), Role::Button, "Dismiss notification", at, Behaviour::Press));
     icon(c, at, Icon::Close, 14.0, t.muted_foreground);
     ring(c, ui, at, 6.0, look.ring);
 }

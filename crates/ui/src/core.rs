@@ -441,11 +441,17 @@ impl Ui {
     // ---- toasts -----------------------------------------------------------
 
     /// Shows a toast and returns its number.
-    pub fn toast(&mut self, kind: Kind, text: &str, action: &'static str) -> u32 {
+    pub fn toast(&mut self, kind: Kind, text: &str, action: &str) -> u32 {
         self.toast_serial += 1;
         let serial = self.toast_serial;
-        self.toasts.push(Toast { serial, kind, text: text.to_string(), action, left: TOAST_SECONDS });
+        self.toasts.push(Toast { serial, kind, text: text.to_string(), action: action.to_string(), left: TOAST_SECONDS });
         serial
+    }
+
+    /// The buttons of the toasts shown, for a host that routes presses itself.
+    pub fn toast_controls(&self) -> Vec<Id> {
+        let ids = self.toasts.iter().map(|t| Id::from(t.serial));
+        ids.flat_map(|serial| [part(serial, 1), part(serial, 2)]).collect()
     }
 
     /// Turns one (a loading one, say) into how it came out.

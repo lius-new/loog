@@ -423,7 +423,7 @@ fn component_gallery_asks_for_each_component_and_hears_what_was_done() {
     assert_eq!(logs(&instance), Vec::<String>::new(), "no component was refused");
     let nodes = instance.take_ui_snapshot().expect("the panel is published");
     let asked = nodes.iter().filter(|node| node.component.is_some()).count();
-    assert_eq!(asked, 8);
+    assert_eq!(asked, 6);
 
     let alert = find(&nodes, "component-0").node;
     instance.deliver_component(alert, "action".into(), "null".into());
@@ -432,14 +432,16 @@ fn component_gallery_asks_for_each_component_and_hears_what_was_done() {
 
     // Every page is accepted whole, within what one round may change.
     for (page, count) in [
-        ("page-1", 12),
+        ("page-1", 14),
         ("page-2", 9),
         ("page-3", 9),
         ("page-4", 7),
         ("page-5", 5),
         ("page-6", 5),
         ("page-7", 7),
-        ("page-0", 8),
+        ("page-8", 5),
+        ("page-9", 8),
+        ("page-0", 6),
     ] {
         let tab = find(&nodes, page).node;
         instance.dispatch(&[event(tab, page, UiEventPayload::Click)]).unwrap();
