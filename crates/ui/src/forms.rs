@@ -1211,7 +1211,7 @@ pub fn combobox(
     let mask = if multiple { number } else if number == 0 { 0 } else { 1 << (number - 1) };
     let picked: Vec<String> =
         all.iter().filter(|i| !i.3 && mask & (1 << i.0) != 0).map(|i| i.1.clone()).collect();
-    let shown = (!picked.is_empty()).then(|| picked.join("、"));
+    let shown = (!picked.is_empty()).then(|| picked.join(", "));
     trigger(c, ui, id, r, name, shown.as_deref(), placeholder, Icon::ChevronsUpDown, o);
     if !picked.is_empty() && !o.disabled {
         let clear = Rect::new(if ui.rtl { r.x + 30.0 } else { r.x + r.w - 52.0 }, r.y + (r.h - 20.0) * 0.5, 20.0, 20.0);
@@ -1235,13 +1235,13 @@ pub fn combobox(
             let marked = (ui.number(part(search, 1)) as usize).min(options.len().saturating_sub(1));
             let list: Vec<Id> = options.iter().map(|i| part(store, i.0)).collect();
             let field = Rect::new(area.x + 12.0, area.y + 6.0, area.w - 24.0, 28.0);
-            let entry = Entry { name: "搜索", placeholder: "搜索…", ..Default::default() };
+            let entry = Entry { name: "Search", placeholder: "Search…", ..Default::default() };
             editable(c, ui, search, field, entry, list);
             c.fill(Rect::new(area.x, area.y + 40.0, area.w, 1.0), ui.theme.border);
             let below = Rect::new(area.x + 4.0, area.y + 44.0, area.w - 8.0, area.h - 48.0);
             let marked_row = options.get(marked).and_then(|m| fits.iter().position(|f| !f.3 && f.0 == m.0));
             if fits.is_empty() {
-                centered(c, below, TEXT, ui.theme.muted_foreground, "没有匹配项");
+                centered(c, below, TEXT, ui.theme.muted_foreground, "No matches");
             }
             let value = ui.number(store) as u32;
             choices(c, ui, store, below, &fits, (!multiple).then_some(popup), multiple, value, marked_row);
@@ -1474,6 +1474,8 @@ pub fn chosen(ui: &Ui, id: Id) -> (Option<i32>, Option<i32>) {
     (get(201), get(202))
 }
 
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 pub fn calendar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: CalendarStyle<'_>) {
     let t = ui.theme;
     let month_id = part(id, 200);
@@ -1504,7 +1506,7 @@ pub fn calendar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: CalendarSty
         }
     }
 
-    ui.add(Node::new(id, Role::Group, "日历", r, Behaviour::Still));
+    ui.add(Node::new(id, Role::Group, "Calendar", r, Behaviour::Still));
     let head = Rect::new(r.x, r.y, r.w, 32.0);
     let arrow = |ui: &Ui, leading: bool| {
         let x = if leading != ui.rtl { head.x } else { head.x + head.w - 30.0 };
@@ -1512,7 +1514,7 @@ pub fn calendar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: CalendarSty
     };
     for (button_id, leading, which) in [(previous, true, Icon::ChevronLeft), (next, false, Icon::ChevronRight)] {
         let at = arrow(ui, leading);
-        let mut node = Node::new(button_id, Role::Button, if leading { "上个月" } else { "下个月" }, at, Behaviour::Press);
+        let mut node = Node::new(button_id, Role::Button, if leading { "Previous month" } else { "Next month" }, at, Behaviour::Press);
         node.columns = 1;
         let look = ui.add(node);
         let which = match (ui.rtl, which) {
@@ -1523,8 +1525,8 @@ pub fn calendar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: CalendarSty
         face(c, ui, at, "", ButtonStyle { variant: Variant::Ghost, icon: Some(which), ..Default::default() }, look);
     }
     if o.dropdowns {
-        let months: Vec<String> = (1..=12).map(|m| format!("{m} 月")).collect();
-        let years: Vec<String> = (1950..=2035).map(|y| format!("{y} 年")).collect();
+        let months: Vec<String> = (1..=12).map(|m| MONTHS[m - 1].to_string()).collect();
+        let years: Vec<String> = (1950..=2035).map(|y| y.to_string()).collect();
         let months: Vec<Item<'_>> = months.iter().map(|s| Item::Option(s)).collect();
         let years: Vec<Item<'_>> = years.iter().map(|s| Item::Option(s)).collect();
         let (month_pick, year_pick) = (part(id, 205), part(id, 206));
@@ -1544,10 +1546,10 @@ pub fn calendar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, o: CalendarSty
         ui.set_number(seen, month as f32);
         let left = flip(ui, Rect::new(head.x + 36.0, head.y, 80.0, 32.0), head);
         let right = flip(ui, Rect::new(head.x + 122.0, head.y, 100.0, 32.0), head);
-        select(c, ui, month_pick, left, "月份", "", &months, Entry::default());
-        select(c, ui, year_pick, right, "年份", "", &years, Entry::default());
+        select(c, ui, month_pick, left, "Month", "", &months, Entry::default());
+        select(c, ui, year_pick, right, "Year", "", &years, Entry::default());
     } else {
-        centered(c, head, TEXT, t.foreground, &format!("{year} 年 {mon} 月"));
+        centered(c, head, TEXT, t.foreground, &format!("{} {year}", MONTHS[mon as usize - 1]));
     }
     // Another month slides in from the side it was asked for on.
     let (p, way) = ui.changed(month_id, month as f32, PANEL);
@@ -1574,7 +1576,7 @@ fn days_of(
         let col = if ui.rtl { 6 - col } else { col };
         r.x + col as f32 * cell
     };
-    for (i, name) in ["日", "一", "二", "三", "四", "五", "六"].iter().enumerate() {
+    for (i, name) in ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].iter().enumerate() {
         centered(c, Rect::new(column(ui, i as u32), r.y + 36.0, cell, 24.0), SMALL, t.muted_foreground, name);
     }
     // 1970-01-01 was a Thursday.
@@ -1619,11 +1621,11 @@ pub fn date_picker(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, name: &str,
     let cal = part(id, 110);
     let (from, to) = chosen(ui, cal);
     let shown = match (from, to) {
-        (Some(a), Some(b)) => Some(format!("{} 至 {}", format_date(a), format_date(b))),
+        (Some(a), Some(b)) => Some(format!("{} to {}", format_date(a), format_date(b))),
         (Some(a), None) => Some(format_date(a)),
         _ => None,
     };
-    trigger(c, ui, id, r, name, shown.as_deref(), "选择日期", Icon::Calendar, Entry::default());
+    trigger(c, ui, id, r, name, shown.as_deref(), "Pick a date", Icon::Calendar, Entry::default());
     if ui.showing(popup) {
         let area = beside(ui, r, (CALENDAR.0 + 16.0, CALENDAR.1 + 16.0), Side::Bottom);
         ui.popup(popup, area, move |ui, c| {

@@ -2844,7 +2844,7 @@ fn the_components_an_extension_asks_for_are_drawn_and_answer() {
             (Component::parse(name, props).unwrap_or_else(|error| panic!("{error}")), height)
         })
         .collect();
-    assert_eq!(listed.len(), 29);
+    assert_eq!(listed.len(), 50);
 
     let node = |id: u64, parent: Option<u64>, width: f32, height: Option<f32>, component: Option<Component>| FlatNode {
         node: id,
@@ -2876,8 +2876,9 @@ fn the_components_an_extension_asks_for_are_drawn_and_answer() {
         motion: Default::default(),
     };
 
-    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
     for (page, chunk) in listed.chunks(5).enumerate() {
+        let height = chunk.iter().map(|c| c.1 + 14.0).sum::<f32>() + 200.0;
+        let mut view = Offscreen::new(WIDTH, (height as u32).max(HEIGHT), 1.0, GpuPreference::default()).unwrap();
         let mut shell = shell();
         let mut nodes = vec![node(1, None, 460.0, None, None)];
         for (at, (component, height)) in chunk.iter().enumerate() {
@@ -2903,4 +2904,102 @@ fn the_components_an_extension_asks_for_are_drawn_and_answer() {
             assert_eq!(shell.widgets.told, [Payload::Component { action: "action", value: "null".into() }]);
         }
     }
+}
+
+/// What a person does to a form component is told, and what the extension
+/// gives afterwards is shown without undoing it.
+#[test]
+fn a_form_component_tells_what_was_made_of_it() {
+    use crate::features::extensions::ui::*;
+    use loog_extension_host::components::Component;
+    let node = |id: u64, parent: Option<u64>, component: Option<(&str, &str)>| FlatNode {
+        node: id,
+        parent,
+        attachment: match parent {
+            Some(_) => Attachment::Detached,
+            None => Attachment::Relative { target: "window.overlays".into(), relation: Relation::Append, order: 0 },
+        },
+        properties: Properties {
+            id: format!("n{id}").into(),
+            kind: Kind::Column,
+            text: None,
+            icon: None,
+            foreground: None,
+            background: None,
+            width: Some(360.0),
+            height: parent.map(|_| 36.0),
+            padding: 12.0 * f32::from(u8::from(parent.is_none())),
+            gap: 12.0,
+            visible: true,
+            label: None,
+            cursor: None,
+            style: Style::default(),
+            control: None,
+            component: component.map(|(name, props)| std::sync::Arc::new(Component::parse(name, props).unwrap())),
+            list: Listing::default(),
+        },
+        motion: Default::default(),
+    };
+    let form = |typed: &str| {
+        let input = format!(r#"{{"name":"Name","value":"{typed}"}}"#);
+        let mut model = Model::default();
+        model.begin_session(1);
+        let nodes = vec![
+            node(1, None, None),
+            node(2, Some(1), Some(("checkbox", r#"{"text":"Format on save"}"#))),
+            node(3, Some(1), Some(("input", &input))),
+            node(4, Some(1), Some(("select", r#"{"name":"Theme","options":[{"text":"Dark"},{"text":"Light"}]}"#))),
+        ];
+        model.replace(1, "test.form".into(), 1, nodes);
+        model.roots()
+    };
+    let told = |value: &str| Payload::Component { action: "change", value: value.into() };
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.widgets.roots = form("");
+    frame(&mut view, &mut shell);
+    let place = |shell: &Shell, name: &str| {
+        let found = shell.controls.ui.nodes().iter().find(|node| node.name == name).expect("drawn");
+        (found.rect.x + 8.0, found.rect.y + found.rect.h * 0.5)
+    };
+    let press = |shell: &mut Shell, (x, y): (f32, f32)| {
+        shell.event(Event::PointerMove { x, y });
+        shell.event(Event::press(x, y));
+        shell.event(Event::release(x, y));
+    };
+
+    let tick = place(&shell, "Format on save");
+    press(&mut shell, tick);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.widgets.told, [told("true")]);
+
+    let field = place(&shell, "Name");
+    press(&mut shell, field);
+    for c in ['a', 'b'] {
+        shell.event(Event::Text(c));
+        frame(&mut view, &mut shell);
+    }
+    assert_eq!(shell.widgets.told[1..], [told(r#""a""#), told(r#""ab""#)]);
+    assert_eq!(shell.copy(false), None);
+
+    // The first of them given back late does not undo the second.
+    shell.widgets.roots = form("a");
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.controls.ui.nodes().iter().find(|n| n.name == "Name").unwrap().value.as_deref(), Some("ab"));
+    // A value of the extension's own is shown, and is not told back.
+    shell.widgets.roots = form("cleared");
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.controls.ui.nodes().iter().find(|n| n.name == "Name").unwrap().value.as_deref(), Some("cleared"));
+    assert_eq!(shell.widgets.told.len(), 3);
+
+    // A list a component opens takes the pointer until something is chosen.
+    let select = place(&shell, "Theme");
+    press(&mut shell, select);
+    frame(&mut view, &mut shell);
+    shot(&view, "components-list");
+    let light = place(&shell, "Light");
+    press(&mut shell, light);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.widgets.told[3..], [told("1")]);
 }

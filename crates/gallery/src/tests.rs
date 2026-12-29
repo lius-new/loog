@@ -232,10 +232,10 @@ fn goal_c03_calendar() {
     b.key(Key::PageDown);
     assert!(b.has("2027-01-15"));
     // Choosing a year from the list.
-    b.click("年份");
-    b.click("2025 年");
+    b.click("Year");
+    b.click("2025");
     assert!(b.has("2025-12-15"), "the third calendar went to the chosen year");
-    b.click("下个月");
+    b.click("Next month");
     assert!(b.has("2026-01-15"));
 }
 
@@ -262,7 +262,7 @@ fn goal_c05_combobox() {
     let one = |b: &Bench| b.app.ui.number(part(id("combo.one"), 101));
     b.click("食材");
     assert_eq!(b.access("食材").expanded, Some(true));
-    assert_eq!(b.focused(), "搜索", "typing filters straight away");
+    assert_eq!(b.focused(), "Search", "typing filters straight away");
     b.write("瓜");
     assert!(b.has("黄瓜") && !b.has("苹果"));
     b.key(Key::Enter);
@@ -301,10 +301,10 @@ fn goal_c06_date_picker() {
     b.key(Key::Enter);
     b.click("2026-12-10");
     b.click("2026-12-12");
-    assert_eq!(b.access("行程区间").value.as_deref(), Some("2026-12-10 至 2026-12-12"));
+    assert_eq!(b.access("行程区间").value.as_deref(), Some("2026-12-10 to 2026-12-12"));
     b.key(Key::Escape);
     b.click("出生日期");
-    assert!(b.has("1995-06-15") && b.has("年份"));
+    assert!(b.has("1995-06-15") && b.has("Year"));
 }
 
 #[test]

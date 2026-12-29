@@ -964,6 +964,10 @@ impl App for Shell {
     }
 
     fn compose(&mut self, text: &str, caret: usize) -> bool {
+        if self.component_focused() {
+            let bytes = text.char_indices().nth(caret).map_or(text.len(), |(at, _)| at);
+            return self.controls.ui.set_compose(text, bytes);
+        }
         if let Some(field) = self.field() {
             field.composing = text.to_owned();
             return true;
@@ -977,6 +981,9 @@ impl App for Shell {
     }
 
     fn copy(&mut self, cut: bool) -> Option<String> {
+        if self.component_focused() {
+            return self.controls.ui.copy(cut);
+        }
         if self.focus == Focus::Text && self.diff_shown().is_some() && !cut {
             return self.copy_diff();
         }
@@ -1014,6 +1021,9 @@ impl App for Shell {
     }
 
     fn paste(&mut self, text: &str) -> bool {
+        if self.component_focused() {
+            return self.controls.ui.paste(text);
+        }
         if self.surface_paste(text) {
             return true;
         }
@@ -1173,9 +1183,17 @@ impl Shell {
         if matches!(event, Event::PointerDown { .. } | Event::PointerUp { .. } | Event::PointerMove { .. } | Event::Wheel { .. } | Event::Key { .. } | Event::Text(_)) && self.controls.listing(event) {
             return true;
         }
+        if self.component_keys(event) {
+            return true;
+        }
         if let Some(clicked) = self.controls.pointer(event) {
             if let Some(hit) = clicked {
                 self.clicked(hit);
+            }
+            // A component that was pressed into has the keys from here on.
+            if matches!(event, Event::PointerDown { .. }) && self.component_focused() {
+                self.focus_widget(None);
+                self.focus = Focus::Widget;
             }
             return true;
         }

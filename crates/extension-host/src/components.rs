@@ -85,6 +85,58 @@ pub enum Step {
     Pending,
 }
 
+/// A row of a list to choose from. A heading or a separator cannot be chosen,
+/// and is not counted when an option is numbered.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Choice {
+    pub text: String,
+    pub disabled: bool,
+    pub heading: bool,
+    pub separator: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Radio {
+    pub text: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Toggled {
+    pub text: String,
+    #[serde(default)]
+    pub icon: Option<Mark>,
+}
+
+/// Something set into an input group, before or after its text.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Addon {
+    Icon { icon: Mark },
+    Text { text: String },
+    Button { text: String },
+    Keys { text: String },
+    Spinner,
+}
+
+/// A day, written `2026-12-28`.
+pub fn day(text: &str) -> Option<(i32, u32, u32)> {
+    let mut parts = text.split('-');
+    let year = parts.next()?.parse().ok().filter(|y| (1900..=2200).contains(y))?;
+    let month = parts.next()?.parse().ok().filter(|m| (1..=12).contains(m))?;
+    let day = parts.next()?.parse().ok().filter(|d| (1..=31).contains(d))?;
+    parts.next().is_none().then_some((year, month, day))
+}
+
+/// A month, written `2026-12`.
+pub fn month(text: &str) -> Option<(i32, u32)> {
+    day(&format!("{text}-1")).map(|(year, month, _)| (year, month))
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Series {
@@ -306,6 +358,235 @@ pub enum Component {
     Typography {
         blocks: Vec<Block>,
     },
+    // What the person fills in. Its value is given here and, once changed,
+    // told back as a `change` event.
+    Button {
+        text: String,
+        #[serde(default)]
+        variant: Look,
+        #[serde(default)]
+        icon: Option<Mark>,
+        #[serde(default)]
+        disabled: bool,
+        #[serde(default)]
+        loading: bool,
+    },
+    ButtonGroup {
+        labels: Vec<String>,
+        #[serde(default)]
+        vertical: bool,
+    },
+    Checkbox {
+        text: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        checked: bool,
+        #[serde(default)]
+        disabled: bool,
+        #[serde(default)]
+        invalid: bool,
+        #[serde(default)]
+        card: bool,
+    },
+    Switch {
+        text: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        checked: bool,
+        #[serde(default)]
+        disabled: bool,
+        #[serde(default)]
+        invalid: bool,
+        #[serde(default)]
+        card: bool,
+        #[serde(default)]
+        small: bool,
+    },
+    RadioGroup {
+        items: Vec<Radio>,
+        #[serde(default)]
+        selected: usize,
+        #[serde(default)]
+        disabled: bool,
+        #[serde(default)]
+        card: bool,
+    },
+    Toggle {
+        name: String,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        checked: bool,
+        #[serde(default)]
+        outline: bool,
+        #[serde(default)]
+        icon: Option<Mark>,
+        #[serde(default)]
+        disabled: bool,
+    },
+    ToggleGroup {
+        items: Vec<Toggled>,
+        #[serde(default)]
+        selected: Vec<usize>,
+        #[serde(default)]
+        multiple: bool,
+        #[serde(default)]
+        outline: bool,
+        #[serde(default)]
+        joined: bool,
+        #[serde(default)]
+        vertical: bool,
+        #[serde(default)]
+        disabled: bool,
+    },
+    Slider {
+        name: String,
+        /// One thumb, or two for a range.
+        values: Vec<f32>,
+        #[serde(default)]
+        min: f32,
+        #[serde(default = "hundred")]
+        max: f32,
+        #[serde(default = "one")]
+        step: f32,
+        #[serde(default)]
+        vertical: bool,
+        #[serde(default)]
+        disabled: bool,
+    },
+    Input {
+        name: String,
+        #[serde(default)]
+        value: String,
+        #[serde(default)]
+        placeholder: String,
+        #[serde(default)]
+        disabled: bool,
+        #[serde(default)]
+        invalid: bool,
+        #[serde(default)]
+        secret: bool,
+    },
+    Textarea {
+        name: String,
+        #[serde(default)]
+        value: String,
+        #[serde(default)]
+        placeholder: String,
+        #[serde(default)]
+        disabled: bool,
+        #[serde(default)]
+        invalid: bool,
+    },
+    InputGroup {
+        name: String,
+        #[serde(default)]
+        value: String,
+        #[serde(default)]
+        placeholder: String,
+        #[serde(default)]
+        start: Vec<Addon>,
+        #[serde(default)]
+        end: Vec<Addon>,
+        /// A line of words above the text, and one below it.
+        #[serde(default)]
+        top: String,
+        #[serde(default)]
+        bottom: String,
+    },
+    InputOtp {
+        name: String,
+        #[serde(default)]
+        value: String,
+        length: usize,
+        #[serde(default)]
+        group: usize,
+        #[serde(default)]
+        digits: bool,
+    },
+    Select {
+        name: String,
+        #[serde(default)]
+        placeholder: String,
+        options: Vec<Choice>,
+        #[serde(default)]
+        selected: Option<usize>,
+        #[serde(default)]
+        disabled: bool,
+    },
+    NativeSelect {
+        name: String,
+        options: Vec<Choice>,
+        #[serde(default)]
+        selected: Option<usize>,
+        #[serde(default)]
+        disabled: bool,
+    },
+    Combobox {
+        name: String,
+        #[serde(default)]
+        placeholder: String,
+        options: Vec<Choice>,
+        #[serde(default)]
+        selected: Vec<usize>,
+        #[serde(default)]
+        multiple: bool,
+    },
+    Field {
+        label: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        error: String,
+        #[serde(default)]
+        horizontal: bool,
+        #[serde(default)]
+        value: String,
+        #[serde(default)]
+        placeholder: String,
+    },
+    Fieldset {
+        legend: String,
+    },
+    Calendar {
+        /// The month first shown.
+        month: String,
+        #[serde(default)]
+        selected: Vec<String>,
+        #[serde(default)]
+        range: bool,
+        #[serde(default)]
+        disabled: Vec<String>,
+        #[serde(default)]
+        booked: Vec<String>,
+        #[serde(default)]
+        dropdowns: bool,
+    },
+    DatePicker {
+        name: String,
+        month: String,
+        #[serde(default)]
+        selected: Vec<String>,
+        #[serde(default)]
+        range: bool,
+        #[serde(default)]
+        dropdowns: bool,
+    },
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn hundred() -> f32 {
+    100.0
+}
+
+/// How many options a list of `options` can choose from.
+fn choosable(options: &[Choice]) -> usize {
+    options.iter().filter(|o| !o.heading && !o.separator).count()
 }
 
 impl Component {
@@ -345,6 +626,47 @@ impl Component {
             Self::Table { head, rows, .. } if rows.iter().any(|row| row.len() != head.len()) => {
                 Err("every row needs one cell for each column")
             }
+            Self::ButtonGroup { labels, .. } if labels.is_empty() => Err("a button group needs labels"),
+            Self::RadioGroup { items, selected, .. } if *selected >= items.len() => Err("selected must name an item"),
+            Self::ToggleGroup { items, selected, .. }
+                if items.is_empty() || items.len() > 32 || selected.iter().any(|at| *at >= items.len()) =>
+            {
+                Err("a toggle group has 1 to 32 items, and selected must name them")
+            }
+            Self::ToggleGroup { selected, multiple: false, .. } if selected.len() > 1 => {
+                Err("only one can be selected unless multiple")
+            }
+            Self::Slider { values, min, max, step, .. }
+                if !(1..=2).contains(&values.len())
+                    || !(min.is_finite() && max.is_finite() && min < max)
+                    || !(step.is_finite() && *step > 0.0)
+                    || values.iter().any(|v| !(*min..=*max).contains(v)) =>
+            {
+                Err("a slider needs one or two values between min and max, and a step above 0")
+            }
+            Self::InputOtp { length, .. } if !(1..=12).contains(length) => Err("length must be between 1 and 12"),
+            Self::Select { options, selected, .. } | Self::NativeSelect { options, selected, .. }
+                if selected.is_some_and(|at| at >= choosable(options)) =>
+            {
+                Err("selected must name an option")
+            }
+            Self::Combobox { options, selected, multiple, .. }
+                if selected.iter().any(|at| *at >= choosable(options))
+                    || (!multiple && selected.len() > 1)
+                    || (*multiple && choosable(options) > 32) =>
+            {
+                Err("selected must name options, and at most 32 can be chosen among when multiple")
+            }
+            Self::Calendar { month: shown, selected, range, .. } | Self::DatePicker { month: shown, selected, range, .. }
+                if month(shown).is_none()
+                    || selected.len() > 1 + usize::from(*range)
+                    || selected.iter().any(|d| day(d).is_none()) =>
+            {
+                Err("month is written 2026-12, and selected holds days written 2026-12-28")
+            }
+            Self::Calendar { disabled, booked, .. } if disabled.iter().chain(booked).any(|d| day(d).is_none()) => {
+                Err("days are written 2026-12-28")
+            }
             _ => Ok(()),
         }
     }
@@ -372,6 +694,9 @@ mod tests {
             ("progress", r#"{"name":"a","value":101}"#),
             ("chart", r#"{"labels":["a"],"series":[{"name":"b","values":[1,2]}]}"#),
             ("table", r#"{"head":["a"],"rows":[["b","c"]]}"#),
+            ("slider", r#"{"name":"a","values":[101]}"#),
+            ("select", r#"{"name":"a","options":[{"text":"b","heading":true}],"selected":0}"#),
+            ("calendar", r#"{"month":"2026-13"}"#),
         ] {
             assert!(Component::parse(name, props).is_err(), "{name} {props}");
         }

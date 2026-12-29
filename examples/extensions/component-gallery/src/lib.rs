@@ -29,7 +29,14 @@ const GAP: f32 = 8.0;
 
 /// The panel shows one page at a time: a round may change only so many nodes, and each
 /// component here takes three of those changes.
-const PAGES: &[(&str, &[Shown])] = &[("Display", DISPLAY), ("Data", DATA), ("Text and chat", READING)];
+const PAGES: &[(&str, &[Shown])] = &[
+    ("Display", DISPLAY),
+    ("Data", DATA),
+    ("Chat", READING),
+    ("Choices", CHOICES),
+    ("Text", TEXT),
+    ("Pickers", PICKERS),
+];
 
 /// A component: its name, what it is told and the height it is given.
 type Shown = (&'static str, &'static str, f32);
@@ -70,6 +77,36 @@ const READING: &[Shown] = &[
     ("message", r#"{"who":"Alan Turing","when":"09:41","text":"Can the machine draw this?","actions":[{"name":"Copy","icon":"file"}],"status":"Read"}"#, 120.0),
     ("trace", r#"{"lines":[{"title":"Read the project","detail":"0.4 s","state":"done","more":["src/main.rs","Cargo.toml"]},{"title":"Run the tests","state":"running"},{"title":"Commit","state":"pending"}]}"#, 150.0),
     ("typography", r#"{"blocks":[{"kind":"heading","level":2,"text":"Typography"},{"kind":"paragraph","text":"Prose wraps to the width of the node."},{"kind":"quote","text":"Quotes are set apart."},{"kind":"bullet","text":"And lists have bullets."}]}"#, 150.0),
+];
+
+const CHOICES: &[Shown] = &[
+    ("button", r#"{"text":"Save","icon":"check"}"#, 32.0),
+    ("button-group", r#"{"labels":["Day","Week","Month"]}"#, 36.0),
+    ("checkbox", r#"{"text":"Format on save","description":"Run the formatter first","checked":true}"#, 42.0),
+    ("switch", r#"{"text":"Word wrap"}"#, 24.0),
+    ("radio-group", r#"{"items":[{"text":"Spaces"},{"text":"Tabs"}],"selected":0}"#, 64.0),
+    ("toggle", r#"{"name":"Bold","text":"B","outline":true}"#, 36.0),
+    ("toggle-group", r#"{"items":[{"text":"Left"},{"text":"Center"},{"text":"Right"}],"outline":true,"joined":true}"#, 36.0),
+    ("slider", r#"{"name":"Volume","values":[40]}"#, 24.0),
+    ("slider", r#"{"name":"Price","values":[20,70],"step":5}"#, 24.0),
+];
+
+const TEXT: &[Shown] = &[
+    ("input", r#"{"name":"Name","placeholder":"Your name"}"#, 36.0),
+    ("input", r#"{"name":"Password","value":"secret","secret":true}"#, 36.0),
+    ("textarea", r#"{"name":"Notes","placeholder":"Several lines"}"#, 80.0),
+    ("input-group", r#"{"name":"Address","placeholder":"example.com","start":[{"kind":"text","text":"https://"}],"end":[{"kind":"button","text":"Go"}]}"#, 40.0),
+    ("input-otp", r#"{"name":"Code","length":6,"group":3,"digits":true}"#, 40.0),
+    ("field", r#"{"label":"Email","description":"Never shared","placeholder":"you@example.com"}"#, 86.0),
+    ("fieldset", r#"{"legend":"Account"}"#, 40.0),
+];
+
+const PICKERS: &[Shown] = &[
+    ("select", r#"{"name":"Theme","placeholder":"Choose a theme","options":[{"text":"Built in","heading":true},{"text":"Dark"},{"text":"Light"},{"separator":true},{"text":"Sepia","disabled":true}]}"#, 36.0),
+    ("native-select", r#"{"name":"Encoding","options":[{"text":"UTF-8"},{"text":"UTF-16"}],"selected":0}"#, 36.0),
+    ("combobox", r#"{"name":"Languages","placeholder":"Choose languages","options":[{"text":"Rust"},{"text":"TypeScript"},{"text":"Go"}],"multiple":true,"selected":[0]}"#, 36.0),
+    ("date-picker", r#"{"name":"Due","month":"2026-12"}"#, 36.0),
+    ("calendar", r#"{"month":"2026-12","selected":["2026-12-28"],"disabled":["2026-12-25"],"dropdowns":true}"#, 292.0),
 ];
 
 #[derive(Default)]
@@ -177,7 +214,11 @@ fn open() {
     let tabs = PAGES
         .iter()
         .enumerate()
-        .map(|(at, (title, _))| button(pages, &format!("page-{at}"), title, 120.0, ButtonRole::Quiet))
+        // Their look is set by `show`, which says which page is open.
+        .map(|(at, (title, _))| {
+            let width = (WIDTH - GAP * 5.0) / 6.0;
+            create(UiParent::Node(pages), describe(&format!("page-{at}"), UiKind::Block, Some(title), width, 26.0))
+        })
         .collect();
     let status = create(
         UiParent::Node(root),

@@ -787,6 +787,11 @@ impl Ui {
         self.focus.current()
     }
 
+    /// Takes the keys away from whatever has them.
+    pub fn blur(&mut self) {
+        self.focus.click(None);
+    }
+
     pub fn set_focus(&mut self, id: Id) {
         self.focus.click(Some(id));
     }

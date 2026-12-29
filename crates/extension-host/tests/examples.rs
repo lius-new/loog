@@ -431,7 +431,7 @@ fn component_gallery_asks_for_each_component_and_hears_what_was_done() {
     assert_eq!(text_of(&instance.take_ui_snapshot().unwrap(), "status"), "alert: action");
 
     // Every page is accepted whole, within what one round may change.
-    for (page, count) in [("page-1", 11), ("page-2", 9), ("page-0", 9)] {
+    for (page, count) in [("page-1", 11), ("page-2", 9), ("page-3", 9), ("page-4", 7), ("page-5", 5), ("page-0", 9)] {
         let tab = find(&nodes, page).node;
         instance.dispatch(&[event(tab, page, UiEventPayload::Click)]).unwrap();
         assert_eq!(logs(&instance), Vec::<String>::new(), "{page}: no component was refused");

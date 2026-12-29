@@ -2,6 +2,7 @@
 //! (`loog:ui/components`). The extension holds what they show; what the person
 //! does with them goes back to it.
 
+use super::form;
 use loog_extension_host::components::{
     Block, Component, Ground, Look as Wanted, Mark as Sign, MarkerKind, Step, Tone, Upload,
 };
@@ -15,7 +16,7 @@ use loog_ui::icons::Icon;
 /// Something the person did: the action and, as JSON, which part.
 pub(super) type Done = (&'static str, String);
 
-fn icon(sign: Sign) -> Icon {
+pub(super) fn icon(sign: Sign) -> Icon {
     match sign {
         Sign::Info => Icon::Info,
         Sign::Alert => Icon::Alert,
@@ -28,7 +29,7 @@ fn icon(sign: Sign) -> Icon {
     }
 }
 
-fn variant(look: Wanted) -> Variant {
+pub(super) fn variant(look: Wanted) -> Variant {
     match look {
         Wanted::Default => Variant::Default,
         Wanted::Outline => Variant::Outline,
@@ -83,6 +84,7 @@ pub(super) fn size(canvas: &mut Canvas<'_>, component: &Component, drawn: Option
         C::Table { rows, .. } => (360.0, 30.0 * (rows.len() + 2) as f32 + 26.0),
         C::Trace { lines } => (360.0, drawn.unwrap_or(30.0 * lines.len() as f32)),
         C::Typography { .. } => (360.0, drawn.unwrap_or(160.0)),
+        _ => form::size(canvas, component),
     }
 }
 
@@ -263,6 +265,7 @@ pub(super) fn draw(
                 .collect();
             used = Some(display::typography(canvas, ui, id, r, &blocks));
         }
+        _ => done = form::draw(canvas, ui, id, r, component),
     }
     (done, used)
 }

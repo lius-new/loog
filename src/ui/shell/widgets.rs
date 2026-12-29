@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 mod components;
+mod form;
 
 type Heights = HashMap<Arc<str>, f32>;
 
@@ -80,6 +81,10 @@ pub(super) struct Widgets {
     heights: Heights,
     /// The parts of components drawn in this frame, with the node of each.
     pub(super) parts: Vec<(u64, usize)>,
+    /// What each component that is filled in was given and holds.
+    held: HashMap<std::sync::Arc<str>, Option<form::Held>>,
+    /// The popups of the components drawn, by what opens them.
+    lists: Vec<u64>,
 }
 
 #[derive(Default)]
@@ -536,8 +541,17 @@ impl Widgets {
         hits.push(r, Hit::Widget(spot));
         let key = node.origin.public_id();
         let id = loog_ui::core::id(&format!("component {key}"));
+        self.lists.extend(form::lists(id, component));
+        let held = self.held.entry(node.origin.public_id()).or_default();
+        let mut changes: Vec<_> = form::give(held, ui, id, component).into_iter().collect();
         let before = ui.nodes().len();
         let (done, used) = components::draw(canvas, ui, id, r, component);
+        // Some are changed by being drawn: a calendar takes its day then.
+        changes.extend(held.as_mut().and_then(|held| form::take(held, ui, id, component)));
+        for value in changes {
+            let payload = Payload::Component { action: "change", value: value.to_string() };
+            self.pending.push((node.origin.clone(), payload));
+        }
         self.parts.extend(ui.nodes()[before..].iter().map(|part| (part.id, spot)));
         if let Some(height) = used
             && self.heights.insert(key, height) != Some(height)
@@ -696,13 +710,46 @@ impl Shell {
     pub(super) fn begin_widgets(&mut self) {
         self.widgets.spots.clear();
         self.widgets.parts.clear();
+        self.widgets.lists.clear();
         self.widgets.pointer = self.pointer;
     }
 
     /// Gives the library the presses of the parts it drew for components.
     pub(super) fn name_parts(&mut self) {
+        for &list in &self.widgets.lists {
+            self.controls.list_of(list);
+        }
         for &(part, spot) in &self.widgets.parts {
             self.controls.named(part, Hit::Widget(spot));
+        }
+    }
+
+    /// Whether a part of a component has the keys.
+    pub(super) fn component_focused(&self) -> bool {
+        let focused = self.controls.ui.focused();
+        focused.is_some_and(|at| self.widgets.parts.iter().any(|(part, _)| *part == at))
+    }
+
+    /// Gives a key to the component that has them, and takes them from it on a
+    /// press elsewhere or Escape. True when the event is used up.
+    pub(super) fn component_keys(&mut self, event: Event) -> bool {
+        if !self.component_focused() {
+            return false;
+        }
+        match event {
+            Event::Key { key: loog_render::Key::Escape, .. } => {
+                self.controls.ui.blur();
+                true
+            }
+            Event::Key { .. } | Event::Text(_) => self.controls.ui.event(event),
+            Event::PointerDown { x, y, .. } => {
+                let under = self.controls.ui.under(x, y);
+                if !under.is_some_and(|at| self.widgets.parts.iter().any(|(part, _)| *part == at)) {
+                    self.controls.ui.blur();
+                }
+                false
+            }
+            _ => false,
         }
     }
 
