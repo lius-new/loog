@@ -502,7 +502,7 @@ impl Shell {
             let root = root.to_path_buf();
             let ui = &mut self.controls.ui;
             ui.pointed(target, &title, top);
-            path_tip(canvas, ui, target, Rect::new(area.x + 26.0, top.y, width - 34.0, ROW_H), &root);
+            path_tip(canvas, ui, target, Rect::new(area.x + 26.0, top.y, width - 34.0, ROW_H), PanelSide::Right, &root);
         }
 
         let list = Rect::new(area.x, top.y + ROW_H, width, (tree.h - ROW_H - 2.0).max(0.0));
@@ -920,12 +920,31 @@ impl Shell {
         if let Some((x, y, color)) = turning {
             loog_ui::display::turning(canvas, &self.controls.ui, x, y, 5.0, color);
         }
+        let tips = !self.covered() && self.drag.is_none();
         for place in places {
             let Some(&view) = items.get(place.index) else { continue };
+            if tips {
+                // The tab's own hover, as the strip keys it.
+                let target = loog_ui::core::part(name, place.index);
+                self.tab_tip(canvas, view, target, place.body);
+            }
             self.hits.push(place.body, Hit::Tab(pane, view));
             if let Some(close) = place.close {
                 self.hits.push(close, Hit::TabClose(pane, view));
             }
+        }
+    }
+
+    /// Where the file of a hovered tab is. Loog's own pages are nowhere.
+    fn tab_tip(&mut self, canvas: &mut Canvas<'_>, view: ViewId, target: u64, tab: Rect) {
+        if self.workspace.core.page(view).is_some() {
+            return;
+        }
+        let Some(meta) = self.workspace.view_meta(view) else { return };
+        let ui = &mut self.controls.ui;
+        match meta.local_path() {
+            Some(path) => path_tip(canvas, ui, target, tab, PanelSide::Bottom, path),
+            None => text_tip(canvas, ui, target, tab, PanelSide::Bottom, meta.resource.display().to_string()),
         }
     }
 
@@ -1177,25 +1196,30 @@ pub(super) fn rest_path(canvas: &mut Canvas<'_>, ui: &mut Ui, target: u64, ancho
     let (x, y) = ui.hover_at();
     // Scrolled from under the pointer, a row is no longer rested on.
     if ui.resting(target).is_none() || seen.contains(x, y) {
-        path_tip(canvas, ui, target, anchor, path);
+        path_tip(canvas, ui, target, anchor, PanelSide::Right, path);
     }
 }
 
-/// The whole of where a row leads, beside it, after the pointer has rested
-/// there.
-fn path_tip(canvas: &mut Canvas<'_>, ui: &mut Ui, target: u64, anchor: Rect, path: &Path) {
-    const WIDEST: f32 = 520.0;
-    const LINE: f32 = 18.0;
+/// The whole of where a row or a tab leads, on `side` of it, after the pointer
+/// has rested there.
+fn path_tip(canvas: &mut Canvas<'_>, ui: &mut Ui, target: u64, anchor: Rect, side: PanelSide, path: &Path) {
     // A repository's paths are written with the other separator.
     let path: PathBuf = path.components().collect();
     let text = path.to_string_lossy();
     let text = text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned();
+    text_tip(canvas, ui, target, anchor, side, text);
+}
+
+/// [`path_tip`] for what is not a path of this machine.
+fn text_tip(canvas: &mut Canvas<'_>, ui: &mut Ui, target: u64, anchor: Rect, side: PanelSide, text: String) {
+    const WIDEST: f32 = 520.0;
+    const LINE: f32 = 18.0;
     let wide = canvas.text_width(12.0, &text);
     let width = (wide + 22.0).min(WIDEST).min(ui.screen.w - 16.0);
     let lines = (wide / (width - 20.0)).ceil().max(1.0);
     let size = (width, lines * LINE + 10.0);
     let name = text.clone();
-    hover_panel(canvas, ui, target, anchor, PanelSide::Right, size, &name, move |ui, c, area| {
+    hover_panel(canvas, ui, target, anchor, side, size, &name, move |ui, c, area| {
         let t = ui.theme;
         let body = Rect::new(area.x + 10.0, area.y + 5.0, area.w - 20.0, area.h - 8.0);
         c.paragraph(body, 12.0, t.foreground, Default::default(), &text);
