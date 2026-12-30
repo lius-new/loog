@@ -407,6 +407,20 @@ impl Shell {
         Some(self.code.offset_at(editor.buffer(), &map, view, x, y))
     }
 
+    /// The offset the pointer is on. Unlike `offset_under`, none in the blank
+    /// past the end of a line, below the text or left of it.
+    pub(super) fn offset_at_pointer(&mut self, pane: PaneId, x: f32, y: f32) -> Option<usize> {
+        let offset = self.offset_under(pane, x, y)?;
+        let (at_x, at_y) = self.point_of(pane, offset)?;
+        let line = self.code.line_height;
+        if y < at_y || y >= at_y + line {
+            return None;
+        }
+        let buffer = self.workspace.editor(pane)?.buffer();
+        let ends = offset == buffer.line_end(buffer.line_of(offset));
+        (!ends || x <= at_x + 1.0).then_some(offset)
+    }
+
     /// Which side of a wrap the caret is on when put at `offset` under `y`.
     fn affinity_under(&mut self, pane: PaneId, y: f32, offset: usize) -> Option<Assoc> {
         let view = self.view_of(pane)?;

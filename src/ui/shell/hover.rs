@@ -304,6 +304,7 @@ fn mark_selected(canvas: &mut Canvas<'_>, said: &Said, selected: Option<(usize, 
 
 impl Shell {
     pub(super) fn draw_hover(&mut self, canvas: &mut Canvas<'_>) {
+        self.follow_hover();
         canvas.font(Font::SANS, |canvas| self.draw_cards(canvas));
     }
 

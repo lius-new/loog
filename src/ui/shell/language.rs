@@ -52,6 +52,8 @@ pub(crate) struct Language {
     /// The pointer rests here since then.
     rest: Option<(Instant, PaneId, usize)>,
     hovering: Option<Question>,
+    /// The text, caret and scroll a hover was made over.
+    seen: Option<(PaneId, u64, usize, (f32, f32))>,
     pub(crate) info: Option<Info>,
     definition: Option<Question>,
     completing: Option<Question>,
@@ -463,6 +465,33 @@ impl Shell {
         });
         self.language.info = (!problems.is_empty()).then(|| Info::new(pane, offset, problems));
         self.language.hovering = self.question(Feature::Hover, pane, offset, Default::default());
+    }
+
+    /// Puts away what the pointer asked about once the text under it is no
+    /// longer the same: typed in, scrolled, or the caret moved.
+    pub(super) fn follow_hover(&mut self) {
+        let card = self.language.info.as_ref().filter(|info| matches!(info.card, super::hover::Card::Hover));
+        let pane = card.map(|info| info.pane).or_else(|| self.language.rest.map(|(_, pane, _)| pane));
+        let now = pane.and_then(|pane| {
+            let editor = self.workspace.editor(pane)?;
+            Some((pane, editor.buffer().version(), editor.cursor(), self.workspace.scroll(pane)))
+        });
+        let moved = matches!((self.language.seen, now), (Some(seen), Some(now)) if seen.0 == now.0 && seen != now);
+        if moved {
+            self.drop_hover();
+        }
+        self.language.seen = if moved { None } else { now };
+    }
+
+    /// The pointer left the text: what it asked about goes.
+    pub(super) fn drop_hover(&mut self) -> bool {
+        self.language.rest = None;
+        self.language.hovering = None;
+        let shown = self.language.info.as_ref().is_some_and(|info| matches!(info.card, super::hover::Card::Hover));
+        if shown {
+            self.language.info = None;
+        }
+        shown
     }
 
     /// Follows the pointer: resting on a word asks about it.

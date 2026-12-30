@@ -1089,11 +1089,34 @@ fn a_language_server_marks_completes_describes_and_leads_to_definitions() {
     shell.event(Event::PointerMove { x: 4.0, y: y + 4.0 });
     frame(&mut view, &mut shell);
     assert!(shell.language.info.is_none());
-    shell.show_hover();
-    for _ in 0..4 {
-        shell.event(Event::Tick);
-        frame(&mut view, &mut shell);
-    }
+    // The blank past a line's end is no word of it.
+    assert_eq!(shell.offset_at_pointer(pane, x + 40.0, y + 4.0), Some(at + 6));
+    assert_eq!(shell.offset_at_pointer(pane, x + 600.0, y + 4.0), None);
+    assert_eq!(shell.offset_at_pointer(pane, x, y + line * 30.0), None);
+    // Leaving the window, moving the caret and scrolling put the card away.
+    let shown = |shell: &mut Shell, view: &mut Offscreen| {
+        shell.show_hover();
+        for _ in 0..4 {
+            shell.event(Event::Tick);
+            frame(view, shell);
+        }
+        assert!(shell.language.info.is_some());
+    };
+    shown(&mut shell, &mut view);
+    shell.event(Event::PointerLeave);
+    assert!(shell.language.info.is_none(), "left the window");
+    shown(&mut shell, &mut view);
+    chord(&mut shell, Key::Right, false, false);
+    frame(&mut view, &mut shell);
+    assert!(shell.language.info.is_none(), "the caret moved");
+    chord(&mut shell, Key::Left, false, false);
+    shown(&mut shell, &mut view);
+    let (across, down) = shell.workspace.scroll(pane);
+    shell.workspace.core.set_scroll(pane, across, down + line);
+    frame(&mut view, &mut shell);
+    assert!(shell.language.info.is_none(), "the text scrolled");
+    shell.workspace.core.set_scroll(pane, across, down);
+    shown(&mut shell, &mut view);
 
     chord(&mut shell, Key::Escape, false, false);
     chord(&mut shell, Key::F(12), false, false);

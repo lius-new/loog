@@ -1335,7 +1335,7 @@ impl Shell {
                 let moved = self.moved(x, y);
                 let over = match self.hits.at(x, y) {
                     Some(Hit::Code(pane)) if self.drag.is_none() && !self.covered() => {
-                        self.offset_under(pane, x, y).map(|offset| (pane, offset))
+                        self.offset_at_pointer(pane, x, y).map(|offset| (pane, offset))
                     }
                     _ => None,
                 };
@@ -1354,6 +1354,10 @@ impl Shell {
             Event::PointerUp { .. } => false,
             Event::PointerLeave => {
                 self.pointer = (-1.0, -1.0);
+                // A selection being drawn out of the card, or its menu, keeps it.
+                if self.drag != Some(Drag::CardText) && self.popup.is_none() {
+                    self.drop_hover();
+                }
                 true
             }
             Event::Wheel { x, y, delta } if matches!(self.hits.at(x, y), Some(Hit::Hover | Hit::HoverAct(_) | Hit::QuickFix(_))) => {
