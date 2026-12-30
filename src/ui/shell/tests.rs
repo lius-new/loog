@@ -4252,3 +4252,64 @@ fn a_definition_outside_the_folders_is_read_without_being_asked_about() {
     }
     shot(&view, "trust");
 }
+
+#[test]
+fn reveal_in_the_tree_opens_the_folders_of_a_path_written_either_way() {
+    let first = Folder::new("reveal-first");
+    let second = Folder::new("reveal-second");
+    let folder = second.0.join("src").join("engine");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("mod.rs"), "text\n").unwrap();
+    let mut shell = shell();
+    shell.open_path(first.0.clone(), OpenMode::Permanent);
+    shell.add_folder(second.0.clone());
+    shell.open_path(folder.join("mod.rs"), OpenMode::Permanent);
+    std::fs::write(first.0.join("other.txt"), "text\n").unwrap();
+    shell.open_path(first.0.join("other.txt"), OpenMode::Permanent);
+    // Git and the terminal name a file below a folder with `/`.
+    shell.run(Command::RevealInTree(second.0.join("src/engine/mod.rs")));
+    assert!(shell.explorer.rows.iter().any(|row| row.path == folder.join("mod.rs")), "the folders stayed shut");
+    assert_eq!(shell.workspace.active_path(), Some(folder.join("mod.rs").as_path()), "its tab is shown");
+}
+
+#[test]
+fn the_tree_follows_the_tab_in_front() {
+    let folder = Folder::new("follow");
+    let deep = folder.0.join("a").join("b");
+    std::fs::create_dir_all(&deep).unwrap();
+    let file = deep.join("file.rs");
+    let last = folder.0.join("z79.txt");
+    std::fs::write(&file, "text\n").unwrap();
+    for at in 0..80 {
+        std::fs::write(folder.0.join(format!("z{at:02}.txt")), "text\n").unwrap();
+    }
+    let mut shell = shell();
+    shell.settings.explorer_auto_reveal = true;
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    let shown = |shell: &Shell, path: &Path| shell.explorer.rows.iter().any(|row| row.path == path);
+    // Far down the list, the row is scrolled to.
+    shell.open_path(last.clone(), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    assert!(shell.explorer.scroll > 0.0, "the row stayed out of sight");
+    assert!(!shown(&shell, &file));
+    // And the folders of another open.
+    shell.open_path(file.clone(), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    assert!(shown(&shell, &file), "the folders stayed shut");
+    assert!(shell.explorer.scroll <= ROW_H * 2.0, "{}", shell.explorer.scroll);
+    // A folder shut by hand stays shut while the same tab is in front.
+    shell.explorer.toggle(&folder.0.join("a"));
+    for _ in 0..3 {
+        frame(&mut view, &mut shell);
+    }
+    assert!(!shown(&shell, &file));
+    // Turned off, nothing follows.
+    shell.settings.explorer_auto_reveal = false;
+    shell.open_path(last, OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    shell.open_path(file.clone(), OpenMode::Permanent);
+    frame(&mut view, &mut shell);
+    assert!(!shown(&shell, &file));
+}

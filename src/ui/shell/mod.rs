@@ -469,6 +469,8 @@ struct Panels {
 pub(crate) struct Shell {
     pub(crate) workspace: Workspace,
     pub(crate) explorer: Explorer,
+    /// The tab and file the tree last opened up to.
+    tree_followed: Option<(PaneId, ViewId, PathBuf)>,
     pub(crate) recents: super::recents::Recents,
     /// Where the window's layout is kept between runs.
     store: Option<restore::Store>,
@@ -620,6 +622,7 @@ impl Shell {
         Ok(Shell {
             workspace: Workspace::new(),
             explorer: Explorer::default(),
+            tree_followed: None,
             recents: Default::default(),
             store: None,
             cloning: None,

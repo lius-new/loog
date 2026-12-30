@@ -506,6 +506,7 @@ impl Shell {
         }
 
         let list = Rect::new(area.x, top.y + ROW_H, width, (tree.h - ROW_H - 2.0).max(0.0));
+        self.follow_active_file(list.h);
         let active = self.workspace.active_path().map(Path::to_path_buf);
         let changes = self.git.repository().cloned();
         // The repository's root comes back in Windows' verbatim form, which the
@@ -932,6 +933,27 @@ impl Shell {
             if let Some(close) = place.close {
                 self.hits.push(close, Hit::TabClose(pane, view));
             }
+        }
+    }
+
+    /// The tree follows the tab in front: the folders of its file open and its
+    /// row comes into sight, leaving the side bar and the keys where they are.
+    fn follow_active_file(&mut self, height: f32) {
+        let pane = self.workspace.active_pane();
+        let now = self
+            .workspace
+            .pane(pane)
+            .and_then(|state| state.active())
+            .filter(|view| self.settings.explorer_auto_reveal && !self.workspace.is_diff(*view) && self.workspace.core.page(*view).is_none())
+            .and_then(|view| Some((pane, view, plain_path(self.workspace.active_path()?))));
+        if now == self.tree_followed {
+            return;
+        }
+        self.tree_followed = now;
+        let Some((.., path)) = &self.tree_followed else { return };
+        self.explorer.reveal(path);
+        if let Some(at) = self.explorer.rows.iter().position(|row| row.path == *path) {
+            self.explorer.show_row(at, ROW_H, height);
         }
     }
 

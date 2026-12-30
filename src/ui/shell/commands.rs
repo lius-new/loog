@@ -512,11 +512,7 @@ impl Shell {
         if let Some(to) = move_to {
             self.explorer.selected = Some(rows[to].path.clone());
             let height = self.window.1 - TITLE_H - STATUS_H - ROW_H;
-            let top = to as f32 * ROW_H;
-            // Below the folders held over it.
-            let under = (top - rows[to].depth as f32 * ROW_H).max(0.0);
-            let least = (top + ROW_H - height).max(0.0).min(under);
-            self.explorer.scroll = self.explorer.scroll.clamp(least, under);
+            self.explorer.show_row(to, ROW_H, height);
             return true;
         }
         let Some(row) = at.map(|at| &rows[at]) else { return false };
@@ -912,6 +908,10 @@ impl Shell {
                 self.workspace.keep_editor_version(id);
             }
             Command::RevealInTree(path) => {
+                // An open file is shown too, so that its row is the lit one.
+                if let Some(file) = self.workspace.file_id_for_path(&path) {
+                    self.workspace.activate_document(file);
+                }
                 self.explorer.reveal(&path);
                 (self.sidebar, self.side) = (true, Side::Files);
                 if let Some(row) = self.explorer.rows.iter().position(|row| row.path == path) {

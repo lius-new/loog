@@ -98,6 +98,11 @@ impl Explorer {
     /// Opens the folders `path` is in and chooses it.
     pub(crate) fn reveal(&mut self, path: &Path) {
         let Some(root) = self.root_of(path).map(Path::to_path_buf) else { return };
+        // Git and terminals write `src/engine`; the tree goes by the text of a
+        // path, so it is put together again from the folder's own.
+        let mut whole = root.clone();
+        whole.extend(path.strip_prefix(&root).unwrap_or(Path::new("")).components());
+        let path = whole.as_path();
         if self.roots.len() > 1 {
             self.cache.expand(key(&root));
         }
@@ -109,6 +114,16 @@ impl Explorer {
         self.turning = None;
         self.selected = Some(path.to_path_buf());
         self.rebuild();
+    }
+
+    /// Scrolls no further than it takes for row `at` to show in a view of
+    /// `height`, below the folders held over it.
+    pub(crate) fn show_row(&mut self, at: usize, row_height: f32, height: f32) {
+        let Some(row) = self.rows.get(at) else { return };
+        let top = at as f32 * row_height;
+        let under = (top - row.depth as f32 * row_height).max(0.0);
+        let least = (top + row_height - height).max(0.0).min(under);
+        self.scroll = self.scroll.clamp(least, under);
     }
 
     /// The rows inside the folder that is opening or closing, as the first and
