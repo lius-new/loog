@@ -152,6 +152,8 @@ fn classify(hit: &Hit) -> Option<(Region, Role)> {
         | Hit::Welcome(_)
         | Hit::Extensions(..)
         | Hit::Preview(_)
+        | Hit::Reading(_)
+        | Hit::ReadingCopy(..)
         | Hit::ReplaceToggle
         | Hit::FindPrevious
         | Hit::FindNext

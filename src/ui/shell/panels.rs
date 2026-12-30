@@ -262,6 +262,7 @@ impl Shell {
         let height = ROW + (ROW * unfolded).round();
         let bar = Rect::new(area.x + area.w - RIGHT - width, area.y + TOP, width, height);
         loog_ui::kit::surface(canvas, &self.controls.ui, bar);
+        self.controls.block(bar);
         self.hits.push(bar, Hit::Panel);
         let level = bar.y + (ROW - BUTTON) * 0.5;
 

@@ -1,28 +1,38 @@
 //! What a pane shows instead of text: a picture, or a Markdown file laid out for
-//! reading.
+//! reading. Also where a read document takes its presses, keys and links.
 
 use crate::domain::notification_center::Severity;
 use crate::features::localization::{tr, tr_with};
 use super::card_text::Said;
+use super::reading::{self, Reading};
 use super::*;
 use super::menus::MenuItem;
 use crate::domain::media::{Background, Position};
-use crate::features::markdown::model::{
-    ContentFormat, MarkdownDocument, NodeId, NodeKind, ParseLimits, SyntaxOptions,
-};
-use crate::ui::kit::text_top;
-use loog_render::{Fit, Image, ImageStyle};
+use crate::domain::view::Presentation;
+use crate::features::markdown::model::{ContentFormat, MarkdownDocument, NodeId, ParseLimits, SyntaxOptions};
+use crate::features::markdown::reader::Move;
+use crate::features::markdown::resources::{resolve, Address};
+use crate::features::settings::markdown::MarkdownSettings;
+use crate::features::syntax::SnippetHighlighter;
+use crate::domain::pane_layout::Direction;
+use loog_render::{Fit, Image, ImageStyle, Key, Modifiers};
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::time::{Duration, Instant};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-const MARGIN: f32 = 32.0;
-const HEADING_BASE: f32 = 14.0;
-const LINE: f32 = 22.0;
-const HEADINGS: [f32; 6] = [26.0, 21.0, 17.0, 15.0, 14.0, 13.0];
+/// How far a notch of the wheel moves a picture.
+const NOTCH: f32 = 66.0;
+
+/// Where a document is read.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Place {
+    View(ViewId),
+    /// The page of an extension.
+    Readme,
+}
 
 struct Loaded {
     image: Image,
@@ -71,12 +81,15 @@ fn lay_backdrop(canvas: &mut Canvas<'_>, r: Rect, shown: Rect, backdrop: Backgro
 
 #[derive(Default)]
 pub(crate) struct Preview {
-    /// Markdown files shown as they read.
-    reading: HashSet<FileId>,
-    documents: HashMap<FileId, (u64, Rc<Result<MarkdownDocument, String>>)>,
-    scroll: HashMap<FileId, f32>,
-    /// The height of each document as it was last laid out.
-    heights: HashMap<FileId, f32>,
+    /// What is read, with its selection and where it is scrolled to.
+    pub(super) readings: HashMap<Place, Reading>,
+    /// The source's scroll and the preview's place as they were last paired.
+    synced: HashMap<ViewId, (f32, usize)>,
+    /// The extension and tab the readme on screen is of.
+    pub(super) readme_of: Option<String>,
+    /// The images documents name, and the colours of their code.
+    pub(super) images: reading::Pictures,
+    snippets: Option<SnippetHighlighter>,
     pictures: HashMap<PathBuf, (Option<SystemTime>, Rc<Picture>)>,
     /// The moving pictures on screen.
     playing: HashMap<PathBuf, Playing>,
@@ -85,6 +98,14 @@ pub(crate) struct Preview {
     positions: HashMap<FileId, Position>,
     /// The zoom each picture was drawn at last.
     shown: HashMap<FileId, f32>,
+}
+
+impl Preview {
+    /// What drawing a document needs beside the canvas.
+    pub(super) fn tools<'a>(snippets: &'a mut Option<SnippetHighlighter>, images: &'a mut reading::Pictures, waker: Option<loog_render::Waker>) -> reading::Tools<'a> {
+        let snippets = snippets.get_or_insert_with(|| SnippetHighlighter::new(crate::infrastructure::language_packs::resources()));
+        reading::Tools { snippets, pictures: images, waker }
+    }
 }
 
 fn picture(path: &Path) -> Picture {
@@ -158,364 +179,6 @@ impl Preview {
     }
 }
 
-fn is_markdown(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
-}
-
-/// A stretch of text in one color.
-struct Run {
-    text: String,
-    color: Color,
-    /// A line break comes before it.
-    broken: bool,
-    /// Where it leads.
-    url: Option<std::rc::Rc<str>>,
-}
-
-fn inline(document: &MarkdownDocument, node: NodeId, color: Color, out: &mut Vec<Run>) {
-    let Some(found) = document.node(node) else { return };
-    let first = out.len();
-    let color = match &found.kind {
-        NodeKind::Code => c().warning,
-        NodeKind::Link { .. } | NodeKind::Image { .. } => c().accent,
-        NodeKind::Strong => c().text_bright,
-        NodeKind::Emphasis | NodeKind::Strikethrough => c().text_muted,
-        _ => color,
-    };
-    let text = |out: &mut Vec<Run>, text: &str| {
-        out.push(Run { text: text.to_owned(), color, broken: false, url: None })
-    };
-    match found.kind {
-        NodeKind::SoftBreak => text(out, " "),
-        NodeKind::HardBreak => out.push(Run { text: String::new(), color, broken: true, url: None }),
-        _ if found.first_child.is_none() => {
-            if let Some(shown) = document.text(found.display.clone()) {
-                text(out, shown);
-            }
-        }
-        _ => {
-            for child in document.children(node) {
-                inline(document, child, color, out);
-            }
-        }
-    }
-    if let NodeKind::Link { destination, .. } = &found.kind {
-        let url: std::rc::Rc<str> = destination.as_str().into();
-        out[first..].iter_mut().for_each(|run| run.url = Some(url.clone()));
-    }
-}
-
-/// The pieces a line may break between: words with the space after them, and
-/// each character of text written without spaces.
-fn pieces(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    for (at, c) in text.char_indices() {
-        let wide = c >= '\u{2e80}';
-        if wide && at > start {
-            out.push(&text[start..at]);
-            start = at;
-        }
-        if wide || c == ' ' {
-            out.push(&text[start..at + c.len_utf8()]);
-            start = at + c.len_utf8();
-        }
-    }
-    if start < text.len() {
-        out.push(&text[start..]);
-    }
-    out
-}
-
-struct Page<'a, 'b> {
-    canvas: &'a mut Canvas<'b>,
-    document: &'a MarkdownDocument,
-    code: &'a mut Code,
-    y: f32,
-    /// The size of running text and the height of its lines.
-    body: f32,
-    leading: f32,
-    /// Where the words of a link were drawn, and where they lead.
-    links: Vec<(Rect, String)>,
-    /// A card over the code is set closer, its code in quiet wells.
-    card: bool,
-    /// Where the words are noted, for them to be selected.
-    said: Option<&'a mut Said>,
-}
-
-impl Page<'_, '_> {
-    /// Lays the runs out from `left` over `width`, moving `y` past them.
-    fn flow(&mut self, runs: &[Run], left: f32, width: f32, size: f32) {
-        let height = (size * self.leading / self.body).round();
-        let mut x = left;
-        for run in runs {
-            if run.broken {
-                x = left;
-                self.y += height;
-                if let Some(said) = self.said.as_deref_mut() {
-                    said.line();
-                }
-            }
-            for piece in pieces(&run.text) {
-                let wide = self.canvas.text_width(size, piece);
-                if x + wide > left + width && x > left {
-                    x = left;
-                    self.y += height;
-                }
-                let row = Rect::new(x, self.y, wide, height);
-                let shown = self.canvas.visible(row);
-                if shown {
-                    self.canvas.text(x, text_top(row, size), size, run.color, piece);
-                }
-                if let Some(said) = self.said.as_deref_mut() {
-                    let canvas = &mut *self.canvas;
-                    let mut measure = |start: &str| canvas.text_width(size, start);
-                    said.push(row, piece, shown.then_some(&mut measure as &mut dyn FnMut(&str) -> f32));
-                }
-                if let Some(url) = &run.url {
-                    self.links.push((row, url.to_string()));
-                }
-                x += wide;
-            }
-        }
-        self.y += height;
-        if let Some(said) = self.said.as_deref_mut() {
-            said.line();
-        }
-    }
-
-    fn runs(&self, node: NodeId, color: Color) -> Vec<Run> {
-        let mut runs = Vec::new();
-        for child in self.document.children(node) {
-            let first = runs.len();
-            inline(self.document, child, color, &mut runs);
-            // Inline code in a card is tinted like a value in the lists.
-            if self.card && self.document.node(child).is_some_and(|found| matches!(found.kind, NodeKind::Code)) {
-                for run in &mut runs[first..] {
-                    run.color = Color::rgb(0xa78bfa);
-                }
-            }
-        }
-        runs
-    }
-
-    fn blocks(&mut self, node: NodeId, left: f32, width: f32, color: Color) {
-        let children: Vec<NodeId> = self.document.children(node).collect();
-        let mut loose = Vec::new();
-        for child in children {
-            let Some(found) = self.document.node(child) else { continue };
-            // A tight list item holds its text without a paragraph around it.
-            if !found.kind.is_block() {
-                inline(self.document, child, color, &mut loose);
-                continue;
-            }
-            if !loose.is_empty() {
-                self.flow(&std::mem::take(&mut loose), left, width, self.body);
-            }
-            self.block(child, left, width, color);
-        }
-        if !loose.is_empty() {
-            self.flow(&loose, left, width, self.body);
-        }
-    }
-
-    fn block(&mut self, node: NodeId, left: f32, width: f32, color: Color) {
-        let document = self.document;
-        let Some(found) = document.node(node) else { return };
-        match &found.kind {
-            NodeKind::Heading { .. } if self.card => {
-                // Headings stay the size of the words, with a little air above.
-                self.y += 4.0;
-                let runs = self.runs(node, c().text_muted);
-                self.canvas.font(loog_render::Font::SANS_BOLD, |canvas| {
-                    let mut page = Page { canvas, document: self.document, code: &mut *self.code, y: self.y, body: self.body, leading: self.leading, links: Vec::new(), card: true, said: self.said.as_deref_mut() };
-                    page.flow(&runs, left, width, page.body);
-                    self.y = page.y + 6.0;
-                });
-            }
-            NodeKind::Heading { level } => {
-                let level = (*level).clamp(1, 6);
-                self.y += 8.0;
-                let runs = self.runs(node, c().text_bright);
-                self.flow(&runs, left, width, HEADINGS[usize::from(level) - 1] * self.body / HEADING_BASE);
-                if level <= 2 {
-                    loog_ui::display::rule(self.canvas, Rect::new(left, self.y + 2.0, width, 1.0), c().border);
-                    self.y += 6.0;
-                }
-                self.y += 6.0;
-            }
-            NodeKind::Paragraph => {
-                let runs = self.runs(node, color);
-                self.flow(&runs, left, width, self.body);
-                self.y += if self.card { 8.0 } else { 10.0 };
-            }
-            NodeKind::Quote => {
-                let top = self.y;
-                self.blocks(node, left + 16.0, width - 16.0, c().text_muted);
-                self.canvas.fill(Rect::new(left, top, 3.0, (self.y - top - 10.0).max(0.0)), c().border);
-            }
-            NodeKind::CodeBlock { .. } => self.code_block(node, left, width),
-            NodeKind::List { start } => {
-                let start = *start;
-                for (index, item) in document.children(node).enumerate() {
-                    let task = match document.node(item).map(|n| &n.kind) {
-                        Some(NodeKind::ListItem { task, .. }) => *task,
-                        _ => None,
-                    };
-                    let mark = match (task, start) {
-                        (Some(true), _) => "☑".to_owned(),
-                        (Some(false), _) => "☐".to_owned(),
-                        (None, Some(first)) => format!("{}.", first + index as u64),
-                        (None, None) => "•".to_owned(),
-                    };
-                    let row = Rect::new(left, self.y, 24.0, LINE);
-                    self.canvas.text(left + 4.0, text_top(row, self.body), self.body, c().text_dim, &mark);
-                    let before = self.y;
-                    self.blocks(item, left + 24.0, width - 24.0, color);
-                    self.y = self.y.max(before + LINE);
-                }
-                self.y += 8.0;
-            }
-            NodeKind::Table { columns } => {
-                let each = width / columns.len().max(1) as f32;
-                for row in document.children(node) {
-                    let header =
-                        matches!(document.node(row).map(|n| &n.kind), Some(NodeKind::TableRow { header: true }));
-                    let top = self.y;
-                    let mut bottom = top + LINE;
-                    for (index, cell) in document.children(row).enumerate() {
-                        self.y = top + 4.0;
-                        let runs = self.runs(cell, if header { c().text_bright } else { color });
-                        self.flow(&runs, left + index as f32 * each + 8.0, each - 16.0, self.body);
-                        bottom = bottom.max(self.y + 4.0);
-                    }
-                    self.y = bottom;
-                    loog_ui::display::rule(self.canvas, Rect::new(left, bottom, width, 1.0), c().border);
-                }
-                self.y += 12.0;
-            }
-            NodeKind::ThematicBreak if self.card => {
-                loog_ui::display::rule(self.canvas, Rect::new(left, self.y + 2.0, width, 1.0), c().border);
-                self.y += 13.0;
-            }
-            NodeKind::ThematicBreak => {
-                loog_ui::display::rule(self.canvas, Rect::new(left, self.y + 6.0, width, 1.0), c().border);
-                self.y += 18.0;
-            }
-            // Raw HTML is shown as it is written.
-            NodeKind::Html { .. } => {
-                let runs = self.runs(node, c().text_faint);
-                self.flow(&runs, left, width, self.body);
-            }
-            _ => self.blocks(node, left, width, color),
-        }
-    }
-
-    fn code_block(&mut self, node: NodeId, left: f32, width: f32) {
-        let document = self.document;
-        let mut text = String::new();
-        let mut runs = Vec::new();
-        for child in document.children(node) {
-            inline(document, child, c().text, &mut runs);
-        }
-        for run in runs {
-            text.push_str(&run.text);
-            if run.broken {
-                text.push('\n');
-            }
-        }
-        if text.is_empty() {
-            if let Some(found) = document.node(node) {
-                text = document.text(found.display.clone()).unwrap_or_default().to_owned();
-            }
-        }
-        let text = text.trim_end_matches('\n');
-        // Where the symbol lives, above its signature, is said quietly with no well.
-        let mut top = document.children(NodeId(0));
-        let path = self.card
-            && top.next() == Some(node)
-            && top.next().and_then(|next| document.node(next)).is_some_and(|next| matches!(next.kind, NodeKind::CodeBlock { .. }))
-            && super::hover::is_container(text);
-        if path {
-            let height = self.leading;
-            self.canvas.text_fit(left, text_top(Rect::new(left, self.y, width, height), self.body), width, self.body, c().text_faint, text);
-            if let Some(said) = self.said.as_deref_mut() {
-                let (canvas, size) = (&mut *self.canvas, self.body);
-                let shown = canvas.visible(Rect::new(left, self.y, width, height));
-                let mut measure = |start: &str| canvas.text_width(size, start);
-                said.push(Rect::new(left, self.y, width, height), text, shown.then_some(&mut measure as &mut dyn FnMut(&str) -> f32));
-                said.line();
-            }
-            self.y += height + 8.0;
-            return;
-        }
-        let line = if self.card { self.leading.max(self.code.font_size + 6.0) } else { self.code.line_height };
-        let (pad, pad_y, gap) = if self.card { (8.0, 6.0, 8.0) } else { (12.0, 8.0, 12.0) };
-        let height = text.split('\n').count() as f32 * line + pad_y * 2.0;
-        let area = Rect::new(left, self.y, width, height);
-        if self.card {
-            self.canvas.outline(area, 6.0, 1.0, c().bg, c().border);
-        } else {
-            self.canvas.round(area, 6.0, c().surface);
-        }
-        let (code, top) = (&mut *self.code, self.y);
-        let mut said = self.said.as_deref_mut();
-        self.canvas.clip(area.inset(1.0), |canvas| {
-            for (index, row) in text.split('\n').enumerate() {
-                let y = top + pad_y + index as f32 * line;
-                let shown = canvas.visible(Rect::new(left, y, width, line));
-                if shown {
-                    let shaped = code.shape(row);
-                    let baseline = y + line * 0.5 + code.font_size * 0.36;
-                    canvas.line_glyphs(left + pad, baseline, &shaped, c().text);
-                }
-                if let Some(said) = said.as_deref_mut() {
-                    let mut measure = |start: &str| code.shape(row).x_of(start.len()) / code.scale;
-                    said.push(Rect::new(left + pad, y, width - pad * 2.0, line), row, shown.then_some(&mut measure as &mut dyn FnMut(&str) -> f32));
-                    said.line();
-                }
-            }
-        });
-        self.y += height + gap;
-    }
-}
-
-/// How a reading view sets its running text.
-#[derive(Clone, Copy)]
-pub(super) struct Type {
-    pub(super) body: f32,
-    pub(super) leading: f32,
-    /// Set for a card over the code.
-    pub(super) card: bool,
-}
-
-/// Lays `document` out from `top` over `width` and returns its height.
-pub(super) fn draw_markdown(
-    canvas: &mut Canvas<'_>,
-    code: &mut Code,
-    document: &MarkdownDocument,
-    at: (f32, f32, f32),
-    set: Type,
-) -> f32 {
-    draw_linked(canvas, code, document, at, set, None).0
-}
-
-/// As [`draw_markdown`], also saying where the links are.
-pub(super) fn draw_linked(
-    canvas: &mut Canvas<'_>,
-    code: &mut Code,
-    document: &MarkdownDocument,
-    (left, top, width): (f32, f32, f32),
-    set: Type,
-    said: Option<&mut Said>,
-) -> (f32, Vec<(Rect, String)>) {
-    let mut page = Page { canvas, document, code, y: top, body: set.body, leading: set.leading, links: Vec::new(), card: set.card, said };
-    page.blocks(NodeId(0), left, width, c().text);
-    (page.y - top, page.links)
-}
-
 pub(super) fn parse_markdown(text: Arc<String>, format: ContentFormat) -> Result<MarkdownDocument, String> {
     crate::features::markdown::parser::parse_document(
         text,
@@ -528,21 +191,292 @@ pub(super) fn parse_markdown(text: Arc<String>, format: ContentFormat) -> Result
 }
 
 impl Shell {
-    /// Whether the active pane shows something that is not typed into.
-    pub(super) fn reading(&self) -> bool {
-        self.workspace
-            .pane_document(self.workspace.active_pane())
-            .is_some_and(|file| self.preview.reading.contains(&file))
+    /// Draws `document` compactly for a card over the code.
+    pub(super) fn card_markdown(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        document: &Rc<MarkdownDocument>,
+        at: (f32, f32, f32),
+        set: reading::Setting,
+        said: Option<&mut Said>,
+    ) -> (f32, reading::Painted, Vec<(NodeId, Rect, f32)>) {
+        let tools = Preview::tools(&mut self.preview.snippets, &mut self.preview.images, self.waker.clone());
+        let horizontal = self.language.info.as_ref().map(|info| info.across.clone()).unwrap_or_default();
+        let base = self.workspace.active_path().map(Path::to_path_buf);
+        reading::draw_card(canvas, tools, document, base.as_deref(), at, set, &horizontal, said)
     }
 
-    pub(super) fn toggle_reading(&mut self) {
-        let Some(file) = self.workspace.pane_document(self.workspace.active_pane()) else { return };
-        if !self.workspace.active_path().is_some_and(is_markdown) {
+    /// The view in front of `pane` when it shows its document as it reads.
+    pub(super) fn reading_view(&self, pane: PaneId) -> Option<ViewId> {
+        let view = self.workspace.view(self.workspace.pane(pane)?.active()?)?;
+        (view.presentation == Presentation::Markdown).then_some(view.id)
+    }
+
+    /// Whether the active pane shows something that is not typed into.
+    pub(super) fn reading(&self) -> bool {
+        self.reading_view(self.workspace.active_pane()).is_some()
+    }
+
+    fn previewable(&self, view: ViewId) -> bool {
+        self.workspace.view_meta(view).is_some_and(|meta| crate::features::markdown::is_markdown_path(meta.language_hint()))
+            && self.workspace.view_document(view).is_some()
+    }
+
+    /// The active view, when it can be previewed; says why when not.
+    fn view_to_preview(&mut self) -> Option<ViewId> {
+        let view = self.workspace.active()?;
+        if !self.previewable(view) {
             self.tell(Severity::Info, tr("Only Markdown files can be previewed"));
+            return None;
+        }
+        Some(view)
+    }
+
+    /// Switches the tab in front between its text and its preview.
+    pub(super) fn toggle_reading(&mut self) {
+        let Some(view) = self.view_to_preview() else { return };
+        let next = if self.reading() { Presentation::Source } else { Presentation::Markdown };
+        self.workspace.core.set_presentation(view, next);
+    }
+
+    /// Opens the preview beside its source, or goes to the one already there.
+    pub(super) fn preview_to_side(&mut self) {
+        let Some(mut source) = self.view_to_preview() else { return };
+        if self.reading() {
+            let paired = self.workspace.view(source).and_then(|view| view.associated_source);
+            if paired.and_then(|id| self.workspace.view(id)).is_some_and(|view| view.accepts_text()) {
+                return;
+            }
+            self.open_source();
+            let Some(active) = self.workspace.active() else { return };
+            source = active;
+        }
+        let existing = self
+            .workspace
+            .views
+            .values()
+            .find(|view| view.associated_source == Some(source) && view.presentation == Presentation::Markdown)
+            .map(|view| view.id);
+        if let Some(existing) = existing {
+            if let Some(pane) = self.workspace.pane_of(existing) {
+                self.workspace.core.activate(pane, existing);
+                return;
+            }
+        }
+        let pane = self.workspace.active_pane();
+        let Some(new) = self.workspace.core.split_empty(pane, Direction::Right) else { return };
+        if !self.workspace.core.copy_item(pane, source, new, 0) {
             return;
         }
-        if !self.preview.reading.remove(&file) {
-            self.preview.reading.insert(file);
+        let Some(view) = self.workspace.active() else { return };
+        self.workspace.core.set_presentation(view, Presentation::Markdown);
+        if let Some(view) = self.workspace.core.views.get_mut(&view) {
+            view.associated_source = Some(source);
+        }
+    }
+
+    /// Goes back to the text a preview is of: the editor it was opened beside,
+    /// or else this tab as text.
+    pub(super) fn open_source(&mut self) {
+        let Some(current) = self.workspace.active() else { return };
+        let Some(document) = self.workspace.view_document(current) else { return };
+        let writes = |view: &&crate::domain::view::DocumentView| view.document() == Some(document) && view.accepts_text();
+        let paired = self
+            .workspace
+            .view(current)
+            .and_then(|view| view.associated_source)
+            .filter(|id| self.workspace.view(*id).as_ref().is_some_and(writes));
+        let source = paired.or_else(|| self.workspace.views.values().find(writes).map(|view| view.id)).unwrap_or(current);
+        self.workspace.core.set_presentation(source, Presentation::Source);
+        if let Some(pane) = self.workspace.pane_of(source) {
+            self.workspace.core.activate(pane, source);
+        }
+    }
+
+    /// The document that has the keys, when it is one being read. An
+    /// extension's page has them once it was pressed on, until its search box
+    /// is again.
+    fn keyed_place(&self) -> Option<Place> {
+        if self.focus != Focus::Text {
+            return None;
+        }
+        if let Some(view) = self.reading_view(self.workspace.active_pane()) {
+            return Some(Place::View(view));
+        }
+        let page = self.page_focus() == Some(crate::app::workspace::AppPage::Extensions);
+        (page && self.preview.readings.get(&Place::Readme).is_some_and(Reading::has_caret)).then_some(Place::Readme)
+    }
+
+    fn keyed_reading(&mut self) -> Option<&mut Reading> {
+        let place = self.keyed_place()?;
+        self.preview.readings.get_mut(&place)
+    }
+
+    pub(super) fn select_reading(&mut self) {
+        if let Some(reading) = self.keyed_reading() {
+            reading.select_all();
+        }
+    }
+
+    /// The text selected in the document that has the keys.
+    pub(super) fn reading_selection(&mut self) -> Option<String> {
+        self.keyed_reading()?.selection()
+    }
+
+    /// The keys of a document being read; false leaves the key to the keymap.
+    pub(super) fn reading_key(&mut self, key: Key, mods: Modifiers) -> bool {
+        let shift = mods.shift;
+        let Some(place) = self.keyed_place() else { return false };
+        let Some(reading) = self.preview.readings.get_mut(&place) else { return false };
+        if key == Key::Enter && !mods.command() {
+            if let Some(open) = reading.open_focused().open {
+                self.follow_document_link(place, &open);
+            }
+            return true;
+        }
+        let direction = match key {
+            Key::Left => Some(Move::Left),
+            Key::Right => Some(Move::Right),
+            Key::Up => Some(Move::Up),
+            Key::Down => Some(Move::Down),
+            Key::Home => Some(Move::Start),
+            Key::End => Some(Move::End),
+            _ => None,
+        };
+        match key {
+            Key::Char('A') if mods.ctrl => reading.select_all(),
+            _ if mods.command() || mods.alt => return false,
+            Key::Tab => reading.next_link(shift),
+            Key::Escape => return reading.clear(),
+            Key::PageDown => reading.page(true),
+            Key::PageUp => reading.page(false),
+            _ => match direction {
+                Some(direction) => reading.step(direction, shift),
+                // Nothing is typed into what is read.
+                // An extension's search box still takes what edits it.
+                None => return place != Place::Readme && matches!(key, Key::Backspace | Key::Delete | Key::Space),
+            },
+        }
+        true
+    }
+
+    pub(super) fn press_reading(&mut self, place: Place, x: f32, y: f32, extend: bool) {
+        self.focus = Focus::Text;
+        if let Some(reading) = self.preview.readings.get_mut(&place) {
+            reading.press(x, y, extend);
+            self.drag = Some(Drag::Reading(place));
+        }
+    }
+
+    pub(super) fn drag_reading(&mut self, place: Place, x: f32, y: f32) {
+        if let Some(reading) = self.preview.readings.get_mut(&place) {
+            reading.drag(x, y);
+        }
+    }
+
+    pub(super) fn release_reading(&mut self, place: Place, x: f32, y: f32) {
+        let Some(reading) = self.preview.readings.get_mut(&place) else { return };
+        if let Some(open) = reading.release(x, y).open {
+            self.follow_document_link(place, &open);
+        }
+    }
+
+    pub(super) fn copy_code(&mut self, place: Place, node: NodeId) {
+        if let Some(text) = self.preview.readings.get_mut(&place).and_then(|reading| reading.copy_code(node).copy) {
+            self.copied = Some(text);
+        }
+    }
+
+    /// Goes where a link of a read document leads.
+    fn follow_document_link(&mut self, place: Place, destination: &str) {
+        let base = self.preview.readings.get(&place).and_then(|reading| reading.base.clone());
+        match resolve(base.as_deref(), destination) {
+            Some(Address::Web(url)) => {
+                if let Err(error) = crate::infrastructure::update::open_page(&url) {
+                    self.tell(Severity::Error, error.to_string());
+                }
+            }
+            Some(Address::Anchor(fragment)) => {
+                let found = self.preview.readings.get_mut(&place).is_some_and(|reading| reading.go_to(&fragment));
+                if !found {
+                    self.tell(Severity::Error, tr_with("Heading not found: {name}", &[("name", &fragment)]));
+                }
+            }
+            Some(Address::Local { path, .. }) if path.is_dir() => self.run(Command::RevealInTree(path)),
+            Some(Address::Local { path, fragment }) => {
+                let after = move |shell: &mut Shell| {
+                    let Some(view) = shell.workspace.active().filter(|view| shell.previewable(*view)) else { return };
+                    shell.workspace.core.set_presentation(view, Presentation::Markdown);
+                    let Some(file) = shell.workspace.view_document(view) else { return };
+                    // Read already, so that the heading is there to go to.
+                    let Some(document) = shell.workspace.core.documents.get(&file) else { return };
+                    let version = document.buffer.version();
+                    let base = document.meta.local_path().map(Path::to_path_buf);
+                    if let Ok(parsed) = parse_markdown(document.buffer.text_snapshot(), ContentFormat::Markdown) {
+                        let reading = shell.preview.readings.entry(Place::View(view)).or_insert_with(|| Reading::new(parsed, version, base));
+                        reading.fragment = fragment;
+                    }
+                };
+                self.open_file(path, OpenMode::Permanent, Some(Box::new(after)));
+            }
+            None => self.tell(Severity::Error, tr("Unsupported Markdown link")),
+        }
+    }
+
+    /// Makes the text of previews larger or smaller; no steps restores it.
+    pub(super) fn zoom_reading(&mut self, steps: i32) {
+        let mut next = self.settings.clone();
+        let (current, defaults) = (next.markdown, MarkdownSettings::default());
+        let size = if steps == 0 { i32::from(defaults.font_size) } else { i32::from(current.font_size) + steps };
+        let size = size.clamp(i32::from(MarkdownSettings::MIN_FONT_SIZE), i32::from(MarkdownSettings::MAX_FONT_SIZE)) as u16;
+        if size == current.font_size {
+            return;
+        }
+        // The line height keeps its proportion to the text.
+        let height = if size == defaults.font_size {
+            defaults.line_height
+        } else {
+            (f32::from(current.line_height) * f32::from(size) / f32::from(current.font_size)).round() as u16
+        };
+        next.markdown.font_size = size;
+        next.markdown.line_height = height.clamp(MarkdownSettings::MIN_LINE_HEIGHT, MarkdownSettings::MAX_LINE_HEIGHT);
+        self.save_settings("markdown.font_size", next);
+    }
+
+    /// Scrolls a read document by wheel notches, `across` sideways in a wide
+    /// block.
+    pub(super) fn reading_wheel(&mut self, place: Place, x: f32, y: f32, across: f32, down: f32) -> bool {
+        let line = f32::from(self.settings.markdown.line_height) * 3.0;
+        let Some(reading) = self.preview.readings.get_mut(&place) else { return false };
+        if across != 0.0 {
+            return reading.scroll_across(x, y, across * line);
+        }
+        reading.scroll(down * line)
+    }
+
+    /// Draws one read document and takes its copy buttons.
+    pub(super) fn draw_reading(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        place: Place,
+        area: Rect,
+        column: (f32, f32),
+        set: (f32, f32),
+        position: Option<crate::domain::view::ReaderPosition>,
+    ) {
+        let waker = self.waker.clone();
+        // Under a menu or a dialog nothing of it lights up.
+        let pointer = if self.covered() { (-1.0, -1.0) } else { self.pointer };
+        let Some(reading) = self.preview.readings.get_mut(&place) else { return };
+        let tools = Preview::tools(&mut self.preview.snippets, &mut self.preview.images, waker);
+        let name = match place {
+            Place::View(view) => loog_ui::core::id(&format!("bar reading {view:?}")),
+            Place::Readme => loog_ui::core::id("bar readme"),
+        };
+        self.hits.push(area, Hit::Reading(place));
+        reading.draw(canvas, &mut self.controls.ui, name, tools, area, column, set, position, pointer);
+        for (r, node) in reading.copies() {
+            self.hits.push(*r, Hit::ReadingCopy(place, *node));
         }
     }
 
@@ -592,19 +526,15 @@ impl Shell {
             .collect()
     }
 
+    /// Moves a picture larger than its pane under the wheel.
     pub(super) fn preview_wheel(&mut self, pane: PaneId, down: f32) -> bool {
         let Some(file) = self.workspace.pane_document(pane) else { return false };
-        // A picture larger than its pane moves under the wheel.
-        if self.picture_in_front().is_some() {
-            let at = self.preview.positions.entry(file).or_default();
-            at.y -= down * LINE * 3.0;
-            return true;
+        if self.picture_in_front().is_none() {
+            return false;
         }
-        let Some(area) = self.pane_area_of(pane) else { return false };
-        let most = (self.preview.heights.get(&file).copied().unwrap_or(0.0) - area.h).max(0.0);
-        let scroll = self.preview.scroll.entry(file).or_default();
-        let next = (*scroll + down * LINE * 3.0).clamp(0.0, most);
-        std::mem::replace(scroll, next) != next
+        let at = self.preview.positions.entry(file).or_default();
+        at.y -= down * NOTCH;
+        true
     }
 
     /// Draws the pane's picture or reading view; false when it shows its text.
@@ -612,56 +542,94 @@ impl Shell {
         let Some(file) = self.workspace.pane_document(pane) else { return false };
         let Some(document) = self.workspace.core.documents.get(&file) else { return false };
         let path = document.meta.local_path().map(Path::to_path_buf);
-        if let Some(path) = path.filter(|p| crate::domain::media::is_raster(p)) {
+        if let Some(path) = path.clone().filter(|p| crate::domain::media::is_raster(p)) {
             self.draw_picture(canvas, pane, area, path);
             return true;
         }
-        if !self.preview.reading.contains(&file) {
-            return false;
-        }
+        let Some(view) = self.reading_view(pane) else { return false };
+        let place = Place::View(view);
         let version = document.buffer.version();
-        let parsed = match self.preview.documents.get(&file) {
-            Some((of, parsed)) if *of == version => parsed.clone(),
-            _ => {
-                let parsed = Rc::new(
-                    crate::features::markdown::parser::parse_document(
-                        document.buffer.text_snapshot(),
-                        ContentFormat::Markdown,
-                        SyntaxOptions::default(),
-                        ParseLimits::default(),
-                        || false,
-                    )
-                    .map_err(|failure| format!("{:?}", failure.reason)),
-                );
-                self.preview.documents.insert(file, (version, parsed.clone()));
-                parsed
+        if self.preview.readings.get(&place).is_none_or(|reading| reading.parse() != version) {
+            match parse_markdown(document.buffer.text_snapshot(), ContentFormat::Markdown) {
+                Ok(parsed) => match self.preview.readings.get_mut(&place) {
+                    Some(reading) => reading.update(parsed, version),
+                    None => {
+                        self.preview.readings.insert(place, Reading::new(parsed, version, path));
+                    }
+                },
+                Err(problem) => {
+                    let said = tr_with("Cannot preview: {problem}", &[("problem", &problem)]);
+                    canvas.text(area.x + 24.0, area.y + 24.0, UI_SIZE, c().text_muted, &said);
+                    return true;
+                }
             }
-        };
-        self.hits.push(area, Hit::Preview(pane));
-        let width = (area.w - MARGIN * 2.0).clamp(1.0, f32::from(self.settings.markdown.max_width));
-        let left = area.x + (area.w - width) * 0.5;
-        let scroll = self.preview.scroll.get(&file).copied().unwrap_or(0.0);
+        }
+        let workspace = &self.workspace;
+        self.preview.readings.retain(|place, _| !matches!(place, Place::View(view) if workspace.view(*view).is_none()));
         let markdown = self.settings.markdown;
-        let (body, leading) = (f32::from(markdown.font_size), f32::from(markdown.line_height));
-        let code = &mut self.code;
-        let mut height = 0.0;
-        canvas.clip(area, |canvas| match parsed.as_ref() {
-            Ok(document) => {
-                let start = area.y + MARGIN * 0.5 - scroll;
-                let mut page = Page { canvas, document, code, y: start, body, leading, links: Vec::new(), card: false, said: None };
-                page.blocks(NodeId(0), left, width, c().text);
-                height = page.y - start + MARGIN;
+        let width = area.w.min(f32::from(markdown.max_width)).max(1.0);
+        let column = (area.x + (area.w - width) * 0.5, width);
+        let position = self.workspace.view(view).map(|view| view.reader);
+        let set = (f32::from(markdown.font_size), f32::from(markdown.line_height));
+        self.draw_reading(canvas, place, area, column, set, position);
+        if let Some(position) = self.preview.readings.get_mut(&place).and_then(Reading::take_moved) {
+            self.workspace.core.set_reader_position(view, position);
+            let kept = self.workspace.view(view).map(|view| view.reader);
+            if let (Some(reading), Some(kept)) = (self.preview.readings.get_mut(&place), kept) {
+                reading.kept_at(kept);
             }
-            Err(problem) => {
-                canvas.text(left, area.y + 24.0, UI_SIZE, c().text_muted, &tr_with("Cannot preview: {problem}", &[("problem", &problem.to_string())]));
-            }
-        });
-        self.preview.heights.insert(file, height);
-        let next = self.controls.bar(canvas, &format!("bar preview {pane:?}"), area, height, scroll);
-        if next != scroll {
-            self.preview.scroll.insert(file, next);
         }
         true
+    }
+
+    /// Keeps a preview and the editor of its source at the same place: the
+    /// side that moved since the last frame leads the other. True when either
+    /// moved, and so has to be drawn again.
+    pub(super) fn sync_previews(&mut self) -> bool {
+        let mut active: Vec<(u64, PaneId, ViewId)> = self.workspace.panes.iter().filter_map(|(id, pane)| Some((id.get(), *id, pane.active()?))).collect();
+        active.sort_by_key(|(order, ..)| *order);
+        let mut pairs = Vec::new();
+        for &(_, _, preview) in &active {
+            let Some(view) = self.workspace.view(preview) else { continue };
+            if view.presentation != Presentation::Markdown {
+                continue;
+            }
+            let document = view.document();
+            let writes = |other: &&(u64, PaneId, ViewId)| {
+                self.workspace.view(other.2).is_some_and(|other| other.accepts_text() && other.document() == document)
+            };
+            // The editor it was opened beside, else any of the same document.
+            let source = active
+                .iter()
+                .filter(writes)
+                .find(|other| Some(other.2) == view.associated_source)
+                .or_else(|| active.iter().find(writes));
+            if let Some(&(_, pane, source)) = source {
+                pairs.push((preview, pane, source));
+            }
+        }
+        self.preview.synced.retain(|view, _| pairs.iter().any(|(preview, ..)| preview == view));
+        let line = self.code.line_height.max(1.0);
+        let mut changed = false;
+        for (preview, pane, source) in pairs {
+            let (Some(reader), Some(view)) = (self.workspace.view(preview).map(|view| view.reader), self.workspace.view(source)) else { continue };
+            let (across, scroll) = (view.source.scroll_x, view.source.scroll_y);
+            let Some(document) = view.document().and_then(|file| self.workspace.core.documents.get(&file)) else { continue };
+            let last = self.preview.synced.get(&preview).copied();
+            if last.is_some_and(|(_, byte)| byte != reader.source_byte) {
+                let target = document.buffer.line_of(reader.source_byte) as f32 * line;
+                self.workspace.core.set_scroll(pane, across, target);
+                changed = true;
+            } else if last.is_none_or(|(y, _)| y != scroll) {
+                let row = ((scroll / line).max(0.0) as usize).min(document.buffer.line_count().saturating_sub(1));
+                let position = crate::domain::view::ReaderPosition { source_byte: document.buffer.line_start(row), block_fraction: 0.0 };
+                changed |= self.workspace.core.set_reader_position(preview, position);
+            }
+            let scroll = self.workspace.view(source).map_or(scroll, |view| view.source.scroll_y);
+            let byte = self.workspace.view(preview).map_or(reader.source_byte, |view| view.reader.source_byte);
+            self.preview.synced.insert(preview, (scroll, byte));
+        }
+        changed
     }
 
     fn draw_picture(&mut self, canvas: &mut Canvas<'_>, pane: PaneId, area: Rect, path: PathBuf) {

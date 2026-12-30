@@ -611,6 +611,7 @@ impl Shell {
         let width = WIDEST.min((panel.w - RIGHT * 2.0).max(0.0));
         let card = Rect::new(panel.x + panel.w - RIGHT - width, panel.y + TOP, width, HIGH);
         loog_ui::kit::surface(canvas, &self.controls.ui, card);
+        self.controls.block(card);
         self.hits.push(card, Hit::Panel);
 
         // The buttons from the right edge, the count before them, and the field

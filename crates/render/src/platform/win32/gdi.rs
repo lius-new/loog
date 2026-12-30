@@ -32,6 +32,9 @@ const FALLBACKS: [&str; 9] = [
 const SANS: &str = "Segoe UI";
 /// Stands in for the main face when code is drawn.
 const MONO: &str = "Cascadia Mono";
+/// What code tries before the system's fallbacks, where installed: small
+/// Chinese keeps its strokes apart better in these than in the system's face.
+const CODE_FALLBACKS: [&str; 2] = ["Noto Sans SC", "DengXian"];
 /// Takes the place of a face this system does not have.
 const PLAIN_MONO: &str = "Consolas";
 
@@ -51,8 +54,8 @@ impl Face {
 
 pub struct GdiRasterizer {
     dc: HANDLE,
-    /// The main face first, then the fallbacks, then the proportional and
-    /// monospaced faces.
+    /// The main face first, then the fallbacks, then the installed code
+    /// fallbacks, then the proportional and monospaced faces.
     faces: Vec<Face>,
     font: Font,
     /// Quarters of a pixel to the right that glyphs are drawn.
@@ -75,9 +78,10 @@ impl GdiRasterizer {
         let dc = unsafe { CreateCompatibleDC(null_mut()) };
         let present = |name: &'static str| if installed(dc, name) { name } else { PLAIN_MONO };
         let face = if face == MONO { present(MONO) } else { face };
+        let code: Vec<&str> = CODE_FALLBACKS.into_iter().filter(|name| installed(dc, name)).collect();
         GdiRasterizer {
             dc,
-            faces: std::iter::once(face).chain(FALLBACKS).chain([present(SANS), present(MONO)]).map(Face::new).collect(),
+            faces: std::iter::once(face).chain(FALLBACKS).chain(code).chain([present(SANS), present(MONO)]).map(Face::new).collect(),
             font: Font::default(),
             quarters: 0,
             writer: DirectWrite::new().map_err(|e| eprintln!("render: {e}")).ok(),
@@ -162,10 +166,16 @@ impl GdiRasterizer {
                 // The monospaced face first for code and the proportional one
                 // for prose, never otherwise.
                 let (sans_face, last) = (self.faces.len() - 2, self.faces.len() - 1);
+                let code = 1 + FALLBACKS.len()..sans_face;
+                // Prose keeps to the system's order; the rest tries the code
+                // fallbacks right after the main face.
+                let early = if sans { 0..0 } else { code };
                 mono.then_some(last)
                     .or(sans.then_some(sans_face))
                     .into_iter()
-                    .chain(0..sans_face)
+                    .chain(0..1)
+                    .chain(early)
+                    .chain(1..1 + FALLBACKS.len())
                     .find_map(|face| self.lookup(face, ch, px).map(|g| (face, g)))
             })
             .unwrap_or((0, 0));

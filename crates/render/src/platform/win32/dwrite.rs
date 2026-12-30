@@ -82,6 +82,8 @@ pub struct FontFace {
     pub skew: bool,
     /// The font's own table of which sizes to smooth both ways.
     gasp: Vec<u8>,
+    /// The font carries instructions for fitting its glyphs to pixels.
+    hinted: bool,
 }
 
 impl FontFace {
@@ -109,16 +111,23 @@ impl FontFace {
             let get: unsafe extern "system" fn(Raw, *mut [u16; 10]) = face.method(8);
             get(face.raw(), &mut metrics);
             let gasp = table(&face, *b"gasp");
+            let hinted = hinted(&face);
             (metrics[0] > 0).then(|| FontFace {
                 face,
                 kerned: None,
                 units_per_em: f32::from(metrics[0]),
                 gasp,
+                hinted,
                 slanted: false,
                 skew: false,
             })
         }
     }
+}
+
+/// Whether the font has a program of its own for any size.
+unsafe fn hinted(face: &Com) -> bool {
+    !table(face, *b"fpgm").is_empty() || !table(face, *b"prep").is_empty()
 }
 
 /// A table of the face's font file; empty if it has none.
@@ -159,7 +168,8 @@ impl DirectWrite {
             let kerned = face.query(&IID_IDWRITE_FONT_FACE1).ok();
             let simulations: unsafe extern "system" fn(Raw) -> u32 = face.method(6);
             let slanted = simulations(face.raw()) & OBLIQUE != 0;
-            (metrics[0] > 0).then(|| FontFace { face, kerned, units_per_em: f32::from(metrics[0]), gasp, slanted, skew: false })
+            let hinted = hinted(&face);
+            (metrics[0] > 0).then(|| FontFace { face, kerned, units_per_em: f32::from(metrics[0]), gasp, hinted, slanted, skew: false })
         }
     }
 
@@ -200,7 +210,11 @@ impl DirectWrite {
             let analyse: Analyse = self.factory.method(30);
             // The two sizes browsers draw differently, and these match them.
             let both_ways = sfnt::smooths_both_ways(&face.gasp, px).unwrap_or(px > SMALL);
-            let (mode, grid) = if !both_ways { (NATURAL, GRID_FIT) } else { (NATURAL_SYMMETRIC, NO_GRID_FIT) };
+            // A font without hinting of its own, as Noto Sans SC, cannot be
+            // kept to whole rows: strokes a pixel apart land on one row and
+            // the glyph fills in. It keeps its shape, smoothed both ways.
+            let whole_rows = face.hinted && !both_ways;
+            let (mode, grid) = if whole_rows { (NATURAL, GRID_FIT) } else { (NATURAL_SYMMETRIC, NO_GRID_FIT) };
             // The rows of a DWRITE_MATRIX, then its offset.
             let lean = [1.0f32, 0.0, -SKEW, 1.0, 0.0, 0.0];
             let transform = if face.skew { lean.as_ptr().cast() } else { null() };

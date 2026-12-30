@@ -40,6 +40,8 @@ pub(super) struct List {
     pub(super) selected: usize,
     /// The first row in view.
     pub(super) top: usize,
+    /// Where it was last drawn.
+    pub(super) area: Rect,
 }
 
 pub(crate) use super::hover::Info;
@@ -505,7 +507,7 @@ impl Shell {
         let requested = document.buffer.text_snapshot();
         let word_start = completion::word_start(&requested, offset);
         let completion = Completion { word_start, cursor: offset, entries: Arc::new(entries), incomplete };
-        self.language.list = Some(List { pane, file, completion, requested, selected: 0, top: 0 });
+        self.language.list = Some(List { pane, file, completion, requested, selected: 0, top: 0, area: Rect::new(0.0, 0.0, 0.0, 0.0) });
         true
     }
 

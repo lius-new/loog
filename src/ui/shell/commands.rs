@@ -102,6 +102,20 @@ impl Shell {
         claimed
     }
 
+    /// Whether the key rules give this stroke, typed over the text, to an
+    /// extension. Such a rule comes before what the window makes of the key.
+    pub(super) fn extension_claims(&self, key: Key, mods: Modifiers) -> bool {
+        if self.covered() || self.focus != Focus::Text || self.component_focused() {
+            return false;
+        }
+        let Some(stroke) = keys::pressed(key, mods) else { return false };
+        let facts = self.facts();
+        let (path, on) = (focus_path(&facts), Switches::new());
+        let env = Env { path: &path, switches: &on };
+        let found = active::current().resolve(&[stroke], &env);
+        matches!(found.candidates.first(), Some(first) if matches!(first.action, Action::ExtensionKey(_)))
+    }
+
     pub(super) fn expire_keys(&mut self) -> bool {
         let Some((at, generation)) = self.pending_keys else { return false };
         if Instant::now() < at {
@@ -276,6 +290,7 @@ impl Shell {
                     key == Key::Escape
                 }
                 Focus::Text if self.diff_shown().is_some() => self.diff_key(key, mods),
+                Focus::Text if self.reading() || self.page_focus() == Some(crate::app::workspace::AppPage::Extensions) => self.reading_key(key, mods),
                 Focus::Widget if key == Key::Escape => {
                     self.focus = Focus::Text;
                     self.focus_widget(None);
@@ -343,6 +358,8 @@ impl Shell {
     fn zoom_text(&mut self, steps: f32) {
         if matches!(self.focus, Focus::Terminal | Focus::TerminalFind) {
             self.terminal_code.zoom(steps);
+        } else if self.reading() {
+            self.zoom_reading(steps as i32);
         } else {
             self.code.zoom(steps);
         }
@@ -1190,6 +1207,7 @@ impl Shell {
             A::Undo => self.editing(Editing::Undo),
             A::Redo => self.editing(Editing::Redo),
             A::SelectAll if self.focus == Focus::Output => self.select_output(),
+            A::SelectAll if self.reading() => self.select_reading(),
             A::SelectAll => self.editing(Editing::SelectAll),
             A::Cancel if self.find.is_some() => self.close_find(),
             A::Cancel => self.editing(Editing::Escape),

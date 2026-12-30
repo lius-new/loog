@@ -11,9 +11,13 @@ use crate::features::localization::tr;
 use loog_editor_core::text::{DisplayMap, EditKind};
 use loog_ui::forms::Variant;
 
-/// How wide the lane of the marks is, at the right edge of a pane.
-const LANE: f32 = 10.0;
-const SHORTEST: f32 = 2.0;
+/// How wide the lane of the marks is, at the right edge of a pane: that of
+/// the scrollbar, which draws over them.
+const LANE: f32 = 12.0;
+const SHORTEST: f32 = 3.0;
+/// The strip of the block the caret is in, inside the lane's right side.
+const BLOCK: f32 = 2.0;
+const BLOCK_INK: Color = Color::rgb(0x8399b3);
 
 impl Shell {
     /// The conflicts of the file in `pane`, where they are in the text as it
@@ -84,6 +88,19 @@ impl Shell {
         self.follow = true;
     }
 
+    /// The lines inside the innermost block around the caret of `pane`,
+    /// where indent guides are shown.
+    pub(super) fn active_block(&mut self, pane: PaneId) -> Option<(usize, usize)> {
+        if !self.editor_settings(pane).indent_guides {
+            return None;
+        }
+        let blocks = self.blocks(pane);
+        let editor = self.workspace.editor(pane)?;
+        let line = editor.buffer().line_of(editor.cursor());
+        let around = blocks.iter().filter(|block| block.0 <= line && line <= block.1);
+        around.min_by_key(|block| block.1 - block.0).map(|block| (block.0 + 1, block.1))
+    }
+
     /// Ticks where the whole file has changes, problems and matches.
     pub(super) fn draw_rulers(
         &self,
@@ -94,6 +111,7 @@ impl Shell {
         content: f32,
         marks: &[Range<usize>],
         underlines: &[(Range<usize>, Color)],
+        block: Option<(usize, usize)>,
     ) {
         let Some(editor) = self.workspace.editor(pane) else { return };
         let buffer = editor.buffer();
@@ -107,7 +125,8 @@ impl Shell {
             canvas.fill(Rect::new(x, top, wide, tall), color);
         };
         let right = area.x + area.w;
-        // Where the text of the find box or the word at the caret appears.
+        // Where the text of the find box, the selection or the word at the
+        // caret appears.
         for found in marks {
             tick(right - LANE + 1.0, LANE - 2.0, row_of(found.start), 1, c().accent.fade(0.6));
         }
@@ -130,6 +149,11 @@ impl Shell {
         // The most serious problem of a line is drawn last, over the others.
         for (found, color) in underlines {
             tick(right - 5.0, 3.0, row_of(found.start), 1, *color);
+        }
+        if let Some((first, end)) = block {
+            let first = row_of(buffer.line_start(first.min(last)));
+            let after = if end < last { row_of(buffer.line_start(end + 1)) } else { map.len() };
+            tick(right - BLOCK, BLOCK, first, after.saturating_sub(first).max(1), BLOCK_INK);
         }
     }
 }

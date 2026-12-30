@@ -58,6 +58,9 @@ fn fade_depth(width: f32) -> f32 {
     (width * 0.5).min(32.0)
 }
 
+/// A side no longer than this is the thickness of a line.
+const HAIRLINE: f32 = 2.0;
+
 /// Quarter pixels, saturated to the range of the vertex format.
 /// `f32::round` is a library call on baseline x86-64, and drawing does this
 /// several times per primitive.
@@ -210,11 +213,21 @@ impl<'a> Canvas<'a> {
 
     /// Edges snapped to whole physical pixels so straight sides stay crisp.
     fn snapped(&self, r: Rect) -> [i16; 4] {
-        let x0 = whole(r.x * self.scale);
-        let y0 = whole(r.y * self.scale);
-        let x1 = whole((r.x + r.w) * self.scale);
-        let y1 = whole((r.y + r.h) * self.scale);
-        [q(x0), q(y0), q(x1 - x0), q(y1 - y0)]
+        let clip = self.list.clips[self.clip as usize];
+        let side = |from: f32, len: f32, far: f32| {
+            let (start, end) = (whole(from * self.scale), whole((from + len) * self.scale));
+            if len <= 0.0 || len > HAIRLINE {
+                return (start, end - start);
+            }
+            // A line keeps the same pixels wherever it lies: taken from its two
+            // edges it comes out one here, two there, or none.
+            let thick = whole(len * self.scale).max(1.0);
+            // One along the far side of a clip stays inside it.
+            (if start >= far && end <= far { far - thick } else { start }, thick)
+        };
+        let (x, w) = side(r.x, r.w, clip[2]);
+        let (y, h) = side(r.y, r.h, clip[3]);
+        [q(x), q(y), q(w), q(h)]
     }
 
     fn physical(&self, rect: [i16; 4]) -> [f32; 4] {
@@ -346,7 +359,7 @@ impl<'a> Canvas<'a> {
     /// Only the border of a rounded box, `width` wide, in any paint.
     pub fn ring(&mut self, r: Rect, radius: f32, width: f32, p: &Paint<'_>) {
         let rect = self.snapped(r);
-        let args = [uq(radius * self.scale), uq(width * self.scale)];
+        let args = [uq(radius * self.scale), uq((width * self.scale).round().max(1.0))];
         self.filled(rect, self.physical(rect), args, shape::RING, &[], p, None);
     }
 
@@ -822,6 +835,17 @@ impl<'a> Canvas<'a> {
 
     // ---- scopes -----------------------------------------------------------
 
+    /// Appends where the pen stands after each character of `text`, for text
+    /// that is laid out a character at a time.
+    pub fn advances(&mut self, size: f32, text: &str, out: &mut Vec<f32>) {
+        let px = self.pixel_size(size);
+        let (mut pen, mut before) = (0.0, None);
+        for ch in text.chars() {
+            pen += self.step(&mut before, ch, px);
+            out.push(pen / self.scale);
+        }
+    }
+
     /// Draws the text inside `f`, and measures it, in `font`.
     pub fn font<R>(&mut self, font: Font, f: impl FnOnce(&mut Self) -> R) -> R {
         let outer = std::mem::replace(&mut self.atlas.font, font);
@@ -858,6 +882,13 @@ impl<'a> Canvas<'a> {
         let s = self.scale;
         self.xform != 0
             || (r.x * s + dx < c[2] && r.y * s + dy < c[3] && (r.x + r.w) * s + dx > c[0] && (r.y + r.h) * s + dy > c[1])
+    }
+
+    /// What drawing is cut to here.
+    pub fn clip_bounds(&self) -> Rect {
+        let c = self.list.clips[self.clip as usize];
+        let [x0, y0, x1, y1] = [c[0], c[1], c[2], c[3]].map(|v| v / self.scale);
+        Rect::new(x0, y0, x1 - x0, y1 - y0)
     }
 
     fn clip_with(&mut self, r: Rect, radius: f32, fade: EdgeFade, f: impl FnOnce(&mut Self)) {

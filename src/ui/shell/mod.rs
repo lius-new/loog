@@ -50,6 +50,7 @@ mod notices;
 mod panels;
 mod pointer;
 mod preview;
+mod reading;
 mod reach;
 mod projects;
 mod refactor;
@@ -277,6 +278,9 @@ pub(crate) enum Hit {
     Extensions(PaneId, extensions_page::ExtensionHit),
     Branch,
     Preview(PaneId),
+    /// A document being read, and the copy button of one of its code blocks.
+    Reading(preview::Place),
+    ReadingCopy(preview::Place, crate::features::markdown::model::NodeId),
     SearchArea,
     SearchTool(search_panel::SearchTool),
     SearchField,
@@ -389,6 +393,8 @@ pub(crate) enum Drag {
     Text(PaneId),
     /// Selecting among the words of the card over the code.
     CardText,
+    /// Selecting in a document being read.
+    Reading(preview::Place),
     /// Selecting among the messages of the Output panel.
     Output,
     Sash(usize),
@@ -937,6 +943,8 @@ impl Shell {
             Some(Hit::Dock(hit)) => self.dock_wheel(hit, down),
             Some(Hit::History(hit)) => self.history_wheel(hit, down),
             Some(Hit::Preview(pane)) => self.preview_wheel(pane, down),
+            Some(Hit::Reading(place) | Hit::ReadingCopy(place, _)) => self.reading_wheel(place, x, y, across, down),
+            Some(Hit::Hover | Hit::HoverAct(_)) if across != 0.0 => self.scroll_hover_across(x, y, across),
             Some(
                 Hit::Diff(pane)
                 | Hit::DiffColumn(pane, _)
@@ -966,6 +974,7 @@ impl Shell {
             Some(Hit::SearchRow(_) | Hit::SearchArea | Hit::SearchTool(_)) => self.scroll_search(down),
             Some(Hit::Extensions(pane, _)) => self.extensions_wheel(x, pane, down),
             Some(Hit::Outline(_)) => self.scroll_outline(down),
+            Some(Hit::GitPeek(_)) => self.scroll_peek(down),
             Some(Hit::TabStrip(pane) | Hit::Tab(pane, _) | Hit::TabClose(pane, _)) => {
                 self.scroll_tabs(pane, (down + across) * 48.0)
             }
@@ -1065,6 +1074,9 @@ impl App for Shell {
         if let Some(text) = self.card_selection() {
             return (!cut).then_some(text);
         }
+        if let Some(text) = self.reading_selection() {
+            return (!cut).then_some(text);
+        }
         if self.component_focused() {
             return self.controls.ui.copy(cut);
         }
@@ -1110,6 +1122,10 @@ impl App for Shell {
     fn clipboard_read(&mut self, text: &str) -> bool {
         self.clipboard_arrived(text);
         true
+    }
+
+    fn claims_chord(&mut self, key: loog_render::Key, mods: loog_render::Modifiers) -> bool {
+        self.extension_claims(key, mods)
     }
 
     fn paste(&mut self, text: &str) -> bool {
@@ -1297,7 +1313,10 @@ impl Shell {
             Event::Key { key, mods } => self.key(key, mods),
             Event::PointerDown { x, y, button, mods, clicks } => {
                 self.reach.at = None;
-                self.close_completion();
+                // A press beside the completion list closes it; one on it picks.
+                if !self.language.list.as_ref().is_some_and(|list| list.area.contains(x, y)) {
+                    self.close_completion();
+                }
                 if !matches!(self.hits.at(x, y), Some(Hit::Hover)) {
                     self.language.info = None;
                 }
@@ -1352,7 +1371,9 @@ impl Shell {
             Event::Wheel { x, y, delta } => self.wheel(x, y, 0.0, delta),
             Event::Sideways { x, y, delta } => self.wheel(x, y, delta, 0.0),
             Event::Zoom { x, y, delta } => {
-                if matches!(self.hits.at(x, y), Some(Hit::TerminalGrid(_))) {
+                if matches!(self.hits.at(x, y), Some(Hit::Reading(_) | Hit::ReadingCopy(..))) {
+                    self.zoom_reading(delta.signum() as i32);
+                } else if matches!(self.hits.at(x, y), Some(Hit::TerminalGrid(_))) {
                     self.terminal_code.zoom(delta.signum());
                 } else {
                     self.code.zoom(delta.signum());

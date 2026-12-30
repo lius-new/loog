@@ -7,7 +7,8 @@ use std::sync::Arc;
 use super::super::icons;
 use super::card_text::{Said, Step};
 use super::pick::{card_origin, chip_tint, count_of, symbol_at};
-use super::preview::{draw_linked, parse_markdown, Type};
+use super::preview::parse_markdown;
+use super::reading::{Painted, Setting};
 use super::refactor::Offered;
 use super::*;
 use crate::features::language_service::diagnostics::{Diagnostic, Severity};
@@ -18,7 +19,7 @@ use loog_ui::forms::Variant;
 use loog_render::{Font, Key, Modifiers};
 use std::time::{Duration, Instant};
 use super::controls::inks;
-use crate::features::markdown::model::{ContentFormat, MarkdownDocument};
+use crate::features::markdown::model::{ContentFormat, MarkdownDocument, NodeId, NodeKind};
 use crate::ui::kit::text_top;
 
 const WIDTH: f32 = 640.0;
@@ -214,11 +215,15 @@ pub(crate) struct Info {
     pub(super) server: Option<String>,
     /// Where the links drawn last lead.
     links: Vec<String>,
+    /// The wide blocks of the documentation, and how far each is scrolled
+    /// sideways.
+    wide: Vec<(NodeId, Rect, f32)>,
+    pub(super) across: std::collections::HashMap<NodeId, f32>,
 }
 
 impl Info {
     pub(super) fn new(pane: PaneId, offset: usize, problems: Vec<Diagnostic>) -> Self {
-        Self { pane, offset, problems, card: Card::Hover, markdown: String::new(), docs: None, fixes: Vec::new(), copied_at: None, held: None, said: Said::default(), selected: None, focused: false, tall: 0.0, room: 0.0, scroll: 0.0, server: None, links: Vec::new() }
+        Self { pane, offset, problems, card: Card::Hover, markdown: String::new(), docs: None, fixes: Vec::new(), copied_at: None, held: None, said: Said::default(), selected: None, focused: false, tall: 0.0, room: 0.0, scroll: 0.0, server: None, links: Vec::new(), wide: Vec::new(), across: Default::default() }
     }
 
     /// Adds what a server says, as Markdown.
@@ -275,6 +280,18 @@ fn wrapped(canvas: &mut Canvas<'_>, text: &str, width: f32) -> Vec<String> {
         lines.push(line);
     }
     lines
+}
+
+/// Where the links of a card's documentation lead, of those a card follows.
+fn destinations(document: &MarkdownDocument, painted: Painted) -> Vec<(Rect, String)> {
+    painted
+        .links
+        .into_iter()
+        .filter_map(|(r, node)| match &document.node(node)?.kind {
+            NodeKind::Link { destination, .. } => Some((r, destination.clone())),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The selection over the words, thin enough to read them through.
@@ -388,6 +405,7 @@ impl Shell {
         let (left, top) = card_origin(anchor, screen, width, height);
         let area = Rect::new(left, top, width, height);
         cards::card(canvas, &self.controls.ui, area);
+        self.controls.block(area);
         self.hits.push(area, Hit::Hover);
         let word = self.word_rect(pane, offset).unwrap_or(anchor);
         if let Some(info) = &mut self.language.info {
@@ -419,9 +437,9 @@ impl Shell {
         }
 
         let body = Rect::new(left, top + head + PAD * 0.5, width, (height - chrome).max(0.0));
-        let code = &mut self.code;
         let mut tall = 0.0;
         let mut links: Vec<(Rect, String)> = Vec::new();
+        let mut wide = Vec::new();
         let mut said = Said { area: body, ..Said::default() };
         let selected = self.language.info.as_ref().and_then(|info| info.selected);
         canvas.clip(body, |canvas| {
@@ -468,13 +486,15 @@ impl Shell {
                     canvas.fill(Rect::new(left + PAD, at + 4.0, inner, 1.0), c().border);
                     at += 10.0;
                 }
-                let (high, found) = draw_linked(canvas, code, document, (left + PAD, at, inner), Type { body: UI_SIZE, leading: LINE, card: true }, Some(&mut said));
+                let (high, found, blocks) = self.card_markdown(canvas, document, (left + PAD, at, inner), Setting { body: UI_SIZE, leading: LINE }, Some(&mut said));
                 at += high;
-                links.extend(found);
+                links.extend(destinations(document, found));
+                wide = blocks;
             }
             tall = at - from;
             mark_selected(canvas, &said, selected);
         });
+        self.card_bars(canvas, body, wide);
         if let Some(info) = &mut self.language.info {
             info.said = said;
         }
@@ -528,11 +548,43 @@ impl Shell {
         let (left, top) = card_origin(Rect::new(x, y, 1.0, self.code.line_height), screen, width, height);
         let area = Rect::new(left, top, width, height);
         cards::card(canvas, &self.controls.ui, area);
+        self.controls.block(area);
         self.hits.push(area, Hit::Hover);
         for (index, line) in lines.iter().take(shown).enumerate() {
             let row = Rect::new(left + PAD, top + PAD * 0.5 + index as f32 * LINE, width - PAD * 2.0, LINE);
             canvas.text_fit(row.x, text_top(row, UI_SIZE), row.w, UI_SIZE, c().text, line);
         }
+    }
+
+    /// The bars of the documentation's wide blocks, within `body`.
+    fn card_bars(&mut self, canvas: &mut Canvas<'_>, body: Rect, wide: Vec<(NodeId, Rect, f32)>) {
+        for &(node, r, extent) in &wide {
+            if r.y + r.h <= body.y || r.y >= body.y + body.h {
+                continue;
+            }
+            let Some(info) = &self.language.info else { return };
+            let offset = info.across.get(&node).copied().unwrap_or(0.0);
+            let id = loog_ui::core::part(loog_ui::core::id("hover-wide"), node.0 + 1);
+            let mut next = offset;
+            canvas.clip(body, |canvas| next = loog_ui::display::scroll_bar(canvas, &mut self.controls.ui, id, r, extent, offset, true));
+            if let Some(info) = &mut self.language.info {
+                if next != offset {
+                    info.across.insert(node, next);
+                }
+            }
+        }
+        if let Some(info) = &mut self.language.info {
+            info.wide = wide;
+        }
+    }
+
+    /// Scrolls the wide block of the card under the pointer sideways.
+    pub(super) fn scroll_hover_across(&mut self, x: f32, y: f32, delta: f32) -> bool {
+        let Some(info) = &mut self.language.info else { return false };
+        let Some(&(node, r, extent)) = info.wide.iter().find(|(_, r, _)| r.contains(x, y)) else { return false };
+        let offset = info.across.entry(node).or_default();
+        *offset = (*offset + delta * LINE * 3.0).clamp(0.0, (extent - r.w).max(0.0));
+        true
     }
 
     /// The buttons along the foot of a card, and the server's name at its end.
@@ -573,6 +625,7 @@ impl Shell {
         let (left, top) = card_origin(Rect::new(x, y, 1.0, self.code.line_height), screen, width, height);
         let area = Rect::new(left, top, width, height);
         cards::card(canvas, &self.controls.ui, area);
+        self.controls.block(area);
         self.hits.push(area, Hit::Hover);
 
         let mut down = top + PAD;
@@ -619,14 +672,15 @@ impl Shell {
         let mut urls = Vec::new();
         let body = Rect::new(left, down, width, (top + height - FOOT - down).max(0.0));
         if let Some(document) = &docs {
-            let code = &mut self.code;
             let mut links = Vec::new();
+            let mut wide = Vec::new();
             canvas.clip(body, |canvas| {
-                let (high, found) = draw_linked(canvas, code, document, (left + PAD, body.y - scroll, inner), Type { body: UI_SIZE, leading: LINE, card: true }, Some(&mut said));
-                (tall, links) = (high, found);
+                let (high, found, blocks) = self.card_markdown(canvas, document, (left + PAD, body.y - scroll, inner), Setting { body: UI_SIZE, leading: LINE }, Some(&mut said));
+                (tall, links, wide) = (high, destinations(document, found), blocks);
                 // The signature's own words are marked in its well.
                 mark_selected(canvas, &said, selected.map(|(from, to)| (from.max(labelled), to.max(labelled))));
             });
+            self.card_bars(canvas, body, wide);
             for (spot, url) in links {
                 if spot.y >= body.y && spot.y + spot.h <= body.y + body.h {
                     self.hits.push(spot, Hit::HoverAct(HoverAct::Link(urls.len())));
@@ -653,6 +707,7 @@ impl Shell {
         let height = ((view.lines.len() + 1) as f32 * row + 16.0).min(screen.h * 0.65);
         let area = Rect::new(screen.x + 4.0, screen.y + screen.h - height - 4.0, screen.w - 8.0, height);
         canvas.outline(area, 4.0, 1.0, c().surface, c().border);
+        self.controls.block(area);
         self.hits.push(area, Hit::Hover);
         let head = Rect::new(area.x + 8.0, area.y + 4.0, area.w - 100.0, row);
         canvas.text_fit(head.x, text_top(head, SMALL), head.w, SMALL, c().text_soft, &view.title);

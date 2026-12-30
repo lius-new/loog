@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use super::*;
+use super::search_panel::tool_button;
+use loog_ui::display::scroll_bar;
+use loog_ui::kit::hot;
 use crate::domain::notification_center::Severity;
 use crate::features::git::actions::BlockAction;
 use crate::features::git::blame::{is_uncommitted, BlameCache, BlameKey};
@@ -15,13 +18,17 @@ use crate::features::git::error::GitErrorKind;
 use crate::features::git::{DiffTarget, GitError, GitResult, LineChange};
 use crate::features::localization::{tr, tr_with};
 use loog_editor_core::text::Selection;
-use loog_ui::forms::Variant;
+use crate::ui::code::View;
+use loog_editor_core::text::DisplayMap;
 use crate::infrastructure::git::CliGitBackend;
 
-const HEADER: f32 = 30.0;
-const MOST_ROWS: usize = 14;
-/// How far left of the gutter's edge a press is still on the change bar.
-const BAR_REACH: f32 = 8.0;
+const HEADER: f32 = 34.0;
+/// As many rows as the card shows before it scrolls.
+const MOST_ROWS: usize = 12;
+/// How far left of the gutter's edge the change bar is taken hold of.
+const BAR_REACH: f32 = 5.0;
+/// The narrowest the card is drawn, where there is room.
+const LEAST_WIDE: f32 = 420.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum PeekHit {
@@ -29,6 +36,8 @@ pub(crate) enum PeekHit {
     Next,
     Previous,
     Discard,
+    /// The changed lines, which scroll.
+    Body,
 }
 
 /// One change block of the file, as the diff tab stages or discards it.
@@ -51,6 +60,8 @@ struct Peek {
     line: usize,
     /// `None` while loading; `Ok(None)` when no change covers the line.
     content: Option<Result<Option<Hunk>, String>>,
+    /// How far the lines are scrolled.
+    scroll: f32,
 }
 
 enum Arrival {
@@ -61,6 +72,8 @@ enum Arrival {
 #[derive(Default)]
 pub(crate) struct GitGutter {
     peek: Option<Peek>,
+    /// The pane whose change bar the pointer is on.
+    pub(super) pointed: Option<PaneId>,
     blame: BlameCache,
     arrived: Arc<Mutex<Vec<Arrival>>>,
 }
@@ -237,16 +250,78 @@ impl Shell {
         any
     }
 
-    /// A press on the right edge of the gutter opens the change of its line.
-    pub(super) fn press_change_bar(&mut self, pane: PaneId, x: f32, line: usize) -> bool {
+    /// Whether `x` on `line`, counted from zero, is on what opens its change:
+    /// the line's number and its bar. The fold arrow between them keeps to
+    /// itself on a line that has one.
+    fn on_changed_line(&self, pane: PaneId, x: f32, line: usize, headers: &[usize]) -> bool {
         let Some(view) = self.view_of(pane) else { return false };
         let Some(editor) = self.workspace.editor(pane) else { return false };
         let edge = view.area.x + self.code.gutter(editor.buffer());
-        if x < edge - BAR_REACH || !self.changes_of(pane).is_some_and(|(_, changes)| changes.contains_key(&(line + 1))) {
+        let arrow = headers.contains(&line) && x >= edge - 16.0 && x < edge - BAR_REACH;
+        !arrow && self.changes_of(pane).is_some_and(|(_, changes)| changes.contains_key(&(line + 1)))
+    }
+
+    /// A press on a changed line's number or bar opens its change.
+    pub(super) fn press_change_bar(&mut self, pane: PaneId, x: f32, line: usize, headers: &[usize]) -> bool {
+        if !self.on_changed_line(pane, x, line, headers) {
             return false;
         }
         self.toggle_peek(pane, line + 1);
         true
+    }
+
+    /// Widens the bar of the change the pointer is on, the whole run of it.
+    pub(super) fn light_change_bars(&mut self, pane: PaneId, area: Rect, map: &DisplayMap, scroll: f32, headers: &[usize]) {
+        self.code.lit_changes.clear();
+        let mut runs: Vec<(usize, usize, LineChange)> = Vec::new();
+        for (&line, &change) in self.changes_of(pane).map(|(_, changes)| changes).into_iter().flatten() {
+            match runs.last_mut() {
+                Some(run) if run.1 + 1 == line && run.2 == change => run.1 = line,
+                _ => runs.push((line, line, change)),
+            }
+        }
+        let Some(editor) = self.workspace.editor(pane) else { return };
+        let buffer = editor.buffer();
+        let (gutter, row) = (self.code.gutter(buffer), self.code.line_height);
+        let count = buffer.line_of(buffer.len()) + 1;
+        let top_of = |line: usize| {
+            let rows = if line < count { map.row_of(buffer, buffer.line_start(line)) } else { map.len() };
+            area.y + rows as f32 * row - scroll
+        };
+        let shown: Vec<(usize, usize, Rect)> = runs
+            .into_iter()
+            .filter(|run| run.0 <= count)
+            .filter_map(|(first, last, _)| {
+                let (top, bottom) = (top_of(first - 1).max(area.y), top_of(last).min(area.y + area.h));
+                (bottom > top).then(|| (first - 1, last - 1, Rect::new(area.x, top, gutter + 3.0, bottom - top)))
+            })
+            .collect();
+        let (x, y) = self.pointer;
+        let under = shown.iter().any(|run| run.2.contains(x, y)).then(|| {
+            let line = map.source_line(self.code.row_at(map, View { area, scroll: (0.0, scroll) }, y));
+            self.on_changed_line(pane, x, line, headers).then_some(line)
+        });
+        let under = under.flatten();
+        match under {
+            Some(_) => self.git_gutter.pointed = Some(pane),
+            None if self.git_gutter.pointed == Some(pane) => self.git_gutter.pointed = None,
+            None => {}
+        }
+        for (first, last, spot) in shown {
+            let name = loog_ui::core::id(&format!("change bar {pane:?} {first}"));
+            let glow = hot(&mut self.controls.ui, name, "Show change", spot).glow;
+            if glow > 0.0 {
+                self.code.lit_changes.extend((first..=last).map(|line| (line, glow)));
+            }
+        }
+    }
+
+    pub(super) fn scroll_peek(&mut self, down: f32) -> bool {
+        let step = down * self.code.line_height * 3.0;
+        let Some(peek) = &mut self.git_gutter.peek else { return false };
+        // The drawing keeps it within the lines.
+        let next = (peek.scroll + step).max(0.0);
+        std::mem::replace(&mut peek.scroll, next) != next
     }
 
     fn toggle_peek(&mut self, pane: PaneId, line: usize) {
@@ -266,7 +341,7 @@ impl Shell {
         let Some(repository) = self.git.snapshot.as_ref().and_then(|s| s.repository_for_path(&path)) else { return };
         let Some(relative) = repository.relative_path(&path) else { return };
         let root = repository.worktree_root.clone();
-        self.git_gutter.peek = Some(Peek { pane, path: path.clone(), line, content: None });
+        self.git_gutter.peek = Some(Peek { pane, path: path.clone(), line, content: None, scroll: 0.0 });
         self.in_background(move || {
             let result = load(&root, &relative, line).map_err(|error| error.user_message());
             Arrival::Peek(path, line, result)
@@ -283,6 +358,7 @@ impl Shell {
             PeekHit::Next => self.step_peek(1),
             PeekHit::Previous => self.step_peek(-1),
             PeekHit::Discard => self.ask_discard_hunk(),
+            PeekHit::Body => {}
         }
     }
 
@@ -371,24 +447,35 @@ impl Shell {
             return;
         }
         let total = hunk.as_ref().map_or(0, |hunk| hunk.rows.len());
-        let shown = total.min(MOST_ROWS);
-        let more = total - shown;
-        let height = HEADER + (shown.max(1) + usize::from(more > 0)) as f32 * row + 8.0;
+        let shown = total.clamp(1, MOST_ROWS);
+        let height = HEADER + shown as f32 * row + 9.0;
         let below = last_top + row + 2.0;
         let top = if below + height <= view.area.y + view.area.h {
             below
         } else {
             (first_top - height - 2.0).max(view.area.y + 2.0)
         };
-        let card = Rect::new(view.area.x + gutter, top, (view.area.w - gutter - 16.0).max(240.0), height);
-        loog_ui::kit::surface(canvas, &self.controls.ui, card);
+
+        // Two columns of line numbers, the sign, and the words.
+        let highest = hunk.as_ref().and_then(|hunk| hunk.rows.iter().flat_map(|one| [one.old_line, one.new_line]).flatten().max());
+        let column = self.code.column;
+        let numbers = (highest.unwrap_or(line).max(10).ilog10() + 1) as f32 * column;
+        let lead = 10.0 + numbers * 2.0 + 10.0 + 12.0 + column + 8.0;
+        let columns = |text: &str| text.chars().map(|ch| if ch == '\t' { 4 } else if ch >= '\u{2e80}' { 2 } else { 1 }).sum::<usize>();
+        let longest = hunk.as_ref().map_or(0, |hunk| hunk.rows.iter().map(|one| columns(&one.text)).max().unwrap_or(0));
+        let most = (view.area.w - gutter - 16.0).max(240.0);
+        let wide = (lead + longest as f32 * column + 24.0).max(LEAST_WIDE).min(most);
+        let card = Rect::new(view.area.x + gutter, top, wide, height);
+        loog_ui::cards::card(canvas, &self.controls.ui, card);
+        self.controls.block(card);
         self.hits.push(card, Hit::Panel);
 
+        // The head: which change, how much of it, and what can be done.
         let staged = hunk.as_ref().is_some_and(|hunk| hunk.target == DiffTarget::HeadToIndex);
         let title = match at {
             Some(at) => {
-                let values = [("index", (at + 1).to_string()), ("total", runs.len().to_string())];
-                let values = [(values[0].0, values[0].1.as_str()), (values[1].0, values[1].1.as_str())];
+                let (index, total) = ((at + 1).to_string(), runs.len().to_string());
+                let values = [("index", index.as_str()), ("total", total.as_str())];
                 if staged {
                     tr_with("Staged change {index} of {total}", &values)
                 } else {
@@ -398,53 +485,84 @@ impl Shell {
             None if staged => tr("Staged change").to_owned(),
             None => tr("Change").to_owned(),
         };
-        canvas.text(card.x + 10.0, card.y + (HEADER - UI_SIZE) * 0.5, UI_SIZE, c().text_dim, &title);
-        let mut right = card.x + card.w - 6.0;
-        let mut buttons = vec![(tr("Close"), PeekHit::Close), (tr("Next"), PeekHit::Next), (tr("Previous"), PeekHit::Previous)];
+        let head = Rect::new(card.x, card.y, card.w, HEADER);
+        let colors = c().diff;
+        canvas.font(loog_render::Font::SANS, |canvas| {
+            let y = loog_ui::kit::line_top(head, UI_SIZE);
+            let mut x = card.x + 12.0;
+            canvas.text(x, y, UI_SIZE, c().text, &title);
+            x += canvas.text_width(UI_SIZE, &title) + 12.0;
+            let Some(hunk) = &hunk else { return };
+            for (count, sign, ink) in [(hunk.block.new_lines, "+", colors.add_fg), (hunk.block.old_lines, "-", colors.del_fg)] {
+                if count > 0 {
+                    let said = format!("{sign}{count}");
+                    canvas.text(x, y, UI_SIZE, ink, &said);
+                    x += canvas.text_width(UI_SIZE, &said) + 8.0;
+                }
+            }
+        });
+        let mut buttons = vec![
+            (icondata::VsClose, tr("Close"), PeekHit::Close),
+            (icondata::VsArrowDown, tr("Next Change"), PeekHit::Next),
+            (icondata::VsArrowUp, tr("Previous Change"), PeekHit::Previous),
+        ];
         if hunk.as_ref().is_some_and(|hunk| hunk.target != DiffTarget::HeadToIndex) {
-            buttons.push((tr("Discard"), PeekHit::Discard));
+            buttons.push((icondata::VsDiscard, tr("Discard"), PeekHit::Discard));
         }
-        for (label, hit) in buttons {
-            let wide = canvas.text_width(UI_SIZE, label) + 18.0;
-            right -= wide;
-            let button = Rect::new(right, card.y + 4.0, wide, HEADER - 8.0);
-            self.control(canvas, button, label, Variant::Ghost, Hit::GitPeek(hit));
-            right -= 2.0;
+        for (index, (icon, label, hit)) in buttons.into_iter().enumerate() {
+            let r = Rect::new(card.x + card.w - 30.0 - index as f32 * 26.0, card.y + (HEADER - 24.0) * 0.5, 24.0, 24.0);
+            tool_button(canvas, &mut self.controls.ui, &mut self.hits, r, icon, label, false, Hit::GitPeek(hit));
         }
-        canvas.fill(Rect::new(card.x, card.y + HEADER, card.w, 1.0), c().border);
+        loog_ui::cards::rule(canvas, &self.controls.ui, card, card.y + HEADER);
 
-        let body = card.y + HEADER + 2.0;
-        // Where the baseline of a row of the card is.
-        let low = |index: usize| body + index as f32 * row + row * 0.5 + self.code.font_size * 0.36;
-        let lows: Vec<f32> = (0..shown.max(1) + 1).map(low).collect();
+        let body = Rect::new(card.x + 1.0, card.y + HEADER + 5.0, card.w - 2.0, shown as f32 * row);
         if let Some(message) = message {
-            canvas.text(card.x + 10.0, body + (row - UI_SIZE) * 0.5, UI_SIZE, c().text_dim, &message);
+            canvas.font(loog_render::Font::SANS, |canvas| {
+                canvas.text(card.x + 12.0, loog_ui::kit::line_top(Rect::new(body.x, body.y, body.w, row), UI_SIZE), UI_SIZE, c().text_dim, &message);
+            });
             return;
         }
         let Some(hunk) = hunk else { return };
-        let colors = c().diff;
+        self.hits.push(body, Hit::GitPeek(PeekHit::Body));
+        let length = total as f32 * row;
+        let offset = self.git_gutter.peek.as_ref().map_or(0.0, |peek| peek.scroll).min((length - body.h).max(0.0));
+        // Only the rows in view are shaped.
+        let first = (offset / row) as usize;
         let shaped: Vec<_> = hunk
             .rows
             .iter()
-            .take(MOST_ROWS)
-            .map(|line| {
-                let (back, sign_color, sign) = match line.kind {
+            .enumerate()
+            .skip(first)
+            .take(MOST_ROWS + 1)
+            .map(|(index, one)| {
+                let (back, ink, sign) = match one.kind {
                     DiffRowKind::Deletion => (colors.del_bg, colors.del_fg, "-"),
                     _ => (colors.add_bg, colors.add_fg, "+"),
                 };
-                (back, sign_color, self.code.shape(sign), self.code.shape(&line.text.replace('\t', "    ")))
+                let number = |line: Option<usize>| line.map_or_else(String::new, |line| line.to_string());
+                let [old, new] = [one.old_line, one.new_line].map(|line| self.code.shape(&number(line)));
+                (index, back, ink, old, new, self.code.shape(sign), self.code.shape(&one.text.replace('\t', "    ")))
             })
             .collect();
-        canvas.clip(Rect::new(card.x + 1.0, body, card.w - 2.0, height - HEADER - 4.0), |canvas| {
-            for (index, (back, sign_color, sign, line)) in shaped.iter().enumerate() {
-                canvas.fill(Rect::new(card.x + 1.0, body + index as f32 * row, card.w - 2.0, row), *back);
-                canvas.line_glyphs(card.x + 8.0, lows[index], sign, *sign_color);
-                canvas.line_glyphs(card.x + 24.0, lows[index], line, c().text);
-            }
-            if more > 0 {
-                let note = tr_with("… {count} more lines", &[("count", &more.to_string())]);
-                canvas.text(card.x + 10.0, body + shown as f32 * row + (row - UI_SIZE) * 0.5, UI_SIZE, c().text_faint, &note);
+        let (scale, size) = (canvas.scale(), self.code.font_size);
+        canvas.clip(body, |canvas| {
+            for (index, back, ink, old, new, sign, words) in &shaped {
+                let y = body.y + *index as f32 * row - offset;
+                let baseline = y + row * 0.5 + size * 0.36;
+                canvas.fill(Rect::new(body.x, y, body.w, row), *back);
+                let mut right = card.x + 10.0 + numbers;
+                for number in [old, new] {
+                    canvas.line_glyphs(right - number.width / scale, baseline, number, c().text_faint);
+                    right += numbers + 10.0;
+                }
+                canvas.line_glyphs(card.x + lead - column - 8.0, baseline, sign, *ink);
+                canvas.line_glyphs(card.x + lead, baseline, words, c().text);
             }
         });
+        let next = scroll_bar(canvas, &mut self.controls.ui, loog_ui::core::id("bar change peek"), body, length, offset, false);
+        if let Some(peek) = &mut self.git_gutter.peek {
+            peek.scroll = next;
+        }
     }
+
 }

@@ -770,7 +770,8 @@ impl State {
                 self.dirty |= self.app.raw_key(raw_key(wparam, lparam, true));
                 if let Some(key) = Key::from_virtual(wparam as u32) {
                     let mods = modifiers(0);
-                    let taken = match clipboard::chord(key, mods) {
+                    let chord = clipboard::chord(key, mods).filter(|_| !self.app.claims_chord(key, mods));
+                    let taken = match chord {
                         Some(Chord::Copy) => self.copy(false),
                         Some(Chord::Cut) => self.copy(true),
                         Some(Chord::Paste) => self.paste(),

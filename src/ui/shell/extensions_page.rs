@@ -7,15 +7,14 @@ use loog_ui::surfaces::choice;
 use loog_ui::kit::Mark;
 use loog_ui::forms::Variant;
 use crate::features::localization::{tr, tr_dynamic, tr_with};
-use super::preview::{draw_markdown, parse_markdown, Type};
+use super::preview::{parse_markdown, Place};
+use super::reading::Reading;
 use super::*;
 use crate::features::markdown::content::Markup;
-use crate::features::markdown::model::{ContentFormat, MarkdownDocument};
 use crate::ui::extensions_binding::{Action, Block, Contribution, DetailTab, Entry, Frame};
 use crate::ui::kit::Field;
 use loog_render::{Fit, Image, ImageStyle};
 use std::collections::HashMap;
-use std::rc::Rc;
 
 const LIST_W: f32 = 300.0;
 const ROW: f32 = 30.0;
@@ -47,10 +46,8 @@ pub(crate) struct ExtensionsPage {
     /// The ids of the list, as it was drawn last.
     pub(crate) listed: Vec<String>,
     list_scroll: f32,
-    detail_scroll: f32,
     /// The registry extension whose details were last asked for.
     asked: Option<String>,
-    documents: HashMap<(String, DetailTab), (Markup, Rc<Result<MarkdownDocument, String>>)>,
     icons: HashMap<u64, Image>,
 }
 
@@ -193,6 +190,10 @@ impl Shell {
     }
 
     pub(super) fn extensions_click(&mut self, hit: ExtensionHit) {
+        // The page's words let go of the keys for the search box and the list.
+        if let Some(reading) = self.preview.readings.get_mut(&Place::Readme) {
+            reading.clear();
+        }
         let page = &mut self.pages.extensions;
         match hit {
             ExtensionHit::Blank | ExtensionHit::Search => return,
@@ -200,13 +201,11 @@ impl Shell {
                 if let Some(id) = page.listed.get(row) {
                     page.selected = Some(id.clone());
                     page.tab = DetailTab::Details;
-                    page.detail_scroll = 0.0;
                 }
                 return;
             }
             ExtensionHit::Tab(tab) => {
                 page.tab = tab;
-                page.detail_scroll = 0.0;
                 return;
             }
             _ => {}
@@ -242,20 +241,17 @@ impl Shell {
         let next = next.clamp(0, page.listed.len() as isize - 1) as usize;
         page.selected = Some(page.listed[next].clone());
         page.tab = DetailTab::Details;
-        page.detail_scroll = 0.0;
     }
 
     pub(super) fn extensions_wheel(&mut self, x: f32, pane: PaneId, down: f32) -> bool {
         let Some(area) = self.pane_area_of(pane) else { return false };
+        if x >= area.x + LIST_W.min(area.w * 0.45) {
+            return self.reading_wheel(Place::Readme, x, self.pointer.1, 0.0, down);
+        }
         let page = &mut self.pages.extensions;
-        let scroll = if x < area.x + LIST_W.min(area.w * 0.45) {
-            &mut page.list_scroll
-        } else {
-            &mut page.detail_scroll
-        };
-        // The drawing keeps both within their contents.
-        let next = (*scroll + down * ROW_H * 3.0).max(0.0);
-        std::mem::replace(scroll, next) != next
+        // The drawing keeps it within its contents.
+        let next = (page.list_scroll + down * ROW_H * 3.0).max(0.0);
+        std::mem::replace(&mut page.list_scroll, next) != next
     }
 
     pub(super) fn draw_extensions(&mut self, canvas: &mut Canvas<'_>, pane: PaneId, area: Rect) {
@@ -518,28 +514,29 @@ impl Shell {
 
         let inside = Rect::new(area.x, y, area.w, (foot - y).max(0.0));
         let markup = body(&entry, tab);
-        let key = (entry.id.clone(), tab);
-        let parsed = match self.pages.extensions.documents.get(&key) {
-            Some((of, parsed)) if *of == markup => parsed.clone(),
-            _ => {
-                let parsed = Rc::new(parse_markdown(markup.text.clone(), ContentFormat::Markdown));
-                self.pages.extensions.documents.insert(key, (markup, parsed.clone()));
-                parsed
-            }
+        // A page is read from its top when another is chosen.
+        let of = format!("{}/{tab:?}", entry.id);
+        if self.preview.readme_of.as_ref() != Some(&of) {
+            self.preview.readings.remove(&Place::Readme);
+            self.preview.readme_of = Some(of);
+        }
+        let version = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            markup.text.hash(&mut hasher);
+            hasher.finish()
         };
-        let scroll = self.pages.extensions.detail_scroll;
+        if self.preview.readings.get(&Place::Readme).is_none_or(|reading| reading.parse() != version) {
+            let Ok(document) = parse_markdown(markup.text.clone(), markup.format) else { return };
+            // Its pictures and links start where the extension is installed.
+            let base = entry.installed.as_ref().map(|installed| Path::new(&installed.location).join("README.md"));
+            self.preview.readings.insert(Place::Readme, Reading::new(document, version, base));
+        }
         let markdown = self.settings.markdown;
-        let set = Type { body: UI_SIZE, leading: f32::from(markdown.line_height) * UI_SIZE / f32::from(markdown.font_size), card: false };
-        let code = &mut self.code;
-        let mut height = 0.0;
-        canvas.clip(inside, |canvas| {
-            if let Ok(document) = parsed.as_ref() {
-                let at = (left, inside.y + 12.0 - scroll, width.min(760.0));
-                height = draw_markdown(canvas, code, document, at, set) + 24.0;
-            }
-        });
-        let scroll = scroll.min((height - inside.h).max(0.0));
-        self.pages.extensions.detail_scroll = self.controls.bar(canvas, "bar extension", inside, height, scroll);
+        let set = (UI_SIZE, f32::from(markdown.line_height) * UI_SIZE / f32::from(markdown.font_size));
+        // The page's own padding is taken back, to stand under the header.
+        let column = (left - 12.0, width.min(760.0) + 24.0);
+        self.draw_reading(canvas, Place::Readme, inside, column, set, None);
     }
 }
 

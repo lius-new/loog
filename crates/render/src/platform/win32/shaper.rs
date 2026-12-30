@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use unicode_segmentation::UnicodeSegmentation;
 
+const IID_IDWRITE_TEXT_FORMAT1: GUID = guid(0x5f174b49_0d8b_4cfb_8bca_f1cce9d06c67);
 /// A longer line is shaped only this far, so that one huge line cannot stall a frame.
 pub const MAX_LINE_BYTES: usize = 20_000;
 
@@ -65,6 +66,9 @@ pub struct TextShaper {
     formats: HashMap<u16, Format>,
     faces: Vec<Rc<Face>>,
     weight: u32,
+    /// Where a character the family lacks is taken from: the rest of the
+    /// stack in order, then what the system would use.
+    fallback: Option<Com>,
 }
 
 impl TextShaper {
@@ -78,11 +82,9 @@ impl TextShaper {
     /// Uses the first of `families` that is installed.
     pub fn new(families: &[&str], tab_columns: u32) -> Result<TextShaper, String> {
         let writer = Rc::new(DirectWrite::new()?);
-        let family = families
-            .iter()
-            .map(|name| wide(name))
-            .find(|name| writer.has_family(name))
-            .unwrap_or_else(|| wide("Consolas"));
+        let mut installed = families.iter().map(|name| wide(name)).filter(|name| writer.has_family(name));
+        let family = installed.next().unwrap_or_else(|| wide("Consolas"));
+        let fallback = writer.fallback(&installed.collect::<Vec<_>>()).ok();
         let mut locale = vec![0u16; 85];
         if unsafe { GetUserDefaultLocaleName(locale.as_mut_ptr(), locale.len() as i32) } == 0 {
             locale = wide("en-us");
@@ -95,6 +97,7 @@ impl TextShaper {
             formats: HashMap::new(),
             faces: Vec::new(),
             weight: 400,
+            fallback,
         })
     }
 
@@ -143,6 +146,13 @@ impl TextShaper {
     fn format(&mut self, px: u16) -> Option<&Format> {
         if !self.formats.contains_key(&px) {
             let format = self.writer.format(&self.family, &self.locale, px, self.weight).ok()?;
+            // Without it the system's choice stands.
+            if let (Some(fallback), Ok(extended)) = (&self.fallback, format.query(&IID_IDWRITE_TEXT_FORMAT1)) {
+                unsafe {
+                    let set: unsafe extern "system" fn(Raw, Raw) -> HRESULT = extended.method(34);
+                    set(extended.raw(), fallback.raw());
+                }
+            }
             let zero: Vec<u16> = "0".encode_utf16().collect();
             let column = self
                 .writer
@@ -223,6 +233,39 @@ impl DirectWrite {
             let wrapping: unsafe extern "system" fn(Raw, u32) -> HRESULT = format.method(5);
             wrapping(format.raw(), NO_WRAP);
             Ok(format)
+        }
+    }
+
+    /// A fallback that tries `families` for text before the system's own.
+    /// Pictures are left to the system, which has the colour face.
+    fn fallback(&self, families: &[Vec<u16>]) -> Result<Com, String> {
+        const TEXT: [[u32; 2]; 3] = [[0, 0x1FFF], [0x2E80, 0xFFEF], [0x20000, 0x3FFFF]];
+        unsafe {
+            let create: unsafe extern "system" fn(Raw, *mut Raw) -> HRESULT = self.factory.method(27);
+            let builder = Com::create("CreateFontFallbackBuilder", |out| create(self.factory.raw(), out))?;
+            let names: Vec<*const u16> = families.iter().map(|name| name.as_ptr()).collect();
+            if !names.is_empty() {
+                type Add = unsafe extern "system" fn(
+                    Raw,
+                    *const [u32; 2],
+                    u32,
+                    *const *const u16,
+                    u32,
+                    Raw,
+                    *const u16,
+                    *const u16,
+                    f32,
+                ) -> HRESULT;
+                let add: Add = builder.method(3);
+                let none = std::ptr::null();
+                add(builder.raw(), TEXT.as_ptr(), TEXT.len() as u32, names.as_ptr(), names.len() as u32, std::ptr::null_mut(), none, none, 1.0);
+            }
+            let system: unsafe extern "system" fn(Raw, *mut Raw) -> HRESULT = self.factory.method(26);
+            let system = Com::create("GetSystemFontFallback", |out| system(self.factory.raw(), out))?;
+            let append: unsafe extern "system" fn(Raw, Raw) -> HRESULT = builder.method(4);
+            append(builder.raw(), system.raw());
+            let finish: unsafe extern "system" fn(Raw, *mut Raw) -> HRESULT = builder.method(5);
+            Com::create("CreateFontFallback", |out| finish(builder.raw(), out))
         }
     }
 
@@ -537,6 +580,16 @@ mod tests {
 
     fn shaper() -> TextShaper {
         TextShaper::new(&["Cascadia Mono", "Consolas"], 4).unwrap()
+    }
+
+    #[test]
+    fn what_the_family_lacks_comes_from_the_next_of_the_stack() {
+        let glyph = |second: &str| {
+            let line = TextShaper::new(&["Cascadia Mono", second], 4).unwrap().shape("中", 16);
+            line.glyphs[0].glyph
+        };
+        // Two faces number the same character differently.
+        assert_ne!(glyph("DengXian"), glyph("SimSun"));
     }
 
     fn drawn(line: &Line, i: usize) -> Vec<u8> {

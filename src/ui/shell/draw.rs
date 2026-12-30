@@ -1,6 +1,7 @@
 //! Describes the whole window, and records where each thing in it is.
 
 use super::search_panel::SearchTool;
+use super::git_gutter::PeekHit;
 use loog_extension_host::{PaletteActivity, PaletteChoice, PaletteMode};
 use loog_ui::core::Ui;
 use loog_ui::kit::disclosure_of;
@@ -134,6 +135,9 @@ impl Shell {
         let free = self.free.tree.is_some();
         let covered_panes = !free && self.terminals.covering >= 1.0 && self.terminals.open;
         if !covered_panes {
+            if self.sync_previews() {
+                canvas.animate();
+            }
             for pane in leaves(self.workspace.layout()) {
                 self.draw_pane(canvas, pane);
             }
@@ -259,6 +263,7 @@ impl Shell {
             Some(Drag::TerminalSplit(left, right)) => Some(Hit::TerminalSplitSash(left, right)),
             Some(Drag::Text(pane)) => Some(Hit::Code(pane)),
             Some(Drag::CardText) => Some(Hit::Hover),
+            Some(Drag::Reading(place)) => Some(Hit::Reading(place)),
             // What else is dragged keeps the arrow wherever it goes.
             Some(_) => None,
             None => self.hits.at(self.pointer.0, self.pointer.1),
@@ -268,6 +273,14 @@ impl Shell {
         }
         match target {
             Some(Hit::Code(_)) => canvas.cursor(Cursor::Text),
+            // Words to select, and links a click follows; the margins are not words.
+            Some(Hit::Reading(place)) => {
+                if let Some(shape) = self.preview.readings.get(&place).and_then(|reading| reading.cursor(self.pointer.0, self.pointer.1)) {
+                    canvas.cursor(shape);
+                }
+            }
+            Some(Hit::ReadingCopy(..)) => canvas.cursor(Cursor::Pointer),
+            Some(Hit::Gutter(pane)) if self.git_gutter.pointed == Some(pane) => canvas.cursor(Cursor::Pointer),
             Some(Hit::SidebarSash) => canvas.cursor(Cursor::ResizeHorizontal),
             Some(Hit::SearchTool(SearchTool::Split) | Hit::Outline(OutlineHit::Split) | Hit::TerminalSash | Hit::HistorySash(2)) => canvas.cursor(Cursor::ResizeVertical),
             Some(Hit::HistorySash(_)) => canvas.cursor(Cursor::ResizeHorizontal),
@@ -281,7 +294,7 @@ impl Shell {
                 | Hit::HoverAct(_)
                 | Hit::QuickFix(_)
                 | Hit::Lightbulb
-                | Hit::GitPeek(_)
+                | Hit::GitPeek(PeekHit::Close | PeekHit::Next | PeekHit::Previous | PeekHit::Discard)
                 | Hit::PaletteRow(_)
                 | Hit::PaletteAction(_)
                 | Hit::MenuRow(_)
@@ -735,12 +748,16 @@ impl Shell {
         let focused = self.workspace.active_pane() == pane && self.focus == Focus::Text && !self.covered();
         let marks = match &self.find {
             Some(find) if self.workspace.active_pane() == pane => find.matches.clone(),
-            _ => self.tinted(pane),
+            _ => {
+                let marked = self.tinted(pane);
+                if marked.is_empty() { self.occurrences(pane).to_vec() } else { marked }
+            }
         };
         let underlines = self.underlines(pane);
         self.git.follow_file(self.workspace.active_path().map(Path::to_path_buf));
         self.mark_git(pane);
         self.code.conflicts = self.conflicts_of(pane);
+        self.light_change_bars(pane, area, &map, view.scroll.1, &headers);
         let composing = Composing { text: &self.composing.0, caret: self.composing.1 };
         let settings = self.editor_settings(pane);
         self.code.indent = settings.indent_guides.then_some(if settings.use_tabs { settings.tab_width } else { settings.indent_size }.max(1));
@@ -809,7 +826,8 @@ impl Shell {
             }
         }
         self.draw_conflict_actions(canvas, pane, area);
-        self.draw_rulers(canvas, pane, area, &map, content, &marks, &underlines);
+        let block = self.active_block(pane);
+        self.draw_rulers(canvas, pane, area, &map, content, &marks, &underlines, block);
         let name = loog_ui::core::id(&format!("bar code {pane:?}"));
         let next = scroll_bar(canvas, &mut self.controls.ui, name, area, content, view.scroll.1, false);
         let name = loog_ui::core::id(&format!("bar code across {pane:?}"));

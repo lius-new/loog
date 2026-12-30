@@ -8,7 +8,6 @@ use super::*;
 use loog_editor_core::commands::{self as core, Command as Editing};
 use loog_editor_core::text::Selection;
 use crate::domain::notification_center::Severity;
-use crate::domain::pane_layout::Direction;
 use crate::features::git::ChangeGroup;
 use crate::features::git::ConflictSide;
 use crate::features::keys::actions::Action as A;
@@ -33,15 +32,9 @@ impl Shell {
                 }
                 self.serve();
             }
-            A::MarkdownOpenSource if self.reading() => self.toggle_reading(),
+            A::MarkdownOpenSource if self.reading() => self.open_source(),
             A::MarkdownOpenSource => {}
-            A::MarkdownPreviewToSide => {
-                let pane = self.workspace.active_pane();
-                self.workspace.split(pane, Direction::Right);
-                if !self.reading() {
-                    self.toggle_reading();
-                }
-            }
+            A::MarkdownPreviewToSide => self.preview_to_side(),
             A::GitCommit => self.commit(),
 
             A::OpenFolder => self.run(Command::OpenFolder),

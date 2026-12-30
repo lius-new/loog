@@ -28,7 +28,7 @@ const CACHED_LINES: usize = 1024;
 const CACHED_CELLS: usize = 4096;
 /// A line longer than this, when not wrapped, is shaped only where it is seen.
 const LONG_LINE: usize = 4096;
-pub(crate) const DEFAULT_FAMILIES: [&str; 2] = ["Cascadia Mono", "Consolas"];
+pub(crate) const DEFAULT_FAMILIES: [&str; 6] = ["Cascadia Mono", "Cascadia Code", "Consolas", "Courier New", "Noto Sans SC", "DengXian"];
 
 pub(crate) struct Code {
     shaper: TextShaper,
@@ -59,6 +59,9 @@ pub(crate) struct Code {
     pub(crate) hints: HashMap<usize, (u64, Rc<Vec<(usize, String)>>)>,
     /// The changed lines Git reports, and of which file of them.
     pub(crate) changes: Option<(std::sync::Arc<LineChanges>, std::path::PathBuf)>,
+    /// How far the change bar of each line, counted from zero, has widened
+    /// under the pointer.
+    pub(crate) lit_changes: std::collections::BTreeMap<usize, f32>,
     /// The conflicts of the pane being drawn.
     pub(crate) conflicts: Rc<Vec<ConflictRegion>>,
     /// Who last changed a line, said after it.
@@ -131,6 +134,7 @@ impl Code {
             hints: HashMap::new(),
             link: None,
             changes: None,
+            lit_changes: Default::default(),
             conflicts: Rc::default(),
             blame: None,
         };
@@ -515,7 +519,8 @@ impl Code {
                 }
             }
 
-            let change = self.changes.as_ref().and_then(|(all, path)| all.get(path)?.get(&(row + 1)).copied());
+            let marked = self.changes.as_ref().and_then(|(all, path)| all.get(path));
+            let change = marked.and_then(|lines| lines.get(&(row + 1)).copied());
             // A conflict's bar replaces the change bar: Git sees its lines as
             // plain additions.
             if conflict.is_some() {
@@ -527,7 +532,13 @@ impl Code {
                     LineChange::Modified => colors.mod_mark,
                     LineChange::Deleted => colors.del_mark,
                 };
-                canvas.fill(Rect::new(area.x + gutter - 3.0, top, 3.0, self.line_height), color);
+                // Neighbouring lines of one kind make one bar, short of its
+                // ends; it widens towards the text, clear of the fold arrows.
+                let same = |line: usize| marked.and_then(|lines| lines.get(&line).copied()) == Some(change);
+                let above = if shown.continuation || same(row) { 0.0 } else { 2.0 };
+                let below = if goes_on || same(row + 2) { 0.0 } else { 2.0 };
+                let wide = 3.0 + 3.0 * self.lit_changes.get(&row).copied().unwrap_or(0.0);
+                canvas.fill(Rect::new(area.x + gutter - 3.0, top + above, wide, self.line_height - above - below), color);
             }
             let said = self.blame.as_ref().filter(|blame| blame.0 == row && !goes_on && composed.is_none());
             let said = said.map(|blame| blame.1.clone());

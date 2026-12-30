@@ -172,7 +172,11 @@ impl Shell {
         let anchor = Rect::new(x, y, 1.0, self.code.line_height);
         let (left, top) = card_origin(anchor, screen, width, height);
         let area = Rect::new(left, top, width, height);
+        self.controls.block(area);
         self.hits.push(area, Hit::Panel);
+        if let Some(list) = &mut self.language.list {
+            list.area = area;
+        }
         let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("completion"));
         let ui = &mut self.controls.ui;
         let mut placed = Default::default();
@@ -679,6 +683,7 @@ impl Shell {
             None => (((self.window.0 - width) * 0.5).max(4.0), screen.y + BELOW_TOP),
         };
         let area = Rect::new(left, top, width, height);
+        self.controls.block(area);
         self.hits.push(area, Hit::Panel);
         let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("picker"));
         let ui = &mut self.controls.ui;
@@ -787,6 +792,7 @@ impl Shell {
             None => (screen.x + ((screen.w - width) * 0.5).max(4.0), screen.y + screen.h - height - 4.0),
         };
         let area = Rect::new(left, top, width, height);
+        self.controls.block(area);
         self.hits.push(area, Hit::Panel);
         let p = loog_ui::kit::appearing(&mut self.controls.ui, loog_ui::core::id("picker"));
         let ui = &mut self.controls.ui;

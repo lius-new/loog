@@ -30,8 +30,16 @@ struct Spot {
     anchor: Option<usize>,
 }
 
+/// The pane, the version of its text, the caret and the selection.
+type Occurrence = (PaneId, u64, usize, Option<Range<usize>>);
+/// A file longer than this is not searched for the word at the caret.
+const MOST_SEARCHED: usize = 4 * 1024 * 1024;
+
 #[derive(Default)]
 pub(crate) struct Ambient {
+    /// Where the selected text or the caret's word appears, and the pane,
+    /// version, caret and selection it was found for.
+    occurrences: Option<(Occurrence, std::rc::Rc<Vec<Range<usize>>>)>,
     spot: Option<Spot>,
     since: Option<Instant>,
     highlight: Option<Question>,
@@ -278,6 +286,48 @@ impl Shell {
     }
 
     /// The places of the symbol under the caret, else what an extension marks.
+    /// Every place in the file the one selection appears or, with none, the
+    /// word the caret is in or just after, that word among them once there is
+    /// another. Found once per move of the caret or edit.
+    pub(super) fn occurrences(&mut self, pane: PaneId) -> std::rc::Rc<Vec<Range<usize>>> {
+        let none = std::rc::Rc::new(Vec::new());
+        let Some(editor) = self.workspace.editor(pane) else { return none };
+        let buffer = editor.buffer();
+        if editor.selections().len() != 1 || buffer.is_file_backed() || buffer.len() > MOST_SEARCHED {
+            return none;
+        }
+        let (caret, selected) = (editor.cursor(), editor.selection());
+        let key = (pane, buffer.version(), caret, selected.clone());
+        if let Some((of, found)) = &self.language.ambient.occurrences {
+            if *of == key {
+                return found.clone();
+            }
+        }
+        let is_word = |range: &Range<usize>| {
+            !range.is_empty() && buffer.slice(range.clone()).chars().all(|ch| ch.is_alphanumeric() || ch == '_')
+        };
+        let (target, at_caret) = match selected {
+            Some(range) => (Some(range), false),
+            None => {
+                let here = buffer.word_range(caret);
+                let before = buffer.word_range(buffer.prev_grapheme(caret));
+                let word = Some(here).filter(is_word).or_else(|| Some(before).filter(|word| word.end == caret && is_word(word)));
+                (word, true)
+            }
+        };
+        let mut found = Vec::new();
+        if let Some(target) = target {
+            found = buffer.other_occurrences(target.clone(), 0..buffer.line_count());
+            if at_caret && !found.is_empty() {
+                let at = found.partition_point(|other| other.start < target.start);
+                found.insert(at, target);
+            }
+        }
+        let found = std::rc::Rc::new(found);
+        self.language.ambient.occurrences = Some((key, found.clone()));
+        found
+    }
+
     pub(super) fn tinted(&self, pane: PaneId) -> Vec<Range<usize>> {
         match &self.language.ambient.marked {
             Some((spot, ranges)) if spot.pane == pane && self.spot() == Some(*spot) => ranges.clone(),

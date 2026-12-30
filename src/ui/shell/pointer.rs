@@ -135,7 +135,8 @@ impl Shell {
                 self.tree_menu(x, y, None);
                 true
             }
-            (Button::Secondary, Hit::Preview(pane)) => {
+            (Button::Secondary, Hit::Reading(preview::Place::View(view))) => {
+                let Some(pane) = self.workspace.pane_of(view) else { return false };
                 self.workspace.core.activate_pane(pane);
                 self.popup = Some(super::menus::list_menu(x, y, vec![MenuItem::new(tr("Back to Source"), Command::Do(Action::ToggleMarkdown))]));
                 true
@@ -216,6 +217,15 @@ impl Shell {
                 self.workspace.core.activate_pane(pane);
                 self.focus = Focus::Text;
             }
+            Hit::Reading(place) => {
+                if let preview::Place::View(view) = place {
+                    if let Some(pane) = self.workspace.pane_of(view) {
+                        self.workspace.core.activate_pane(pane);
+                    }
+                }
+                self.press_reading(place, x, y, extend);
+            }
+            Hit::ReadingCopy(place, node) => self.copy_code(place, node),
             Hit::Sash(index) => self.drag = Some(Drag::Sash(index)),
             Hit::SidebarSash => self.drag = Some(Drag::Sidebar),
             Hit::GitSash => self.drag = Some(Drag::GitSash),
@@ -412,7 +422,8 @@ impl Shell {
             map.source_line(self.code.row_at(&map, view, y))
         });
         let blocks = self.blocks(pane);
-        if line.is_some_and(|line| self.press_change_bar(pane, x, line)) {
+        let headers: Vec<usize> = blocks.iter().map(|block| block.0).collect();
+        if line.is_some_and(|line| self.press_change_bar(pane, x, line, &headers)) {
             return;
         }
         match line {
@@ -455,6 +466,10 @@ impl Shell {
         self.pointer = (x, y);
         if self.drag == Some(Drag::CardText) {
             self.drag_card(x, y);
+            return true;
+        }
+        if let Some(Drag::Reading(place)) = self.drag {
+            self.drag_reading(place, x, y);
             return true;
         }
         if self.drag_widget(x, y, PointerPhase::Move) || self.surface_moved(x, y, false) {
@@ -501,7 +516,7 @@ impl Shell {
             }
             Some(Drag::Output) => self.drag_output(x, y),
             // Taken up where the pointer is noted.
-            Some(Drag::CardText) => true,
+            Some(Drag::CardText | Drag::Reading(_)) => true,
             Some(Drag::Field) => {
                 if let Some(field) = self.field() {
                     field.drag(x, y);
@@ -559,6 +574,10 @@ impl Shell {
             return true;
         }
         match self.drag.take() {
+            Some(Drag::Reading(place)) => {
+                self.release_reading(place, x, y);
+                return true;
+            }
             Some(drag @ (Drag::Tab(..) | Drag::File | Drag::Change(_))) => {
                 self.put_down(drag);
                 return true;

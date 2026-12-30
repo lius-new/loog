@@ -1114,7 +1114,8 @@ pub fn split_grip(c: &mut Canvas<'_>, ui: &Ui, span: Rect, at: f32, vertical: bo
     let scale = c.scale();
     let dots = |v: f32| (v * scale).round().max(1.0);
     let (thick, side) = (dots(1.0), dots(2.0));
-    let at = (at * scale - thick * 0.5).floor() / scale;
+    // Where a separator drawn at the same place has its pixels.
+    let at = ((at - 0.5) * scale).round() / scale;
     let (thin, wide) = (thick / scale, (thick + side * 2.0) / scale);
     let line = if vertical { Rect::new(span.x, at, span.w, thin) } else { Rect::new(at, span.y, thin, span.h) };
     if ui.plain_splits {

@@ -177,25 +177,30 @@ float grain(float2 cell) {
     return (h >> 8) / 16777215.0;
 }
 
-// How a browser turns coverage into ink, measured against Chrome at each sixth
-// of a pixel: black text a little under its coverage in the faint steps, grey
-// text a little over, light text on dark fuller still.
-static const float3 ramp[7] = {
-    float3(0.00, 0.00, 0.00), float3(0.13, 0.16, 0.43), float3(0.28, 0.34, 0.62),
-    float3(0.44, 0.54, 0.75), float3(0.66, 0.72, 0.84), float3(0.85, 0.88, 0.93),
-    float3(1.00, 1.00, 1.00),
-};
+// How coverage becomes ink: the curve Loog drew its text with, which makes up
+// half of what blending in sRGB loses. Light text on dark is thickened, dark
+// text on light thinned a little and mid tones hardly change, so the gaps
+// between the strokes of small Chinese text stay open.
+static const float TEXT_GAMMA = 1.85;
+static const float TEXT_CONTRAST = 0.5;
 
-float toned(float cover, float lum) {
-    float at = saturate(cover) * 6.0;
-    int step = min(int(at), 5);
-    float3 v = lerp(ramp[step], ramp[step + 1], at - step);
-    return lum < 0.45 ? lerp(v.x, v.y, saturate(lum / 0.45)) : lerp(v.y, v.z, saturate((lum - 0.45) / 0.55));
+float3 toned(float3 cover, float3 ink) {
+    float3 under = 1.0 - ink; // what such text is taken to lie on
+    float3 top = pow(saturate(ink), TEXT_GAMMA);
+    float3 bottom = pow(saturate(under), TEXT_GAMMA);
+    float3 a = saturate(cover);
+    a += (1.0 - a) * TEXT_CONTRAST * bottom * a;
+    float3 span = ink - under;
+    float3 wanted = pow(top * a + bottom * (1.0 - a), 1.0 / TEXT_GAMMA) - under;
+    // Ink as bright as what is under it has no curve to undo.
+    return abs(span) < 1.0 / 256.0 ? a : saturate(wanted / (abs(span) < 1.0 / 256.0 ? 1.0 : span));
 }
 
-float3 weighted(float3 cover, float3 ink) {
-    float lum = dot(ink, float3(0.30, 0.59, 0.11));
-    return float3(toned(cover.x, lum), toned(cover.y, lum), toned(cover.z, lum));
+// One coverage for all of red, green and blue: they take the ink's brightness.
+float weighted(float cover, float3 ink) {
+    float3 linear_ink = pow(saturate(ink), TEXT_GAMMA);
+    float lum = pow(dot(linear_ink, float3(0.2126, 0.7152, 0.0722)), 1.0 / TEXT_GAMMA);
+    return toned(cover, lum).x;
 }
 
 // `cover` differs between red, green and blue only for text smoothed by thirds
@@ -241,10 +246,7 @@ Output simple(Pixel i) {
         cover = weighted(atlas.Load(int3(int2(float2(i.params.xy) + i.local), 0)), color.rgb);
     } else if (i.params.z == 10) {
         float3 by_third = thirds(float2(i.params.xy), i.local);
-        if (opaque == 0.0) {
-            by_third = dot(by_third, 1.0 / 3.0);
-        }
-        cover = weighted(by_third, color.rgb);
+        cover = opaque == 0.0 ? (float3)weighted(dot(by_third, 1.0 / 3.0), color.rgb) : toned(by_third, color.rgb);
     } else {
         float radius = min(i.params.x * 0.25, min(half_size.x, half_size.y));
         float d = sd_round(i.local - half_size, half_size, radius);
@@ -301,7 +303,7 @@ Output ps(Pixel i) {
             cover = atlas.SampleLevel(smooth, texel / 1024.0, 0);
         }
         if (paint == 0) {
-            cover = weighted(cover, i.color.rgb).x;
+            cover = weighted(cover, i.color.rgb);
         } else {
             lettering = cover;
             cover = 1.0;
@@ -315,7 +317,7 @@ Output ps(Pixel i) {
         }
         float grey = dot(by_third, 1.0 / 3.0);
         if (paint == 0) {
-            cover = weighted(grey, i.color.rgb).x;
+            cover = weighted(grey, i.color.rgb);
         } else {
             lettering = opaque == 0.0 || i.slots.y != 0 ? (float3)grey : by_third;
             cover = 1.0;
@@ -490,7 +492,9 @@ Output ps(Pixel i) {
     }
     // Text in a gradient is as heavy as the same text in one colour.
     [branch] if (paint != 0 && (shape == 1 || shape == 10)) {
-        return output(color, weighted(lettering, color.rgb) * cover);
+        bool by_channel = shape == 10 && opaque != 0.0 && i.slots.y == 0;
+        float3 ink = by_channel ? toned(lettering, color.rgb) : (float3)weighted(lettering.x, color.rgb);
+        return output(color, ink * cover);
     }
     return output(color, cover);
 }

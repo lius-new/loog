@@ -120,6 +120,14 @@ impl Controls {
         split_grip(canvas, &self.ui, span, at, vertical, if dragged { 1.0 } else { glow });
     }
 
+    /// Keeps the pointer off the components drawn so far under `area`, where a
+    /// surface of the window's own is put over them.
+    pub(super) fn block(&mut self, area: Rect) {
+        let mut node = Node::new(place_id(area, 31), Role::Group, "", area, Behaviour::Block);
+        node.disabled = true;
+        self.ui.add(node);
+    }
+
     /// Whether the pointer is on a scrollbar.
     pub(super) fn on_bar(&self) -> bool {
         self.bar.is_some()

@@ -1280,7 +1280,8 @@ fn markdown_is_read_and_pictures_are_shown() {
     std::fs::write(
         &notes,
         "# 预览\n\nSome **strong** text with `code` and a [link](https://example.com).\n\n\
-         - one\n- [x] two\n\n> quoted\n\n```rust\nfn main() {}\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
+         - one\n- [x] two\n\n> quoted\n\n```rust\nfn main() {}\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n".to_owned()
+            + &"\nmore\n".repeat(80),
     )
     .unwrap();
     let picture = folder.0.join("dot.png");
@@ -1295,14 +1296,56 @@ fn markdown_is_read_and_pictures_are_shown() {
     frame(&mut view, &mut shell);
     shot(&view, "markdown");
     let pane = shell.workspace.active_pane();
-    assert!(shell.hits.rect_of(&Hit::Preview(pane)).is_some());
+    let tab = shell.workspace.active().unwrap();
+    let place = super::preview::Place::View(tab);
+    let area = shell.hits.rect_of(&Hit::Reading(place)).expect("the file is read");
     // Typing does not reach the file while it is being read.
     shell.event(Event::Text('x'));
     let file = shell.workspace.pane_document(pane).unwrap();
     assert!(!shell.workspace.core.documents[&file].is_dirty());
+    // Its words are selected and copied, by the keys and by dragging.
+    shell.run(Command::Do(Action::SelectAll));
+    let all = loog_render::App::copy(&mut shell, false).expect("all of it");
+    assert!(all.contains("Some strong text with code and a link.") && all.contains("fn main() {}"), "{all}");
+    let (x, y) = (area.x + area.w * 0.5 - 380.0, area.y + 30.0);
+    shell.event(Event::PointerDown { x, y, button: Button::Primary, mods: Modifiers::default(), clicks: 1 });
+    shell.event(Event::PointerMove { x: x + 700.0, y: y + 70.0 });
+    shell.event(Event::PointerUp { x: x + 700.0, y: y + 70.0, button: Button::Primary });
+    frame(&mut view, &mut shell);
+    shot(&view, "markdown-selected");
+    let taken = loog_render::App::copy(&mut shell, false).expect("what was dragged over");
+    assert!(taken.len() > 10 && taken.len() < all.len(), "{taken}");
+    // A code block copies itself.
+    let (button, node) = shell.preview.readings[&place].copies()[0];
+    let (x, y) = button.center();
+    shell.event(Event::PointerDown { x, y, button: Button::Primary, mods: Modifiers::default(), clicks: 1 });
+    shell.event(Event::PointerUp { x, y, button: Button::Primary });
+    assert_eq!(shell.copied.take().as_deref(), Some("fn main() {}\n"), "{node:?}");
     shell.run(Command::Do(Action::ToggleMarkdown));
     frame(&mut view, &mut shell);
     assert!(shell.hits.rect_of(&Hit::Code(pane)).is_some());
+    // A preview beside the file leaves the file's own tab as it was.
+    shell.run(Command::Do(Action::MarkdownPreviewToSide));
+    frame(&mut view, &mut shell);
+    assert!(shell.reading() && shell.reading_view(pane).is_none());
+    assert!(shell.hits.rect_of(&Hit::Code(pane)).is_some());
+    shot(&view, "markdown-beside");
+    let beside = shell.workspace.active_pane();
+    // The two scroll together, whichever is moved.
+    let read = super::preview::Place::View(shell.workspace.active().unwrap());
+    shell.workspace.core.set_scroll(pane, 0.0, 600.0);
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    let reader = shell.workspace.view(shell.workspace.active().unwrap()).unwrap().reader;
+    assert!(reader.source_byte > 100, "the preview followed the source: {reader:?}");
+    shell.reading_wheel(read, 0.0, 0.0, 0.0, -100.0);
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.workspace.scroll(pane).1, 0.0, "the source followed the preview");
+    shell.run(Command::Do(Action::ToggleMarkdown));
+    shell.workspace.core.activate_pane(pane);
+    frame(&mut view, &mut shell);
+    assert!(shell.reading_view(beside).is_none());
 
     shell.open_path(picture, OpenMode::Permanent);
     frame(&mut view, &mut shell);
@@ -3449,7 +3492,20 @@ fn an_extension_captures_typing_and_writes_text_and_selections() {
     let file = shell.workspace.active_document().unwrap();
     let text = |shell: &Shell| shell.workspace.active_editor().unwrap().buffer().text().to_owned();
 
+    // A clipboard chord a rule gives the extension is its key, not a paste;
+    // one it leaves alone still pastes.
+    let claim = |shell: &mut Shell, key| {
+        loog_render::App::claims_chord(shell, Key::Char(key), Modifiers { ctrl: true, ..Default::default() })
+    };
+    let rules = r#"{"rules":[{"scope":"input_mode","when":"input_mode.owner == 'a.b'","bind":{"ctrl+v":{"do":"extension.key","with":"a.b.chord"}}}]}"#;
+    let layer = crate::features::keys::load::load_contributed(rules, "a.b.layer", "A", &crate::features::keys::focus_path::VOCABULARY).unwrap();
+    assert!(layer.problems.is_empty(), "{:?}", layer.problems);
+    crate::features::keys::active::set_contributed(vec![layer.layer]);
+    assert!(!claim(&mut shell, 'V'), "outside the mode Ctrl+V pastes");
     shell.input_mode = Some(("a.b".into(), "normal".into()));
+    assert!(claim(&mut shell, 'V'));
+    assert!(!claim(&mut shell, 'C'));
+    crate::features::keys::active::set_contributed(Vec::new());
     shell.input_capture = Some("a.b.keys".into());
     shell.event(Event::Text('j'));
     chord(&mut shell, Key::Enter, false, false);
@@ -4005,6 +4061,18 @@ fn words_are_offered_without_a_server_and_a_bracket_brings_the_parameters() {
     assert_eq!(shell.offered_completion().as_deref(), Some("alphabet"));
     chord(&mut shell, Key::Tab, false, false);
     assert_eq!(shell.workspace.editor(pane).unwrap().buffer().text(), "alphabet\nalphabet");
+
+    // A row of the list is picked by pressing it, and nothing under it answers.
+    for c in "\nalp".chars() {
+        shell.event(Event::Text(c));
+    }
+    frame(&mut view, &mut shell);
+    let row = shell.hits.rect_of(&Hit::PickRow(0)).expect("the list is shown");
+    let (x, y) = row.center();
+    assert!(!shell.controls.ui.covers(x, y), "what is under the list still takes the pointer");
+    shell.event(Event::PointerDown { x, y, button: Button::Primary, mods: Modifiers::default(), clicks: 1 });
+    shell.event(Event::PointerUp { x, y, button: Button::Primary });
+    assert_eq!(shell.workspace.editor(pane).unwrap().buffer().text(), "alphabet\nalphabet\nalphabet");
 
     let main = folder.0.join("src/main.rs");
     let services = crate::ui::services::Services::offline();

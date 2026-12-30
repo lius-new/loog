@@ -573,6 +573,34 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_line_is_as_thick_wherever_it_lies_at_any_scale() {
+        use crate::{Canvas, Color, FrameInfo};
+        struct Lines;
+        impl crate::App for Lines {
+            fn event(&mut self, _: Event) -> bool {
+                false
+            }
+            fn draw(&mut self, c: &mut Canvas<'_>, _: &FrameInfo<'_>) {
+                for y in 0..40 {
+                    c.fill(Rect::new(0.0, y as f32 * 3.0, 100.0, 1.0), Color::WHITE);
+                }
+                // The last row of a clipped box stays inside it.
+                c.clip(Rect::new(0.0, 0.0, 100.0, 103.0), |c| c.fill(Rect::new(0.0, 102.0, 100.0, 1.0), Color::WHITE));
+            }
+        }
+        for (scale, pixels) in [(0.8, 1), (1.0, 1), (1.25, 1), (1.5, 2), (2.0, 2)] {
+            let view = Viewport { width: 400, height: 400, scale };
+            let mut engine = Engine::new(false);
+            engine.build(&mut Lines, &mut Fixed, &view, 0.0, "test");
+            let lines: Vec<[i16; 4]> = engine.list.instances.iter().filter(|i| i.rect[2] > 0).map(|i| i.rect).collect();
+            assert!(lines.iter().all(|r| r[3] == pixels * 4), "at {scale}: {lines:?}");
+            if scale == 0.8 {
+                assert_eq!(lines.last().unwrap()[1], 81 * 4);
+            }
+        }
+    }
+
     fn instance(kind: u16, image: u32) -> Instance {
         Instance {
             rect: [0, 0, 4, 4],

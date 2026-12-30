@@ -71,6 +71,13 @@ pub trait App {
         false
     }
 
+    /// Whether one of the clipboard's key combinations is bound to something
+    /// else where the keys are now. It then arrives as [`Event::Key`], and
+    /// nothing is copied or pasted.
+    fn claims_chord(&mut self, _key: Key, _mods: Modifiers) -> bool {
+        false
+    }
+
     /// The user asked to copy (Ctrl+C), or with `cut` to cut (Ctrl+X). Return
     /// what goes on the clipboard, having removed it if cutting. With `None`
     /// the key press arrives as [`Event::Key`] instead.

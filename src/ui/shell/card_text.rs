@@ -41,6 +41,16 @@ impl Said {
         self.segments.push(Segment { at, bytes: start..self.text.len(), edges });
     }
 
+    /// Takes in a row whose characters' left edges, then its right edge, are
+    /// `edges`; none for what was not drawn.
+    pub(super) fn push_edges(&mut self, at: Rect, piece: &str, edges: Vec<f32>) {
+        let start = self.text.len();
+        self.text.push_str(piece);
+        let offsets = piece.char_indices().map(|(index, _)| index).chain(std::iter::once(piece.len()));
+        let edges = offsets.zip(edges).map(|(index, x)| (start + index, x)).collect();
+        self.segments.push(Segment { at, bytes: start..self.text.len(), edges });
+    }
+
     /// Ends a line of the text, once.
     pub(super) fn line(&mut self) {
         if !self.text.is_empty() && !self.text.ends_with('\n') {
