@@ -10,7 +10,7 @@ use loog_ui::thread::tree_rows_guided;
 use super::sticky::guides_pointed;
 use loog_ui::surfaces::{hover_panel, tab_strip_with};
 use crate::ui::code::Code;
-use loog_ui::display::{folding_within, scroll_bar};
+use loog_ui::display::{folding_within, scroll_bar_over};
 use loog_ui::effects::ScrollFade;
 use loog_ui::overlay::Side as PanelSide;
 use loog_ui::surfaces::{docked, Docked};
@@ -829,9 +829,9 @@ impl Shell {
         let block = self.active_block(pane);
         self.draw_rulers(canvas, pane, area, &map, content, &marks, &underlines, block);
         let name = loog_ui::core::id(&format!("bar code {pane:?}"));
-        let next = scroll_bar(canvas, &mut self.controls.ui, name, area, content, view.scroll.1, false);
+        let next = scroll_bar_over(canvas, &mut self.controls.ui, name, area, content, view.scroll.1, false);
         let name = loog_ui::core::id(&format!("bar code across {pane:?}"));
-        let along = scroll_bar(canvas, &mut self.controls.ui, name, text_area, text_area.w + across, view.scroll.0, true);
+        let along = scroll_bar_over(canvas, &mut self.controls.ui, name, text_area, text_area.w + across, view.scroll.0, true);
         if next != view.scroll.1 || along != view.scroll.0 {
             self.scroll_pane(pane, along, next);
         }

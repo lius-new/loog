@@ -5,7 +5,6 @@ use crate::kit::{hot, row_fill, Mark};
 use crate::core::{part, Behaviour, Id, Node, Ui};
 use crate::forms::{self, button, ButtonStyle, Size, Tick, Variant};
 use crate::effects::ScrollFade;
-use crate::theme::Theme;
 use crate::icons::Icon;
 use crate::kit::*;
 use crate::kit::chevron as chevron_at;
@@ -1334,7 +1333,7 @@ pub fn scroll_area_faded(
         node.forward = Some(id);
         let look = ui.add(node);
         let held = look.glow.max(look.down);
-        c.opacity(shown, |c| paint_thumb(c, &t, thumb, across, held));
+        c.opacity(shown, |c| paint_thumb(c, t.border.mix(t.muted_foreground, held), thumb, across, held));
     }
 }
 
@@ -1374,13 +1373,13 @@ fn thumb_of(view: Rect, length: f32, offset: f32, across: bool) -> Rect {
 }
 
 /// The thumb, thicker and darker while the pointer has it.
-fn paint_thumb(c: &mut Canvas<'_>, t: &Theme, thumb: Rect, across: bool, held: f32) {
+fn paint_thumb(c: &mut Canvas<'_>, fill: Color, thumb: Rect, across: bool, held: f32) {
     let wide = if across {
         Rect::new(thumb.x, thumb.y - held, thumb.w, thumb.h + held)
     } else {
         Rect::new(thumb.x - held, thumb.y, thumb.w + held, thumb.h)
     };
-    c.round(wide, 3.0, t.border.mix(t.muted_foreground, held));
+    c.round(wide, 3.0, fill);
 }
 
 /// The bar of a view whose owner keeps the offset, looking as that of
@@ -1399,6 +1398,26 @@ pub fn scroll_bar(
     offset: f32,
     across: bool,
 ) -> f32 {
+    bar(c, ui, id, view, length, offset, across, false)
+}
+
+/// [`scroll_bar`] for a view that marks its edge, as an editor does: the thumb
+/// is seen through, so what lies under it can still be made out.
+#[allow(clippy::too_many_arguments)]
+pub fn scroll_bar_over(
+    c: &mut Canvas<'_>,
+    ui: &mut Ui,
+    id: Id,
+    view: Rect,
+    length: f32,
+    offset: f32,
+    across: bool,
+) -> f32 {
+    bar(c, ui, id, view, length, offset, across, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bar(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, view: Rect, length: f32, offset: f32, across: bool, over: bool) -> f32 {
     let t = ui.theme;
     let extent = if across { view.w } else { view.h };
     if extent <= 0.0 || length <= extent + 0.5 {
@@ -1435,7 +1454,12 @@ pub fn scroll_bar(
     let shown = bar_shown(ui, id, view);
     let held = look.glow.max(look.down);
     let thumb = thumb_of(view, length, next, across);
-    c.opacity(shown, |c| paint_thumb(c, &t, thumb, across, held));
+    let fill = if over {
+        t.muted_foreground.fade(0.3 + (0.15 * look.glow).max(0.3 * look.down))
+    } else {
+        t.border.mix(t.muted_foreground, held)
+    };
+    c.opacity(shown, |c| paint_thumb(c, fill, thumb, across, held));
     // What lies under the bar was drawn where it was: draw it again.
     if (next - offset).abs() > 0.01 {
         c.animate();

@@ -17,7 +17,7 @@ use crate::features::git::{ChangeEntry, ChangeGroup, DiffRequest, DiffTarget};
 use crate::features::git::LineChange;
 use crate::features::localization::{tr, tr_with};
 use loog_render::{Key, Modifiers};
-use loog_ui::display::{folding_between, scroll_bar};
+use loog_ui::display::{folding_between, scroll_bar_over};
 use loog_ui::motion::{channel, HOVER, MOVE, PRESS};
 use loog_ui::forms::{icon_button, Variant};
 use loog_ui::kit::disclosure_of;
@@ -658,7 +658,7 @@ impl Shell {
         for (name, lane) in lanes {
             let view = Rect::new(lane.x, body.y, lane.w, body.h - corner);
             let name = loog_ui::core::id(&format!("{name} {pane:?}"));
-            let next = scroll_bar(canvas, &mut self.controls.ui, name, view, content, scroll, false);
+            let next = scroll_bar_over(canvas, &mut self.controls.ui, name, view, content, scroll, false);
             if next != scroll {
                 self.diff_view(tab.view).scroll = next;
             }
@@ -667,7 +667,7 @@ impl Shell {
             let left = if plan.split { body.x } else { spots[0].numbers.x + spots[0].numbers.w + MARKER_W };
             let view = Rect::new(left, body.y, body.x + body.w - left - SCROLL_W, body.h);
             let name = loog_ui::core::id(&format!("bar diff across {pane:?}"));
-            let next = scroll_bar(canvas, &mut self.controls.ui, name, view, view.w + past, across, true);
+            let next = scroll_bar_over(canvas, &mut self.controls.ui, name, view, view.w + past, across, true);
             if next != across {
                 self.diff_view(tab.view).scroll_x = next;
             }
