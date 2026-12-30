@@ -7,6 +7,7 @@ use crate::features::git::commit_selection::{CommitChoice, CommitSelection, Comm
 use crate::features::git::diff_document::DiffDocument;
 use crate::features::git::diff_selection::DiffSelection;
 use crate::features::git::operation::{operation_text, OperationText};
+use crate::features::git::types::comparable_path;
 use crate::features::git::{
     PollTarget,
     ChangeEntry, ChangeGroup, DiffRequest, GitResult, GitStoreSnapshot, HeadState,
@@ -21,14 +22,49 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const INTERVAL: Duration = Duration::from_secs(2);
+/// How often everything is read without anything having been reported.
+const INTERVAL: Duration = Duration::from_secs(10);
+
+/// What a repository's part of the panel is left as while another is shown.
+#[derive(Default)]
+struct Panel {
+    message: Field,
+    amend: bool,
+    choices: CommitSelection,
+    picked: BTreeSet<PathBuf>,
+    anchor: Option<PathBuf>,
+    selected: Option<PathBuf>,
+    scroll: f32,
+    closed: BTreeSet<PathBuf>,
+    shut: bool,
+    error: Option<String>,
+}
+
+/// Changes left out of the list while a command takes them away, so that the
+/// press is answered at once. What a scan then finds replaces this.
+struct Hidden {
+    root: PathBuf,
+    /// The commit that was checked out when the command started.
+    head: Option<String>,
+    /// `None` is every change.
+    paths: Option<BTreeSet<PathBuf>>,
+    /// The scan that has seen the command's end.
+    until: Option<u64>,
+}
+
+impl Hidden {
+    fn holds(&self, path: &Path) -> bool {
+        self.paths.as_ref().is_none_or(|paths| paths.contains(path))
+    }
+}
 
 /// What other threads have to say since the last look.
 #[derive(Default)]
 struct Inbox {
     status: Option<GitResult<GitStoreSnapshot>>,
-    /// How a command ended: what to say, or why it failed.
-    done: Option<Result<String, String>>,
+    /// How a command ended: what to say, or why it failed, and the writes
+    /// counted once it had.
+    done: Option<(Result<String, String>, u64)>,
     diffs: Vec<ReadDiff>,
     /// The message of a commit that was just undone.
     undone: Option<String>,
@@ -43,6 +79,19 @@ pub(crate) struct Git {
     pub(crate) snapshot: Option<GitStoreSnapshot>,
     /// A snapshot has come that the open diffs have not been compared with.
     pub(crate) fresh: bool,
+    /// The root of the repository shown, as the snapshot spells it.
+    current: Option<PathBuf>,
+    /// What each of the other repositories was left as.
+    kept: HashMap<PathBuf, Panel>,
+    /// The tab the shown repository last followed, and its repository.
+    pub(crate) followed_front: Option<(ViewId, Option<PathBuf>)>,
+    /// The changes a command is taking away.
+    hidden: Option<Hidden>,
+    /// The repository of the running command.
+    running: Option<PathBuf>,
+    /// The list of repositories is folded down to the shown one.
+    pub(crate) repos_shut: bool,
+    pub(crate) repos_scroll: f32,
     pub(crate) entries: Vec<ChangeEntry>,
     /// The next commit replaces the last one.
     pub(crate) amend: bool,
@@ -97,6 +146,13 @@ impl Default for Git {
     fn default() -> Self {
         Self {
             fresh: false,
+            current: None,
+            kept: HashMap::new(),
+            followed_front: None,
+            hidden: None,
+            running: None,
+            repos_shut: false,
+            repos_scroll: 0.0,
             control: PollControl::default(),
             followed: PollTarget::default(),
             polling: None,
@@ -226,37 +282,147 @@ pub(crate) struct Turning {
 
 
 impl Git {
-    /// Watches the repositories under `root`.
-    pub(crate) fn watch(&mut self, root: PathBuf, waker: Option<Waker>) {
-        let inbox = self.inbox.clone();
-        self.control = PollControl::default();
-        self.snapshot = None;
-        self.entries.clear();
-        self.amend = false;
-        self.choices.clear();
-        self.picked.clear();
-        self.closed.clear();
-        self.polling = Some(git::start_polling(
-            vec![root],
-            self.control.clone(),
-            INTERVAL,
-            move |_, result| {
-                inbox.lock().unwrap().status = Some(result);
-                if let Some(waker) = &waker {
-                    waker.wake();
-                }
-            },
-        ));
-    }
-
-    /// The file being edited, whose changed lines are read with the status.
-    pub(crate) fn follow_file(&mut self, active_path: Option<PathBuf>) {
-        self.followed.active_path = active_path;
+    /// Watches the repositories of the workspace's folders. Those that stay
+    /// keep what was read and what was written in them.
+    pub(crate) fn watch(&mut self, roots: Vec<PathBuf>, waker: Option<Waker>) {
+        if roots.is_empty() {
+            return self.forget();
+        }
+        self.followed.roots = roots;
         self.control.set_target(self.followed.clone());
+        if self.polling.is_some() {
+            return;
+        }
+        let inbox = self.inbox.clone();
+        self.polling = Some(git::start_polling(self.control.clone(), INTERVAL, move |result| {
+            inbox.lock().unwrap().status = Some(result);
+            if let Some(waker) = &waker {
+                waker.wake();
+            }
+        }));
     }
 
+    /// Drops everything about repositories, keeping how they are looked at.
+    fn forget(&mut self) {
+        let (tree, split, link, ratio, signoff) = (self.tree, self.split, self.link, self.ratio, self.signoff);
+        *self = Self { tree, split, link, ratio, signoff, ..Self::default() };
+    }
+
+    /// The files on screen, whose text is compared with what was committed.
+    pub(crate) fn follow_open(&mut self, open: Vec<PathBuf>) {
+        if self.followed.open != open {
+            self.followed.open = open;
+            self.control.set_target(self.followed.clone());
+        }
+    }
+
+    /// The repository that is shown.
     pub(crate) fn repository(&self) -> Option<&RepositorySnapshot> {
-        self.snapshot.as_ref()?.active()
+        let snapshot = self.snapshot.as_ref()?;
+        self.current
+            .as_deref()
+            .and_then(|root| snapshot.repositories.values().find(|repository| repository.worktree_root == root))
+            .or_else(|| self.repositories().into_iter().next())
+    }
+
+    /// Every repository, in the order of the folders that hold them.
+    pub(crate) fn repositories(&self) -> Vec<&RepositorySnapshot> {
+        let Some(snapshot) = &self.snapshot else { return Vec::new() };
+        let mut all: Vec<&RepositorySnapshot> = snapshot.repositories.values().collect();
+        let folder = |repository: &RepositorySnapshot| {
+            let root = comparable_path(&repository.worktree_root);
+            self.followed.roots.iter().position(|folder| {
+                let folder = comparable_path(folder);
+                root.starts_with(&folder) || folder.starts_with(&root)
+            })
+        };
+        all.sort_by_key(|repository| (folder(repository), repository.worktree_root.clone()));
+        all
+    }
+
+    /// The root of the repository holding `path`, the innermost where they nest.
+    pub(crate) fn root_of(&self, path: &Path) -> Option<PathBuf> {
+        Some(self.snapshot.as_ref()?.repository_for_path(path)?.worktree_root.clone())
+    }
+
+    /// Shows the repository at `root`, putting away what belongs to the one
+    /// shown before. Returns whether another one is shown now.
+    pub(crate) fn choose(&mut self, root: &Path) -> bool {
+        let wanted = comparable_path(root);
+        let found = self
+            .repositories()
+            .into_iter()
+            .find(|repository| comparable_path(&repository.worktree_root) == wanted)
+            .map(|repository| repository.worktree_root.clone());
+        let Some(root) = found else { return false };
+        if self.current.as_ref() == Some(&root) {
+            return false;
+        }
+        if let Some(before) = self.current.take() {
+            let panel = Panel {
+                message: std::mem::take(&mut self.message),
+                amend: std::mem::take(&mut self.amend),
+                choices: std::mem::take(&mut self.choices),
+                picked: std::mem::take(&mut self.picked),
+                anchor: self.anchor.take(),
+                selected: self.selected.and_then(|at| self.entries.get(at)).map(|entry| entry.request.path.clone()),
+                scroll: std::mem::take(&mut self.scroll),
+                closed: std::mem::take(&mut self.closed),
+                shut: std::mem::take(&mut self.shut),
+                error: self.error.take(),
+            };
+            self.kept.insert(before, panel);
+        }
+        let panel = self.kept.remove(&root).unwrap_or_default();
+        self.message = panel.message;
+        (self.amend, self.choices, self.picked, self.anchor) = (panel.amend, panel.choices, panel.picked, panel.anchor);
+        (self.scroll, self.closed, self.shut, self.error) = (panel.scroll, panel.closed, panel.shut, panel.error);
+        self.current = Some(root);
+        (self.turning, self.selected) = (None, None);
+        self.rows.clear();
+        self.list(panel.selected);
+        true
+    }
+
+    /// What the next commit of the repository at `root` takes.
+    pub(crate) fn choices_of(&self, root: &Path) -> Option<&CommitSelection> {
+        let wanted = comparable_path(root);
+        if self.repository().is_some_and(|shown| comparable_path(&shown.worktree_root) == wanted) {
+            return Some(&self.choices);
+        }
+        self.kept.iter().find(|(held, _)| comparable_path(held) == wanted).map(|(_, panel)| &panel.choices)
+    }
+
+    /// Lists the changes of the shown repository, with `selected` marked.
+    fn list(&mut self, selected: Option<PathBuf>) {
+        let hidden = self.hidden.as_ref();
+        let shown = self.repository();
+        let mut listed = shown.map_or_else(Vec::new, entries);
+        if let Some(hidden) = hidden.filter(|hidden| shown.is_some_and(|shown| shown.worktree_root == hidden.root)) {
+            listed.retain(|entry| !hidden.holds(&entry.request.path));
+        }
+        self.entries = listed;
+        self.selected = selected.and_then(|path| self.entries.iter().position(|e| e.request.path == path));
+        let paths: BTreeSet<&Path> = self.entries.iter().map(|e| e.request.path.as_path()).collect();
+        self.picked.retain(|path| paths.contains(path.as_path()));
+    }
+
+    fn selected_path(&self) -> Option<PathBuf> {
+        Some(self.entries.get(self.selected?)?.request.path.clone())
+    }
+
+    /// Takes `paths`, or with `None` every change, out of the list while the
+    /// command just started is taking them.
+    pub(crate) fn hide(&mut self, paths: Option<BTreeSet<PathBuf>>) {
+        let Some(repository) = self.repository() else { return };
+        let (root, head) = (repository.worktree_root.clone(), repository.head_oid.clone());
+        self.hidden = Some(Hidden { root, head, paths, until: None });
+        let selected = self.selected_path();
+        self.list(selected);
+    }
+
+    pub(crate) fn set_paused(&self, paused: bool) {
+        self.control.set_paused(paused);
     }
 
     /// Takes in what arrived; returns what a finished command has to say.
@@ -266,43 +432,93 @@ impl Git {
             (inbox.status.take(), inbox.done.take(), inbox.undone.take())
         };
         if let Some(message) = undone {
-            if self.message.text().is_empty() {
-                self.message.set(&message);
+            let field = match &self.running {
+                Some(root) if self.current.as_ref() != Some(root) => &mut self.kept.entry(root.clone()).or_default().message,
+                _ => &mut self.message,
+            };
+            if field.text().is_empty() {
+                field.set(&message);
             }
         }
         match status {
             Some(Ok(snapshot)) => {
+                let selected = self.selected_path();
+                // What a command hid is shown as it is once a scan has seen
+                // the command's end, or the commit it made.
+                let seen = self.hidden.as_ref().is_some_and(|hidden| {
+                    hidden.until.is_some_and(|until| snapshot.writes >= until)
+                        || snapshot
+                            .repositories
+                            .values()
+                            .any(|r| r.worktree_root == hidden.root && r.head_oid != hidden.head)
+                });
+                if seen {
+                    self.hidden = None;
+                }
                 self.snapshot = Some(snapshot);
                 self.fresh = true;
-                let previous = self.selected.and_then(|at| self.entries.get(at));
-                let kept = previous.map(|entry| entry.request.path.clone());
-                self.entries = self.repository().map_or_else(Vec::new, entries);
-                self.selected = kept.and_then(|path| self.entries.iter().position(|e| e.request.path == path));
-                let listed: BTreeSet<&Path> = self.entries.iter().map(|e| e.request.path.as_path()).collect();
-                self.picked.retain(|path| listed.contains(path.as_path()));
                 self.error = None;
+                let shown = self.repository().map(|repository| repository.worktree_root.clone());
+                match (&shown, &self.current) {
+                    // The first scan, or the shown repository has gone.
+                    (Some(root), current) if current.as_ref() != Some(root) => {
+                        let root = root.clone();
+                        self.current = None;
+                        self.choose(&root);
+                    }
+                    _ => self.list(selected),
+                }
             }
             Some(Err(error)) => self.error = Some(error.user_message()),
             None => {}
         }
-        let done = done?;
+        let (done, writes) = done?;
         self.finished += 1;
         self.busy = false;
         let committing = std::mem::take(&mut self.committing);
+        let elsewhere = self.running.take().filter(|root| self.current.as_ref() != Some(root));
         match done {
             Ok(message) => {
                 self.syncing = None;
-                if committing {
-                    self.message.set("");
-                    self.amend = false;
-                    self.choices.clear();
+                if let Some(hidden) = &mut self.hidden {
+                    hidden.until = Some(writes);
                 }
-                self.error = None;
+                // The scan of its end may already be in.
+                if self.snapshot.as_ref().is_some_and(|snapshot| snapshot.writes >= writes) && self.hidden.take().is_some() {
+                    let selected = self.selected_path();
+                    self.list(selected);
+                }
+                match elsewhere.and_then(|root| self.kept.get_mut(&root)) {
+                    Some(panel) => {
+                        if committing {
+                            panel.message.set("");
+                            panel.amend = false;
+                            panel.choices.clear();
+                        }
+                        panel.error = None;
+                    }
+                    None => {
+                        if committing {
+                            self.message.set("");
+                            self.amend = false;
+                            self.choices.clear();
+                        }
+                        self.error = None;
+                    }
+                }
                 Some(message)
             }
             Err(error) => {
+                // What was to be taken away is still there.
+                if self.hidden.take().is_some() {
+                    let selected = self.selected_path();
+                    self.list(selected);
+                }
                 self.failure = Some(error.clone());
-                self.error = Some(error);
+                match elsewhere {
+                    Some(root) => self.kept.entry(root).or_default().error = Some(error),
+                    None => self.error = Some(error),
+                }
                 None
             }
         }
@@ -414,6 +630,7 @@ impl Git {
             HeadState::Branch(name) => Some(name.clone()),
             _ => None,
         };
+        let whole: BTreeSet<PathBuf> = targets.whole.iter().cloned().collect();
         let started = self.run_saying(waker, move |backend, root| {
             backend.commit_selection(root, &targets.whole, &targets.blocks, &message, amend, signoff)?;
             if !push {
@@ -436,6 +653,9 @@ impl Git {
             })
         });
         self.committing = started;
+        if started {
+            self.hide(Some(whole));
+        }
     }
 
     /// Takes back the last commit, keeping its changes, and its message.
@@ -476,14 +696,16 @@ impl Git {
         }
         self.busy = true;
         self.error = None;
+        self.running = Some(root.clone());
         let inbox = self.inbox.clone();
         let control = self.control.clone();
+        control.begin_write();
         std::thread::spawn(move || {
             let result = git::service()
                 .and_then(|service| service.write(&root, |backend| command(backend, &root)))
                 .map_err(|error| error.user_message());
-            inbox.lock().unwrap().done = Some(result);
-            control.request_refresh();
+            let writes = control.end_write();
+            inbox.lock().unwrap().done = Some((result, writes));
             if let Some(waker) = waker {
                 waker.wake();
             }

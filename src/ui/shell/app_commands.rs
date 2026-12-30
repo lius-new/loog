@@ -140,6 +140,7 @@ impl Shell {
             A::GitPull => self.git_sync(Sync::Pull),
             A::GitPush => self.git_sync(Sync::Push),
             A::GitSwitchBranch => self.open_branches(),
+            A::GitSwitchRepository => self.open_repositories(),
             A::GitStash => self.git_act(GitAct::StashAll),
             A::GitUndoCommit => self.git_act(GitAct::Undo),
             A::GitToggleAmend => self.git_act(GitAct::ToggleAmend),
@@ -384,6 +385,12 @@ impl Shell {
     }
 
     fn on_change(&mut self, action: Action) {
+        // Away from the list, the file in front says which repository is meant.
+        if self.focus != Focus::Commit
+            && let Some(root) = self.workspace.active_path().and_then(|path| self.git.root_of(path))
+        {
+            self.choose_repository(&root);
+        }
         let Some(at) = self.current_change() else {
             self.tell(Severity::Info, tr("The current file has no changes"));
             return;

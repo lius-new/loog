@@ -151,6 +151,15 @@ impl History {
         self.key = None;
     }
 
+    /// Lets go of what was picked and read in a repository that is no longer
+    /// the one shown.
+    pub(crate) fn leave(&mut self) {
+        self.forget();
+        (self.revision, self.selected, self.detail, self.error) = (None, None, None, None);
+        (self.commits, self.rows, self.refs) = Default::default();
+        (self.scroll, self.nav_scroll, self.detail_scroll, self.summary_scroll) = (0.0, 0.0, 0.0, 0.0);
+    }
+
     fn take(&mut self) {
         let (page, detail) = {
             let mut inbox = self.inbox.lock().unwrap();
@@ -353,7 +362,8 @@ impl Shell {
         let path = self.history_file().filter(|_| self.history.file_scope);
         self.history.path = path.clone();
         let key = format!(
-            "{root:?} {path:?} {head} {} {} {} {}",
+            "{root:?} {path:?} {head} {:?} {} {} {} {}",
+            repository.head_oid,
             repository.ahead,
             repository.behind,
             repository.files.len(),

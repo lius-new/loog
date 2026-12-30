@@ -334,7 +334,7 @@ impl Shell {
 
         // With a folder open the button carries its initial on a tile; without
         // one the application takes the folder's place.
-        let folder = self.explorer.root().map(file_name);
+        let folder = self.folder_in_front().as_deref().map(file_name);
         let name = folder.clone().unwrap_or_else(|| "Loog".into());
         let lead = if folder.is_some() { 3.0 + 18.0 } else { 5.0 + 24.0 };
         let wide = canvas.font(Font::BOLD, |canvas| canvas.text_width(UI_SIZE, &name));
@@ -412,7 +412,7 @@ impl Shell {
     fn draw_path(&mut self, canvas: &mut Canvas<'_>, x: f32, limit: f32) {
         self.follow_document();
         let Some(path) = self.path_in_front() else { return };
-        let root = self.explorer.root().map(plain_path);
+        let root = self.folder_in_front().as_deref().map(plain_path);
         let shown = root.as_deref().and_then(|root| path.strip_prefix(root).ok()).unwrap_or(&path);
         // The separator after a drive is not a folder of its own.
         let parts: Vec<String> = shown
@@ -450,6 +450,13 @@ impl Shell {
             };
             self.hits.push(place, hit);
         }
+    }
+
+    /// The folder of the workspace that what is in front belongs to; a tab
+    /// that is no file leaves it with the shown repository.
+    pub(super) fn folder_in_front(&self) -> Option<PathBuf> {
+        let at = self.path_in_front().or_else(|| self.git.repository().map(|r| plain_path(&r.worktree_root)));
+        at.and_then(|path| self.explorer.root_of(&path)).or_else(|| self.explorer.root()).map(Path::to_path_buf)
     }
 
     /// The path the title bar names. A diff's comes from the repository, in
@@ -508,21 +515,15 @@ impl Shell {
         let list = Rect::new(area.x, top.y + ROW_H, width, (tree.h - ROW_H - 2.0).max(0.0));
         self.follow_active_file(list.h);
         let active = self.workspace.active_path().map(Path::to_path_buf);
-        let changes = self.git.repository().cloned();
-        // The repository's root comes back in Windows' verbatim form, which the
-        // tree's paths are not in.
-        let top_of_changes = changes.as_ref().map(|repository| {
-            let path = repository.worktree_root.to_string_lossy();
-            PathBuf::from(path.strip_prefix(r"\\?\").unwrap_or(&path))
-        });
-        // What the repository says of each row that shows.
+        let changes = self.git.snapshot.clone();
+        // What its repository says of each row that shows.
         let change_of = |row: &crate::ui::explorer::Row| {
-            let repository = changes.as_ref()?;
-            let path = row.path.strip_prefix(top_of_changes.as_ref()?).ok()?;
+            let repository = changes.as_ref()?.repository_for_path(&row.path)?;
+            let path = repository.relative_path(&row.path)?;
             if row.is_dir {
-                return repository.files.keys().any(|file| file.starts_with(path)).then_some(("", c().warning));
+                return repository.files.keys().any(|file| file.starts_with(&path)).then_some(("", c().warning));
             }
-            let state = repository.files.get(path)?;
+            let state = repository.files.get(&path)?;
             let kind = if state.worktree == ChangeKind::Unmodified { state.index } else { state.worktree };
             Some(match kind {
                 ChangeKind::Unmodified => return None,
@@ -755,7 +756,6 @@ impl Shell {
             }
         };
         let underlines = self.underlines(pane);
-        self.git.follow_file(self.workspace.active_path().map(Path::to_path_buf));
         self.mark_git(pane);
         self.code.conflicts = self.conflicts_of(pane);
         self.light_change_bars(pane, area, &map, view.scroll.1, &headers);

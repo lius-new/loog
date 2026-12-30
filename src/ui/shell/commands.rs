@@ -465,6 +465,7 @@ impl Shell {
                 (self.focus, self.reach.at, self.follow) = (Focus::Text, None, true);
             }
             Choice::Branch { name, remote } => self.switch_branch(name, remote),
+            Choice::Repository(root) => self.choose_repository(&root),
             Choice::Location(path, span) => self.jump(path, move |text| span.bytes(text)),
             Choice::Path(path, range) => {
                 self.jump(path, move |text| range.start.min(text.len())..range.end.min(text.len()))

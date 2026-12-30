@@ -327,7 +327,7 @@ impl GitBackend for CliGitBackend {
         // Like VS Code and Zed, list every untracked file rather than one entry
         // per untracked directory, so each file can be opened, staged or
         // discarded on its own. Ignored directories still stay collapsed.
-        self.status_with_untracked(repository, id, generation, "all")
+        self.status_with_untracked(repository, id, generation, "all", None)
     }
 
     fn status_fast(
@@ -338,7 +338,7 @@ impl GitBackend for CliGitBackend {
     ) -> GitResult<RepositorySnapshot> {
         // The first paint should not wait for an untracked-file traversal.
         // A detailed refresh follows immediately on the same worker.
-        self.status_with_untracked(repository, id, generation, "no")
+        self.status_with_untracked(repository, id, generation, "no", None)
     }
 
     fn clone_repository(
@@ -382,12 +382,35 @@ impl GitBackend for CliGitBackend {
 }
 
 impl CliGitBackend {
+    /// The status of a repository, taking the tags, worktrees and stashes of
+    /// `keep` where it is given: they only change with Git's own directory.
+    pub(super) fn status_keeping(
+        &self,
+        repository: &DiscoveredRepository,
+        id: RepositoryId,
+        generation: u64,
+        keep: Option<&RepositorySnapshot>,
+    ) -> GitResult<RepositorySnapshot> {
+        self.status_with_untracked(repository, id, generation, "all", keep)
+    }
+
+    /// What `HEAD` holds of `path`, converted as a checkout would.
+    pub(super) fn head_content(&self, repository: &Path, path: &Path) -> GitResult<Vec<u8>> {
+        let object = format!("HEAD:{}", path.to_string_lossy().replace('\\', "/"));
+        let command = GitCommand::new()
+            .cwd(repository)
+            .args(["cat-file", "--filters", &object])
+            .read_only();
+        Ok(self.runner.run(command)?.stdout)
+    }
+
     fn status_with_untracked(
         &self,
         repository: &DiscoveredRepository,
         id: RepositoryId,
         generation: u64,
         untracked: &str,
+        keep: Option<&RepositorySnapshot>,
     ) -> GitResult<RepositorySnapshot> {
         let mut args = vec![
             OsString::from("status"),
@@ -401,29 +424,38 @@ impl CliGitBackend {
         if untracked != "no" {
             args.push(OsString::from("--ignored=matching"));
         }
-        let output = self.runner.run(
-            GitCommand::new()
-                .cwd(&repository.worktree_root)
-                .args(args)
-                .read_only(),
-        )?;
-        let mut parsed = parse_porcelain_v2(&output.stdout)?;
+        let status = GitCommand::new()
+            .cwd(&repository.worktree_root)
+            .args(args)
+            .read_only();
+        let root = &repository.worktree_root;
         // Keep the fast first paint process-free beyond status itself. The
         // detailed refresh enriches visible rows with real line statistics.
-        if untracked != "no" {
-            if let Ok(index_stats) = self.diff_stats(&repository.worktree_root, true) {
-                for (path, stat) in index_stats {
-                    if let Some(file) = parsed.files.get_mut(&path) {
-                        file.index_stat = Some(stat);
-                    }
-                }
+        let full = untracked != "no";
+        let refs = full && keep.is_none();
+        // None of these depends on another, so they run side by side.
+        let (output, index_stats, worktree_stats, tags, worktrees) = std::thread::scope(|scope| {
+            let index = full.then(|| scope.spawn(|| self.diff_stats(root, true)));
+            let worktree = full.then(|| scope.spawn(|| self.diff_stats(root, false)));
+            let tags = refs.then(|| scope.spawn(|| self.tags(root)));
+            let worktrees = refs.then(|| scope.spawn(|| self.worktrees(root)));
+            (
+                self.runner.run(status),
+                index.map(|read| read.join().expect("index stats")),
+                worktree.map(|read| read.join().expect("worktree stats")),
+                tags.map(|read| read.join().expect("tags")),
+                worktrees.map(|read| read.join().expect("worktrees")),
+            )
+        });
+        let mut parsed = parse_porcelain_v2(&output?.stdout)?;
+        for (path, stat) in index_stats.and_then(Result::ok).unwrap_or_default() {
+            if let Some(file) = parsed.files.get_mut(&path) {
+                file.index_stat = Some(stat);
             }
-            if let Ok(worktree_stats) = self.diff_stats(&repository.worktree_root, false) {
-                for (path, stat) in worktree_stats {
-                    if let Some(file) = parsed.files.get_mut(&path) {
-                        file.worktree_stat = Some(stat);
-                    }
-                }
+        }
+        for (path, stat) in worktree_stats.and_then(Result::ok).unwrap_or_default() {
+            if let Some(file) = parsed.files.get_mut(&path) {
+                file.worktree_stat = Some(stat);
             }
         }
         let repository_state = repository_state(repository, &parsed.head);
@@ -445,19 +477,18 @@ impl CliGitBackend {
             repository_state,
             operation_step,
             head_oid: parsed.head_oid,
-            stashes: read_stashes(&repository.common_dir).into(),
-            tags: if untracked == "no" {
-                Vec::new()
-            } else {
-                self.tags(&repository.worktree_root)?
-            }
-            .into(),
-            worktrees: if untracked == "no" {
-                Vec::new()
-            } else {
-                self.worktrees(&repository.worktree_root)?
-            }
-            .into(),
+            stashes: match keep {
+                Some(kept) => kept.stashes.clone(),
+                None => read_stashes(&repository.common_dir).into(),
+            },
+            tags: match keep {
+                Some(kept) => kept.tags.clone(),
+                None => tags.transpose()?.unwrap_or_default().into(),
+            },
+            worktrees: match keep {
+                Some(kept) => kept.worktrees.clone(),
+                None => worktrees.transpose()?.unwrap_or_default().into(),
+            },
             features,
             generation,
         })

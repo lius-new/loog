@@ -983,7 +983,9 @@ impl Shell {
                 } else {
                     self.control(canvas, discard, tr("Discard"), Variant::Secondary, hit);
                 }
-                let taken = self.git.choices.takes_block(&file.path, false, block);
+                // The boxes are those of the diff's own repository, shown or not.
+                let choices = self.git.choices_of(&file.repository_root);
+                let taken = choices.is_none_or(|choices| choices.takes_block(&file.path, false, block));
                 let id = loog_ui::core::id(&format!("diff block {key}"));
                 let name = if taken { tr("Leave out of commit") } else { tr("Include in commit") };
                 let state = if taken { CheckState::Checked } else { CheckState::Unchecked };
@@ -1345,12 +1347,23 @@ impl Shell {
         Some((file.path.clone(), *file.blocks.get(at)?, file.blocks.clone()))
     }
 
+    /// Shows the repository of the diff in `pane`, which a press there is about.
+    fn choose_repository_of(&mut self, pane: PaneId) -> Option<PathBuf> {
+        let root = self.diff_tab_of(pane)?.document.repository_root.clone();
+        self.choose_repository(&root);
+        Some(root)
+    }
+
     pub(super) fn tick_block(&mut self, pane: PaneId, section: usize, at: usize) {
+        if self.choose_repository_of(pane).is_none() {
+            return;
+        }
         let Some((path, block, all)) = self.block_of(pane, section, at) else { return };
         self.git.choices.toggle_block(path, false, block, &all);
     }
 
     pub(super) fn ask_discard_block(&mut self, pane: PaneId, section: usize, at: usize) {
+        let Some(root) = self.choose_repository_of(pane) else { return };
         let Some((path, block, _)) = self.block_of(pane, section, at) else { return };
         if self.unsaved(std::iter::once(path.as_path())) {
             self.tell(Severity::Warning, tr("Save or revert the open editor changes before discarding"));
@@ -1366,7 +1379,7 @@ impl Shell {
             message,
             buttons: vec![
                 (tr("Cancel"), Command::Dismiss),
-                (tr("Discard"), Command::Git(GitAct::DiscardBlock(path, block))),
+                (tr("Discard"), Command::Git(GitAct::In(root, Box::new(GitAct::DiscardBlock(path, block))))),
             ],
             selected: 0,
         });

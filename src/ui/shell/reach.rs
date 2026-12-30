@@ -186,6 +186,8 @@ fn classify(hit: &Hit) -> Option<(Region, Role)> {
         Hit::ChangeTick(_) | Hit::ChangesTick => (Git, Checkbox),
         Hit::CommitField => (Git, TextField),
         Hit::Commit | Hit::CommitOptions | Hit::Continue | Hit::Sync(_) | Hit::ChangesHeader | Hit::ChangeAct(..) | Hit::FolderDiscard(_) => (Git, Button),
+        Hit::Repositories => (Git, Button),
+        Hit::Repository(_) => (Git, ListItem),
         Hit::TerminalGrid(_) => (Panel, Document),
         Hit::TerminalTab(_) | Hit::Dock(DockHit::Tab(_)) => (Panel, Tab),
         Hit::Dock(DockHit::Problem(_)) | Hit::CommitFile(_) | Hit::CommitFolder(_) | Hit::History(HistoryHit::Commit(_) | HistoryHit::File(_) | HistoryHit::Ref(_)) => (Panel, ListItem),

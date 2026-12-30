@@ -30,6 +30,8 @@ pub(crate) enum Choice {
     /// One of the code actions on offer.
     Action(usize),
     Branch { name: String, remote: bool },
+    /// A repository of the workspace, by the root of its working tree.
+    Repository(PathBuf),
     /// A command of an extension.
     Extension(String),
     Theme(crate::features::settings::theme_id::ThemeId),

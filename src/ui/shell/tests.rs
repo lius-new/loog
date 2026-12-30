@@ -628,7 +628,7 @@ fn a_change_is_read_as_a_diff_and_committed() {
     let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
     shell.open_path(folder.0.clone(), OpenMode::Permanent);
     // `start` is not called here, so there is no waker: look until it arrives.
-    shell.git.watch(folder.0.clone(), None);
+    shell.git.watch(vec![folder.0.clone()], None);
     frame(&mut view, &mut shell);
     chord(&mut shell, Key::Char('G'), true, true);
     assert_eq!(shell.focus, Focus::Commit);
@@ -3982,7 +3982,7 @@ fn changed_lines_show_beside_the_text_open_their_change_and_are_blamed() {
     shell.settings.git_inline_blame = true;
     let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
     shell.open_path(folder.0.clone(), OpenMode::Permanent);
-    shell.git.watch(folder.0.clone(), None);
+    shell.git.watch(vec![folder.0.clone()], None);
     shell.open_path(notes.clone(), OpenMode::Permanent);
     let pane = shell.workspace.active_pane();
     let wait = |shell: &mut Shell, view: &mut Offscreen, done: &dyn Fn(&Shell) -> bool| {
@@ -3994,7 +3994,7 @@ fn changed_lines_show_beside_the_text_open_their_change_and_are_blamed() {
             if done(shell) {
                 break;
             }
-            assert!(Instant::now() < limit, "git did not answer: {:?} {:?} {:?} {:?} {:?}", shell.git.error, shell.workspace.active_path(), shell.git.snapshot.as_ref().map(|s| (&s.line_changes, s.repositories.len())), shell.code.blame, shell.code.changes.is_some());
+            assert!(Instant::now() < limit, "git did not answer: {:?} {:?} {:?} {:?} {:?}", shell.git.error, shell.workspace.active_path(), shell.git.snapshot.as_ref().map(|s| (&s.bases, s.repositories.len())), shell.code.blame, shell.code.changes.is_some());
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     };
@@ -4014,6 +4014,123 @@ fn changed_lines_show_beside_the_text_open_their_change_and_are_blamed() {
     frame(&mut view, &mut shell);
     click(&mut shell, Hit::DialogButton(0));
     wait(&mut shell, &mut view, &|_| std::fs::read_to_string(&notes).unwrap() == "one\ntwo\nthree\nfour\nfive\n");
+}
+
+/// A repository with `files` committed, each holding the line "one".
+fn committed(folder: &Folder, files: &[&str]) {
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git").arg("-C").arg(&folder.0).args(args).output().expect("git runs");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    };
+    for name in files {
+        std::fs::write(folder.0.join(name), "one\n").unwrap();
+    }
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "no-hooks"]);
+    git(&["config", "core.autocrlf", "false"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+}
+
+/// Draws and looks at what has arrived until `done`.
+fn until(shell: &mut Shell, view: &mut Offscreen, what: &str, done: &dyn Fn(&Shell) -> bool) {
+    let limit = Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        shell.event(Event::Woken);
+        frame(view, shell);
+        if done(shell) {
+            return;
+        }
+        assert!(Instant::now() < limit, "git did not show {what}: {:?}", shell.git.error);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn an_unsaved_edit_is_marked_and_shows_what_was_committed() {
+    let folder = Folder::new("unsaved-mark");
+    committed(&folder, &["a.txt"]);
+    let notes = folder.0.join("a.txt");
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(vec![folder.0.clone()], None);
+    shell.open_path(notes.clone(), OpenMode::Permanent);
+    let pane = shell.workspace.active_pane();
+    until(&mut shell, &mut view, "the committed text", &|s| s.git.snapshot.as_ref().is_some_and(|s| !s.bases.is_empty()));
+
+    shell.focus = Focus::Text;
+    shell.event(Event::Text('x'));
+    frame(&mut view, &mut shell);
+    // Marked in the frame that shows the typing, with nothing saved.
+    let marked = |s: &Shell| s.code.changes.as_ref().and_then(|(all, path)| all.get(path).cloned()).unwrap_or_default();
+    assert_eq!(marked(&shell).keys().copied().collect::<Vec<_>>(), [1]);
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "one\n");
+
+    let (_, y) = shell.point_of(pane, 0).unwrap();
+    let editor = shell.workspace.editor(pane).unwrap();
+    let edge = shell.view_of(pane).unwrap().area.x + shell.code.gutter(editor.buffer());
+    shell.event(Event::press(edge - 1.0, y + 4.0));
+    shell.event(Event::release(edge - 1.0, y + 4.0));
+    until(&mut shell, &mut view, "the change", &|s| s.hits.rect_of(&Hit::GitPeek(git_gutter::PeekHit::Discard)).is_some());
+    frame(&mut view, &mut shell);
+    shot(&view, "peek-unsaved");
+}
+
+#[test]
+fn each_repository_keeps_its_own_and_is_picked_by_tab_or_list() {
+    let (first, second) = (Folder::new("repo-a"), Folder::new("repo-b"));
+    committed(&first, &["a.txt"]);
+    committed(&second, &["b.txt", "c.txt"]);
+    let (a, b) = (first.0.join("a.txt"), second.0.join("b.txt"));
+    for path in [&a, &b, &second.0.join("c.txt")] {
+        std::fs::write(path, "two\n").unwrap();
+    }
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(first.0.clone(), OpenMode::Permanent);
+    shell.add_folder(second.0.clone());
+    shell.open_path(a.clone(), OpenMode::Permanent);
+    let changes = |count: usize| move |s: &Shell| s.git.repositories().len() == 2 && s.git.entries.len() == count;
+    until(&mut shell, &mut view, "the first repository", &changes(1));
+    chord(&mut shell, Key::Char('G'), true, true);
+    shell.git.message.set("for a");
+
+    shell.open_path(b.clone(), OpenMode::Permanent);
+    until(&mut shell, &mut view, "the file's repository", &changes(2));
+    assert_eq!(shell.git.message.text(), "");
+    shell.git.message.set("for b");
+    until(&mut shell, &mut view, "its changed line", &|s| s.code.changes.as_ref().is_some_and(|(all, path)| !all[path].is_empty()));
+    frame(&mut view, &mut shell);
+    shot(&view, "repositories");
+
+    // The list is the last word until another tab is gone to.
+    click(&mut shell, Hit::Repository(0));
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    assert_eq!((shell.git.entries.len(), shell.git.message.text()), (1, "for a"));
+
+    // Asked about one repository, answered while another is shown.
+    shell.git_act(git_panel::GitAct::Discard(vec![PathBuf::from("a.txt")]));
+    frame(&mut view, &mut shell);
+    // The question covers the list, so the other one is shown from here.
+    let other = shell.git.repositories()[1].worktree_root.clone();
+    shell.choose_repository(&other);
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.git.message.text(), "for b");
+    click(&mut shell, Hit::DialogButton(1));
+    until(&mut shell, &mut view, "the discard", &|_| std::fs::read_to_string(&a).unwrap() == "one\n");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "two\n");
+
+    click(&mut shell, Hit::Repositories);
+    for _ in 0..3 {
+        frame(&mut view, &mut shell);
+    }
+    shot(&view, "repositories-folded");
 }
 
 #[test]
@@ -4045,7 +4162,7 @@ fn a_conflict_is_marked_and_a_side_of_it_is_kept() {
     let mut shell = shell();
     let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
     shell.open_path(folder.0.clone(), OpenMode::Permanent);
-    shell.git.watch(folder.0.clone(), None);
+    shell.git.watch(vec![folder.0.clone()], None);
     shell.open_path(notes.clone(), OpenMode::Permanent);
     let pane = shell.workspace.active_pane();
     let limit = Instant::now() + std::time::Duration::from_secs(20);

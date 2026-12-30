@@ -27,7 +27,7 @@ const ADDED: &[&str] = &[
     "ActivateNextPane", "AddFolder", "ClosePane", "DiffNextChange", "DiffPreviousChange",
     "DiffToggleLayout", "ExplorerCopyPath", "ExplorerCopyRelativePath", "ExplorerNewFile",
     "ExplorerNewFolder", "ExplorerReveal", "ExplorerRevealActive", "FindReplace", "GitDiscard",
-    "GitFetch", "GitOpenChanges", "GitPull", "GitPush", "GitStash", "GitSwitchBranch",
+    "GitFetch", "GitOpenChanges", "GitPull", "GitPush", "GitStash", "GitSwitchBranch", "GitSwitchRepository",
     "GitToggleAll", "GitToggleFile", "GoToLine", "MoveItemToPaneDown", "MoveItemToPaneLeft",
     "MoveItemToPaneRight", "MoveItemToPaneUp", "NewFile", "OpenExplorer", "OpenExtensions",
     "OpenFile", "OpenFolder", "OpenRecent", "QuickOpen", "Quit", "SaveAll", "SaveAs",

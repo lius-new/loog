@@ -15,6 +15,7 @@ use crate::features::git::diff_document::{short_oid, DiffDocument, DiffSection};
 use crate::domain::identity::ViewId;
 use std::sync::Arc;
 use crate::features::git::{ChangeGroup, ChangeKind, ConflictSide, DiffTarget, GitError, GitResult, HeadState};
+use crate::features::git::types::comparable_path;
 use crate::infrastructure::git::CliGitBackend;
 use crate::features::localization::{tr, tr_with};
 use crate::infrastructure::explorer_filesystem::ExplorerFilesystem;
@@ -27,6 +28,8 @@ use loog_ui::forms::{icon_button, Variant};
 use loog_ui::icons::Icon;
 use loog_ui::kit::{disclosure_of, hot, Mark};
 
+/// How many repositories are listed before the list scrolls.
+const REPOS_SHOWN: usize = 5;
 /// The header of the list of changes, and a row of it.
 const HEADER_H: f32 = 26.0;
 const CHANGE_H: f32 = 24.0;
@@ -87,6 +90,9 @@ impl ChangeAct {
 /// What the menus of Source Control ask for.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum GitAct {
+    /// Do this in the repository at this root, which the menu, the question or
+    /// the diff that asks for it was about.
+    In(PathBuf, Box<GitAct>),
     Diff(PathBuf),
     /// Ask before discarding these files.
     Discard(Vec<PathBuf>),
@@ -124,6 +130,28 @@ impl Shell {
         self.git_open = true;
         self.focus = Focus::Commit;
         self.git.refresh();
+    }
+
+    /// The repositories of the workspace, to go to one of them.
+    pub(super) fn open_repositories(&mut self) {
+        let shown = self.git.repository().map(|r| r.worktree_root.clone());
+        let items = self
+            .git
+            .repositories()
+            .into_iter()
+            .map(|repository| Item {
+                title: file_name(&repository.worktree_root),
+                detail: repository.worktree_root.display().to_string(),
+                shortcut: String::new(),
+                category: if shown.as_ref() == Some(&repository.worktree_root) {
+                    tr("Current").into()
+                } else {
+                    String::new()
+                },
+                choice: Choice::Repository(repository.worktree_root.clone()),
+            })
+            .collect();
+        self.palette = Some(Palette::new(items, tr("Switch to a repository")));
     }
 
     /// The branch, as the status bar names it.
@@ -254,6 +282,15 @@ impl Shell {
     pub(super) fn git_act(&mut self, act: GitAct) {
         let waker = self.waker.clone();
         match act {
+            GitAct::In(root, act) => {
+                self.choose_repository(&root);
+                // A repository that has gone takes its commands with it.
+                if self.git.repository().is_some_and(|r| comparable_path(&r.worktree_root) == comparable_path(&root)) {
+                    self.git_act(*act);
+                } else {
+                    self.dialog = None;
+                }
+            }
             GitAct::Diff(path) => {
                 if let Some(entry) = self.entry_of(&path) {
                     self.open_change(entry, None);
@@ -299,10 +336,10 @@ impl Shell {
                     self.git.error = Some(tr("There are no changes to stash").into());
                 } else if self.unsaved(self.git.entries.iter().map(|e| e.request.path.as_path())) {
                     self.git.error = Some(tr("Save or revert the open editor changes before stashing").into());
-                } else {
-                    self.git.run(waker, tr("Stashed the changes").into(), |git, root| {
-                        git.stash_push(root, None, true, false).map(drop)
-                    });
+                } else if self.git.run(waker, tr("Stashed the changes").into(), |git, root| {
+                    git.stash_push(root, None, true, false).map(drop)
+                }) {
+                    self.git.hide(None);
                 }
             }
             GitAct::Abort => {
@@ -373,7 +410,7 @@ impl Shell {
             message: message.into(),
             buttons: vec![
                 (tr("Cancel"), Command::Dismiss),
-                (confirm, Command::Git(GitAct::ConfirmDiscard(paths))),
+                (confirm, Command::Git(self.in_shown(GitAct::ConfirmDiscard(paths)))),
             ],
             selected: 0,
         });
@@ -385,7 +422,8 @@ impl Shell {
         });
         let count = untracked.len() + tracked.len();
         let done = tr_with("Discarded {count} files", &[("count", &count.to_string())]);
-        self.git.run(self.waker.clone(), done, move |git, root| {
+        let gone = tracked.iter().chain(&untracked).cloned().collect();
+        let started = self.git.run(self.waker.clone(), done, move |git, root| {
             if !tracked.is_empty() {
                 git.restore_worktree(root, &tracked)?;
             }
@@ -403,9 +441,45 @@ impl Shell {
             }
             Ok(())
         });
+        if started {
+            self.git.hide(Some(gone));
+        }
     }
 
-    /// The changes of the repository, at this file.
+    /// `act` bound to the repository shown now, for a menu or a question that
+    /// may be answered after another is shown.
+    pub(super) fn in_shown(&self, act: GitAct) -> GitAct {
+        match self.git.repository() {
+            Some(repository) => GitAct::In(repository.worktree_root.clone(), Box::new(act)),
+            None => act,
+        }
+    }
+
+    /// Shows the repository at `root` in Source Control and the history.
+    pub(super) fn choose_repository(&mut self, root: &Path) {
+        if self.git.choose(root) {
+            self.history.leave();
+        }
+    }
+
+    /// Keeps the shown repository that of the tab in front, when that changes:
+    /// choosing one in the list holds until another tab is gone to.
+    pub(super) fn follow_repository(&mut self) {
+        let Some(view) = self.workspace.pane(self.workspace.active_pane()).and_then(|pane| pane.active()) else { return };
+        let path = match self.workspace.diff_tab(view) {
+            Some(document) => Some(document.repository_root.clone()),
+            None => self.workspace.active_path().map(Path::to_path_buf),
+        };
+        let root = path.and_then(|path| self.git.root_of(&path));
+        let front = Some((view, root));
+        if self.git.followed_front == front {
+            return;
+        }
+        if let Some((_, Some(root))) = &front {
+            self.choose_repository(&root.clone());
+        }
+        self.git.followed_front = front;
+    }
     pub(super) fn show_diff(&mut self, entry: usize) {
         let Some(path) = self.git.entries.get(entry).map(|e| e.request.path.clone()) else { return };
         let Some(root) = self.git.repository().map(|r| r.worktree_root.clone()) else { return };
@@ -541,7 +615,7 @@ impl Shell {
             self.git.picked.clear();
             self.git.anchor = Some(path.clone());
         }
-        let git = |label: &'static str, act: GitAct| MenuItem::new(tr(label), Command::Git(act));
+        let git = |label: &'static str, act: GitAct| MenuItem::new(tr(label), Command::Git(self.in_shown(act)));
         let rows = if self.git.picked.len() > 1 {
             vec![git("Discard Changes", GitAct::Discard(self.git.picked.iter().cloned().collect()))]
         } else {
@@ -573,7 +647,7 @@ impl Shell {
 
     /// The menu beside the commit button, standing on `below`.
     pub(super) fn commit_menu(&mut self, below: Rect) {
-        let git = |label: &'static str, act: GitAct| MenuItem::new(tr(label), Command::Git(act));
+        let git = |label: &'static str, act: GitAct| MenuItem::new(tr(label), Command::Git(self.in_shown(act)));
         let rows = match self.git.operation() {
             // The message is unused mid-operation, so the menu offers the way out.
             Some(operation) => vec![git(operation.abort_label, GitAct::Abort)],
@@ -655,7 +729,8 @@ impl Shell {
         let top = (area.y + area.h - height).max(area.y);
         let note = self.git.error.clone();
         let note_h = if note.is_some() { NOTE_H } else { 0.0 };
-        let list = Rect::new(area.x, area.y + 4.0, area.w, (top - note_h - area.y - 4.0).max(0.0));
+        let under = self.draw_repositories(canvas, Rect::new(area.x, area.y + 4.0, area.w, (top - note_h - area.y - 4.0).max(0.0)));
+        let list = Rect::new(area.x, under, area.w, (top - note_h - under).max(0.0));
         self.draw_changes(canvas, list);
         if let Some(note) = note {
             canvas.text_fit(area.x + 12.0, top - NOTE_H + 3.0, area.w - 24.0, 12.0, c().error, &note);
@@ -663,9 +738,127 @@ impl Shell {
         self.draw_composer(canvas, Rect::new(area.x, top, area.w, height));
     }
 
+    /// Every repository of the workspace above the changes, one press from
+    /// another, when there is more than one. Returns where the changes start.
+    fn draw_repositories(&mut self, canvas: &mut Canvas<'_>, area: Rect) -> f32 {
+        struct Row {
+            name: String,
+            branch: String,
+            ahead: u32,
+            behind: u32,
+            changes: usize,
+            current: bool,
+        }
+        let shown = self.git.repository().map(|r| r.worktree_root.clone());
+        let counts = self.git.snapshot.as_ref().map(|s| &s.presentation.repositories);
+        let rows: Vec<Row> = self
+            .git
+            .repositories()
+            .into_iter()
+            .map(|repository| {
+                let current = shown.as_ref() == Some(&repository.worktree_root);
+                // The shown one counts what is listed, which a command under
+                // way has already taken its files from.
+                let count = if current {
+                    self.git.entries.len()
+                } else {
+                    counts.and_then(|all| all.get(&repository.id)).map_or(0, |one| one.dirty_count)
+                };
+                Row {
+                    name: file_name(&repository.worktree_root),
+                    branch: match &repository.head {
+                        HeadState::Branch(name) | HeadState::Unborn(name) => name.clone(),
+                        HeadState::Detached(oid) => oid.chars().take(8).collect(),
+                    },
+                    ahead: repository.ahead,
+                    behind: repository.behind,
+                    changes: count,
+                    current,
+                }
+            })
+            .collect();
+        if rows.len() < 2 {
+            return area.y;
+        }
+        let header = Rect::new(area.x, area.y, area.w, ROW_H);
+        self.hits.push(header, Hit::Repositories);
+        let ui = &mut self.controls.ui;
+        let arrow = Rect::new(header.x + 4.0, header.y + header.h * 0.5 - 8.0, 16.0, 16.0);
+        let open = !self.git.repos_shut;
+        disclosure_of(canvas, ui, loog_ui::core::id("git repositories arrow"), arrow, 13.0, c().text_faint, open);
+        canvas.text(header.x + 24.0, text_top(header, UI_SIZE), UI_SIZE, c().text_muted, tr("Repositories"));
+        // Folded, the list is its current row, which stays in sight.
+        let p = opened(ui, loog_ui::core::id("git repositories"), open);
+        let at = rows.iter().position(|row| row.current).unwrap_or(0);
+        let full = REPOS_SHOWN.min(rows.len()) as f32 * ROW_H;
+        let height = (ROW_H + (full - ROW_H) * p).min((area.h - ROW_H).max(0.0));
+        let body = Rect::new(area.x, header.y + header.h, area.w, height);
+        let folded = p <= 0.0;
+        if folded {
+            self.git.repos_scroll = at as f32 * ROW_H;
+        }
+        let marked = |index: usize| rows[index].current.then_some(Mark::Selected);
+        let list = loog_ui::display::List {
+            area: body,
+            rows: loog_ui::display::Heights::Even(rows.len(), ROW_H),
+            shape: Default::default(),
+            scrollbar: true,
+        };
+        let mut scroll = self.git.repos_scroll;
+        let hits = &mut self.hits;
+        virtual_list(canvas, ui, loog_ui::core::id("git repository list"), list, &mut scroll, marked, |canvas, _, placed| {
+            let row = &rows[placed.index];
+            let r = placed.at;
+            let top = text_top(r, 12.0);
+            // The count and how far it is from its remote, from the right.
+            let mut right = r.x + r.w - 10.0;
+            if row.changes > 0 {
+                let text = row.changes.to_string();
+                right -= canvas.text_width(12.0, &text);
+                canvas.text(right, top, 12.0, c().text_muted, &text);
+                right -= 10.0;
+            }
+            for (count, icon) in [(row.behind, icondata::VsArrowDown), (row.ahead, icondata::VsArrowUp)] {
+                if count == 0 {
+                    continue;
+                }
+                let text = count.to_string();
+                right -= canvas.text_width(11.0, &text);
+                canvas.text(right, text_top(r, 11.0), 11.0, c().text_faint, &text);
+                right -= 12.0;
+                icons::draw(canvas, icon, right, r.y + r.h * 0.5 - 5.5, 11.0, c().text_faint);
+                right -= 6.0;
+            }
+            // The name has what the branch leaves, and no less than most of
+            // the row when both are long.
+            let room = (right - r.x - 24.0).max(0.0);
+            let branch_w = canvas.text_width(12.0, &row.branch) + 12.0;
+            let name_w = canvas.text_width(12.0, &row.name).min((room - branch_w).max(room * 0.6));
+            let ink = if row.current { c().text } else { c().text_muted };
+            canvas.text_fit(r.x + 24.0, top, name_w.ceil(), 12.0, ink, &row.name);
+            let branch_x = r.x + 24.0 + name_w.ceil() + 8.0;
+            if right - branch_x > 16.0 {
+                canvas.text_fit(branch_x, top, right - branch_x - 4.0, 12.0, c().text_faint, &row.branch);
+            }
+            hits.push(placed.seen, Hit::Repository(placed.index));
+        });
+        if !folded {
+            self.git.repos_scroll = scroll;
+        }
+        body.y + body.h + 4.0
+    }
+
+    /// A row of the list of repositories was pressed.
+    pub(super) fn pick_repository(&mut self, index: usize) {
+        let Some(root) = self.git.repositories().get(index).map(|r| r.worktree_root.clone()) else { return };
+        self.choose_repository(&root);
+    }
+
     fn hits_commit_menu(&self) -> bool {
         self.popup.as_ref().is_some_and(|popup| {
-            popup.rows.iter().any(|row| matches!(row.command, Some(Command::Git(GitAct::CommitAndPush))))
+            popup.rows.iter().any(|row| {
+                matches!(&row.command, Some(Command::Git(GitAct::In(_, act))) if **act == GitAct::CommitAndPush)
+            })
         })
     }
 

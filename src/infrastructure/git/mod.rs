@@ -6,18 +6,18 @@ pub mod backend;
 pub mod command;
 pub mod discovery;
 mod encoded_diff;
+pub mod poll;
 pub mod remote;
 pub mod repo_fs;
 pub mod runtime;
 pub mod service;
 
-pub use self::backend::CliGitBackend;
+pub use self::backend::{CliGitBackend, GitBackend};
+pub use self::poll::PollControl;
 pub use self::runtime::GitRuntimeManager;
-pub use self::service::{GitService, PollControl};
+pub use self::service::GitService;
 
-use std::path::PathBuf;
-
-use crate::features::git::{GitError, GitResult, GitStoreSnapshot, PollTarget};
+use crate::features::git::{GitError, GitResult, GitStoreSnapshot};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
@@ -35,15 +35,14 @@ pub fn service() -> GitResult<Arc<GitService>> {
         .clone()
 }
 
-/// Resolve the runtime and poll repository status for `roots` entirely off
-/// the UI thread. This keeps slow PATH/runtime checks and the first
-/// repository scan from delaying the initial frame. `control` carries the
-/// active file, which changes without restarting the poller.
-pub fn start_polling(
-    roots: Vec<PathBuf>,
+/// Resolve the runtime and follow repository status entirely off the UI
+/// thread. This keeps slow PATH/runtime checks and the first repository scan
+/// from delaying the initial frame. `control` carries the folders and files to
+/// read, which change without restarting the poller.
+pub(crate) fn start_polling(
     control: PollControl,
     interval: Duration,
-    publish: impl Fn(&PollTarget, GitResult<GitStoreSnapshot>) + Send + 'static,
+    publish: impl Fn(GitResult<GitStoreSnapshot>) + Send + 'static,
 ) -> PollingHandle {
     let stopped = Arc::new(AtomicBool::new(false));
     let worker_control = control.clone();
@@ -51,12 +50,10 @@ pub fn start_polling(
     let _ = thread::Builder::new()
         .name("loog-git-status".into())
         .spawn(move || match service() {
-            Ok(service) => {
-                service.poll(&roots, &worker_control, &worker_stopped, interval, &publish)
-            }
+            Ok(service) => poll::run(&service, &worker_control, &worker_stopped, interval, &publish),
             Err(error) => {
                 if !worker_stopped.load(Ordering::Acquire) {
-                    publish(&worker_control.target(), Err(error));
+                    publish(Err(error));
                 }
             }
         });

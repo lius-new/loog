@@ -320,6 +320,9 @@ pub(crate) enum Hit {
     TerminalFindField,
     TerminalRenameField,
     GitArea,
+    /// The header of the list of repositories, and a row of it.
+    Repositories,
+    Repository(usize),
     CommitField,
     Commit,
     CommitOptions,
@@ -728,7 +731,7 @@ impl Shell {
         if path.is_dir() {
             self.recents.remember_folder(&path);
             self.explorer.open(path.clone());
-            self.git.watch(path, self.waker.clone());
+            self.watch_git();
             self.sidebar = true;
             return;
         }
@@ -741,21 +744,20 @@ impl Shell {
         }
         if path.is_dir() && self.explorer.add(path.clone()) {
             self.recents.remember_folder(&path);
+            self.watch_git();
             self.sidebar = true;
         }
     }
 
     fn remove_folder(&mut self, path: &Path) {
-        let first = self.explorer.root() == Some(path);
         self.explorer.remove(path);
-        if !first {
-            return;
-        }
-        // The repository shown is the first folder's.
-        match self.explorer.root().map(Path::to_path_buf) {
-            Some(root) => self.git.watch(root, self.waker.clone()),
-            None => self.git = Default::default(),
-        }
+        self.watch_git();
+    }
+
+    /// Source Control reads the repositories of every folder of the workspace.
+    fn watch_git(&mut self) {
+        let folders = self.explorer.roots().iter().map(|root| root.to_path_buf()).collect();
+        self.git.watch(folders, self.waker.clone());
     }
 
     /// The page the keys go to, if the active pane shows one.
@@ -960,6 +962,10 @@ impl Shell {
             ) => self.diff_wheel(pane, across, down),
             Some(Hit::DiffSash) => self.diff_wheel(self.workspace.active_pane(), across, down),
             
+            Some(Hit::Repositories | Hit::Repository(_)) => {
+                let next = (self.git.repos_scroll + down * ROW_H * 3.0).max(0.0);
+                std::mem::replace(&mut self.git.repos_scroll, next) != next
+            }
             Some(
                 Hit::GitArea
                 | Hit::CommitFile(_)
@@ -1016,8 +1022,8 @@ impl App for Shell {
         self.language.services =
             Some(super::services::Services::start(&self.settings, waker_of_services));
         // A folder named on the command line was opened before there was a waker.
-        if let Some(root) = self.explorer.root().map(Path::to_path_buf) {
-            self.git.watch(root, self.waker.clone());
+        if self.explorer.root().is_some() {
+            self.watch_git();
         }
         let woken = self.waker.clone().expect("set above");
         crate::infrastructure::single_instance::set_notifier(Some(std::sync::Arc::new(move || woken.wake())));
@@ -1051,6 +1057,7 @@ impl App for Shell {
         self.release_terminal_keys(|_| true, loog_render::Modifiers::default());
         self.terminals.last_raw = None;
         self.terminals.away = true;
+        self.git.set_paused(true);
         self.hover_link(false);
         true
     }
@@ -1260,6 +1267,7 @@ impl App for Shell {
         self.code.resize(canvas.scale());
         self.terminal_code.resize(canvas.scale());
         self.follow_projects();
+        self.follow_git();
         self.configure_documents();
         self.layout();
         if std::mem::take(&mut self.follow) {
@@ -1406,6 +1414,8 @@ impl Shell {
             // What changed while the window was away may not have been seen.
             Event::Focused => {
                 self.terminals.away = false;
+                self.git.set_paused(false);
+                self.git.refresh();
                 // Later launches find this window once the one that had them is gone.
                 crate::infrastructure::single_instance::claim_if_free();
                 if let Some(waker) = &self.waker {

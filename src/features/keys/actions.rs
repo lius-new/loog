@@ -310,6 +310,7 @@ OpenFolder => "workspace.open_folder", "Open a folder";
     GitPull => "git.pull", "Pull from the remote";
     GitPush => "git.push", "Push to the remote";
     GitSwitchBranch => "git.switch_branch", "Switch to another branch";
+    GitSwitchRepository => "git.switch_repository", "Switch to another repository";
     GitStash => "git.stash_all", "Stash all changes";
     GitUndoCommit => "git.undo_last_commit", "Undo the last commit";
     GitToggleAmend => "git.toggle_amend", "Amend the last commit";

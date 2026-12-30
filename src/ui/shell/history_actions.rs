@@ -22,10 +22,11 @@ impl Shell {
             .repository()
             .filter(|r| crate::features::git::location::decode(&r.worktree_root).is_none())
             .map(|r| crate::features::deeplink::commit_url(&r.worktree_root, &oid));
+        let bound = |act: GitAct| Command::Git(self.in_shown(act));
         let mut rows = vec![
-            MenuItem::new(tr("Open Commit Changes"), Command::Git(GitAct::CommitChanges(oid.clone()))),
+            MenuItem::new(tr("Open Commit Changes"), bound(GitAct::CommitChanges(oid.clone()))),
             MenuItem::new(tr("New Tag…"), Command::Name(Naming::Tag(Some(oid.clone())))).ruled(),
-            MenuItem::new(tr("Revert Commit"), Command::Git(GitAct::Revert(oid))),
+            MenuItem::new(tr("Revert Commit"), bound(GitAct::Revert(oid))),
         ];
         if let Some(link) = link {
             rows.push(MenuItem::new(tr("Copy Commit Link"), Command::CopyText(link)).ruled());
@@ -36,7 +37,7 @@ impl Shell {
     pub(super) fn ref_menu(&mut self, x: f32, y: f32, index: usize) {
         let Some(root) = self.git.repository().map(|r| r.worktree_root.clone()) else { return };
         let Some((kind, name, revision, current)) = self.history.ref_at(index) else { return };
-        let act = |label: &str, act: GitAct| MenuItem::new(label, Command::Git(act));
+        let act = |label: &str, act: GitAct| MenuItem::new(label, Command::Git(self.in_shown(act)));
         let rows = match kind {
             RefKind::Branch | RefKind::Remote => {
                 let remote = kind == RefKind::Remote;
@@ -110,6 +111,7 @@ impl Shell {
     }
 
     fn ask(&mut self, title: &str, message: String, label: &'static str, act: GitAct) {
+        let act = self.in_shown(act);
         self.dialog = Some(Dialog {
             title: title.to_owned(),
             message,

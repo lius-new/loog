@@ -261,6 +261,8 @@ impl Shell {
             Hit::ChangeTick(entry) => self.tick_change(entry),
             Hit::ChangeAct(entry, act) => self.act_on_change(entry, act),
             Hit::ChangesHeader => self.fold_changes(),
+            Hit::Repositories => self.git.repos_shut = !self.git.repos_shut,
+            Hit::Repository(index) => self.pick_repository(index),
             Hit::ChangesTree => {
                 self.git.tree = !self.git.tree;
                 self.keep_git_choices();

@@ -32,9 +32,11 @@ pub struct GitStoreSnapshot {
     pub last_error: Option<GitError>,
     pub runtime_label: Option<String>,
     pub generation: u64,
-    /// Git line decorations for currently active files, keyed by absolute path
-    /// and one-based line number.
-    pub line_changes: Arc<BTreeMap<PathBuf, BTreeMap<usize, LineChange>>>,
+    /// What `HEAD` holds of each open file, to compare its text with, keyed by
+    /// the path the editor knows it by.
+    pub bases: Arc<BTreeMap<PathBuf, Arc<str>>>,
+    /// How many writes had begun and ended when the scan was taken.
+    pub writes: u64,
     /// Conflicts Git reports in unmerged files, keyed by absolute path. The
     /// open file is also keyed by the path the editor knows it by.
     pub conflicts: Arc<BTreeMap<PathBuf, Arc<[ConflictRegion]>>>,
@@ -52,7 +54,8 @@ impl Default for GitStoreSnapshot {
             last_error: None,
             runtime_label: None,
             generation: 0,
-            line_changes: Arc::default(),
+            bases: Arc::default(),
+            writes: 0,
             conflicts: Arc::default(),
             diffs: Arc::default(),
             presentation: Arc::default(),
@@ -82,18 +85,6 @@ impl GitStoreSnapshot {
             self.active_repository = Some(repository.id);
         } else if self.active_repository.is_none() {
             self.active_repository = self.repositories.keys().next().copied();
-        }
-    }
-
-    /// Make the repository at `root` active, when it is one of ours.
-    pub fn pin_active(&mut self, root: Option<&Path>) {
-        if let Some(root) = root
-            && let Some(repository) = self
-                .repositories
-                .values()
-                .find(|repository| repository.worktree_root == root)
-        {
-            self.active_repository = Some(repository.id);
         }
     }
 
@@ -169,8 +160,8 @@ impl GitStoreSnapshot {
         if same_repositories(&self.repositories, &previous.repositories) {
             self.repositories = previous.repositories.clone();
         }
-        if self.line_changes == previous.line_changes {
-            self.line_changes = previous.line_changes.clone();
+        if self.bases == previous.bases {
+            self.bases = previous.bases.clone();
         }
         if self.conflicts == previous.conflicts {
             self.conflicts = previous.conflicts.clone();
@@ -217,13 +208,15 @@ impl GitStoreSnapshot {
     }
 }
 
+/// What the poller reads besides the status of the repositories.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PollTarget {
-    pub active_path: Option<PathBuf>,
+    /// The folders of the workspace, in which repositories are looked for.
+    pub roots: Vec<PathBuf>,
+    /// The diffs that are open.
     pub diffs: Vec<DiffRequest>,
-    /// A repository chosen in Source Control, active instead of the one
-    /// holding `active_path`.
-    pub pinned_repository: Option<PathBuf>,
+    /// The files on screen, to be compared with what `HEAD` holds of them.
+    pub open: Vec<PathBuf>,
 }
 
 /// The change sections, dirty count and folder decorations of one repository.
@@ -266,34 +259,38 @@ pub fn binary_content() -> DiffContent {
     })
 }
 
-pub fn collect_line_changes(
-    diff: &super::diff::UnifiedDiff,
-    output: &mut BTreeMap<usize, LineChange>,
-) {
-    use super::diff::DiffLine;
-    for file in &diff.files {
-        for hunk in &file.hunks {
-            let mut line = hunk.new_start.max(1);
-            for item in &hunk.lines {
-                match item {
-                    DiffLine::Context(_) => line += 1,
-                    DiffLine::Addition(_) => {
-                        let value = if output.get(&line) == Some(&LineChange::Deleted) {
-                            LineChange::Modified
-                        } else {
-                            LineChange::Added
-                        };
-                        output.insert(line, value);
-                        line += 1;
-                    }
-                    DiffLine::Deletion(_) => {
-                        output.entry(line).or_insert(LineChange::Deleted);
-                    }
-                    DiffLine::NoNewline => {}
-                }
-            }
+/// The longest two texts are compared for before the rest is taken as changed.
+const COMPARE_FOR: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// The lines that differ between two texts, whatever their line endings, as
+/// ranges of lines counted from zero.
+pub fn line_edits(base: &str, text: &str) -> Vec<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+    let old: Vec<&str> = base.lines().collect();
+    let new: Vec<&str> = text.lines().collect();
+    let deadline = std::time::Instant::now() + COMPARE_FOR;
+    similar::capture_diff_slices_deadline(similar::Algorithm::Myers, &old, &new, Some(deadline))
+        .into_iter()
+        .filter(|op| op.tag() != similar::DiffTag::Equal)
+        .map(|op| (op.old_range(), op.new_range()))
+        .collect()
+}
+
+/// The marks beside `text`, edited from `base`, keyed by line counted from one.
+/// Lines put in place of others are a modification followed by additions; lines
+/// only taken out are marked on the line after them.
+pub fn line_changes(base: &str, text: &str) -> BTreeMap<usize, LineChange> {
+    let mut marks = BTreeMap::new();
+    for (old, new) in line_edits(base, text) {
+        if new.is_empty() {
+            marks.entry(new.start + 1).or_insert(LineChange::Deleted);
+            continue;
+        }
+        for line in new.clone() {
+            let replaced = line == new.start && !old.is_empty();
+            marks.insert(line + 1, if replaced { LineChange::Modified } else { LineChange::Added });
         }
     }
+    marks
 }
 
 pub fn operation(
@@ -326,7 +323,8 @@ pub fn same_scan(last: &GitStoreSnapshot, next: &GitStoreSnapshot) -> bool {
         last_error,
         runtime_label,
         generation: _,
-        line_changes,
+        bases,
+        writes: _,
         conflicts,
         diffs,
         presentation: _,
@@ -336,7 +334,7 @@ pub fn same_scan(last: &GitStoreSnapshot, next: &GitStoreSnapshot) -> bool {
         && *active_repository == next.active_repository
         && *last_error == next.last_error
         && *runtime_label == next.runtime_label
-        && *line_changes == next.line_changes
+        && *bases == next.bases
         && *conflicts == next.conflicts
         && *diffs == next.diffs
         && *initializing == next.initializing
@@ -358,8 +356,8 @@ pub fn same_repositories(
 pub fn same_shared_scan(last: &GitStoreSnapshot, next: &GitStoreSnapshot) -> bool {
     (Arc::ptr_eq(&last.repositories, &next.repositories)
         || (last.repositories.is_empty() && next.repositories.is_empty()))
-        && (Arc::ptr_eq(&last.line_changes, &next.line_changes)
-            || (last.line_changes.is_empty() && next.line_changes.is_empty()))
+        && (Arc::ptr_eq(&last.bases, &next.bases)
+            || (last.bases.is_empty() && next.bases.is_empty()))
         && (Arc::ptr_eq(&last.conflicts, &next.conflicts)
             || (last.conflicts.is_empty() && next.conflicts.is_empty()))
         && (Arc::ptr_eq(&last.diffs, &next.diffs)
@@ -411,6 +409,16 @@ mod tests {
                 .map(|repository| repository.id),
             Some(RepositoryId(2))
         );
+    }
+
+    #[test]
+    fn marks_follow_the_text_whatever_its_line_endings() {
+        use LineChange::{Added, Deleted, Modified};
+        let marks = |text: &str| line_changes("a\r\nb\r\nc\r\nd\r\n", text);
+        assert!(marks("a\nb\nc\nd").is_empty());
+        assert_eq!(marks("a\nB\nnew\nc\nd\n"), BTreeMap::from([(2, Modified), (3, Added)]));
+        assert_eq!(marks("a\nd\n"), BTreeMap::from([(2, Deleted)]));
+        assert_eq!(line_changes("", "one\ntwo\n"), BTreeMap::from([(1, Added), (2, Added)]));
     }
 
     #[test]
@@ -546,17 +554,14 @@ mod tests {
         assert_eq!(current.generation, 2);
         assert!(current.operation.is_some());
         current.last_error = Some(GitError::new(GitErrorKind::Other, "operation failed"));
-        Arc::make_mut(&mut current.line_changes).insert(
-            PathBuf::from("old.txt"),
-            BTreeMap::from([(1, LineChange::Added)]),
-        );
+        Arc::make_mut(&mut current.bases).insert(PathBuf::from("old.txt"), "a\n".into());
         assert!(current.apply_scan(Ok(GitStoreSnapshot {
             initializing: false,
             generation: 3,
             ..Default::default()
         })));
         assert!(current.last_error.is_none());
-        assert!(current.line_changes.is_empty());
+        assert!(current.bases.is_empty());
         assert!(!current.apply_scan(Ok(GitStoreSnapshot {
             initializing: false,
             generation: 2,

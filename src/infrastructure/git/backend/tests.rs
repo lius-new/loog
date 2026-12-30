@@ -1046,13 +1046,14 @@ fn polling_reloads_open_diffs_after_edits_stage_commit_and_deletion() {
     let added = request(&untracked, DiffTarget::IndexToWorktree);
     let control = PollControl::default();
     control.set_target(PollTarget {
-        active_path: Some(root.join(&tracked)),
+        roots: vec![root.clone()],
         diffs: vec![worktree.clone(), index.clone(), added.clone()],
-        pinned_repository: None,
+        open: Vec::new(),
     });
     let service = GitService::new(backend);
     let phase = AtomicUsize::new(0);
     let stopped = AtomicBool::new(false);
+    let limit = std::time::Instant::now() + Duration::from_secs(60);
     let has_addition = |content: &GitResult<DiffContent>, text: &str| {
         let document = crate::features::git::diff_document::DiffDocument::from_content(
             worktree.clone(),
@@ -1064,64 +1065,59 @@ fn polling_reloads_open_diffs_after_edits_stage_commit_and_deletion() {
         })
     };
     let empty = |content: &GitResult<DiffContent>| {
-        assert_eq!(
-            content.as_ref().unwrap(),
-            &DiffContent::Prepared(crate::features::git::diff_document::prepare(UnifiedDiff::<
+        content.as_ref().unwrap()
+            == &DiffContent::Prepared(crate::features::git::diff_document::prepare(UnifiedDiff::<
                 std::path::PathBuf,
             >::default(
             )))
-        );
     };
-    service.poll(
-        std::slice::from_ref(&root),
+    let untracked_holds = |content: &GitResult<DiffContent>, text: &str| *content == Ok(DiffContent::Untracked(text.into()));
+    // Each step waits for the scan that shows what the one before it did;
+    // the watcher and the short interval may publish others in between.
+    crate::infrastructure::git::poll::run(
+        &service,
         &control,
         &stopped,
         Duration::from_millis(1),
-        &|_, result| {
+        &|result| {
             let snapshot = result.unwrap();
+            assert!(std::time::Instant::now() < limit, "stuck at step {phase:?}");
             if snapshot.diffs.is_empty() {
                 return;
             } // Fast startup scan.
-            match phase.fetch_add(1, Ordering::AcqRel) {
+            match phase.load(Ordering::Acquire) {
                 0 => {
                     assert!(has_addition(&snapshot.diffs[&worktree], "two"));
-                    empty(&snapshot.diffs[&index]);
-                    assert_eq!(
-                        snapshot.diffs[&added],
-                        Ok(DiffContent::Untracked("new\n".into()))
-                    );
+                    assert!(empty(&snapshot.diffs[&index]));
+                    assert!(untracked_holds(&snapshot.diffs[&added], "new\n"));
                     // Same porcelain status and numstat; diff content must still change.
                     std::fs::write(root.join(&tracked), "one\nthree\n").unwrap();
                     std::fs::write(root.join(&untracked), "changed\n").unwrap();
                 }
-                1 => {
-                    assert!(has_addition(&snapshot.diffs[&worktree], "three"));
-                    assert_eq!(
-                        snapshot.diffs[&added],
-                        Ok(DiffContent::Untracked("changed\n".into()))
-                    );
+                1 if has_addition(&snapshot.diffs[&worktree], "three")
+                    && untracked_holds(&snapshot.diffs[&added], "changed\n") =>
+                {
                     service
                         .backend()
                         .stage(&root, std::slice::from_ref(&tracked))
                         .unwrap();
                     std::fs::remove_file(root.join(&untracked)).unwrap();
                 }
-                2 => {
-                    empty(&snapshot.diffs[&worktree]);
-                    empty(&snapshot.diffs[&added]);
-                    assert!(has_addition(&snapshot.diffs[&index], "three"));
+                2 if empty(&snapshot.diffs[&worktree])
+                    && empty(&snapshot.diffs[&added])
+                    && has_addition(&snapshot.diffs[&index], "three") =>
+                {
                     service
                         .backend()
                         .commit(&root, "update", false, false)
                         .unwrap();
                 }
-                3 => {
-                    empty(&snapshot.diffs[&worktree]);
-                    empty(&snapshot.diffs[&index]);
+                3 if empty(&snapshot.diffs[&worktree]) && empty(&snapshot.diffs[&index]) => {
                     stopped.store(true, Ordering::Release);
                 }
-                _ => panic!("unexpected scan"),
+                _ => return,
             }
+            phase.fetch_add(1, Ordering::AcqRel);
             control.request_refresh();
         },
     );
@@ -1129,21 +1125,23 @@ fn polling_reloads_open_diffs_after_edits_stage_commit_and_deletion() {
     // Open diff tabs outlive removal of their workspace folder.
     std::fs::write(root.join(&untracked), "outside workspace\n").unwrap();
     let stopped = AtomicBool::new(false);
-    service.poll(
-        &[],
+    control.set_target(PollTarget {
+        roots: Vec::new(),
+        diffs: vec![added.clone()],
+        open: Vec::new(),
+    });
+    crate::infrastructure::git::poll::run(
+        &service,
         &control,
         &stopped,
         Duration::from_millis(1),
-        &|_, result| {
+        &|result| {
             let snapshot = result.unwrap();
             if snapshot.diffs.is_empty() {
                 return;
             }
             assert!(snapshot.repositories.is_empty());
-            assert_eq!(
-                snapshot.diffs[&added],
-                Ok(DiffContent::Untracked("outside workspace\n".into()))
-            );
+            assert!(untracked_holds(&snapshot.diffs[&added], "outside workspace\n"));
             stopped.store(true, Ordering::Release);
         },
     );

@@ -1,7 +1,7 @@
 //! What Git says beside the text: the bars of changed lines, the peek of one
 //! change opened from its bar, and who last changed the line at the caret.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -16,6 +16,9 @@ use crate::features::git::blame::{is_uncommitted, BlameCache, BlameKey};
 use crate::features::git::diff_document::{ChangeBlock, DiffDocument, DiffRow, DiffRowKind};
 use crate::features::git::error::GitErrorKind;
 use crate::features::git::{DiffTarget, GitError, GitResult, LineChange};
+use crate::features::git::diff::{DiffHunk, DiffLine, FileDiff, UnifiedDiff};
+use crate::features::git::snapshot::{line_changes, line_edits};
+use crate::ui::code::LineChanges;
 use crate::features::localization::{tr, tr_with};
 use loog_editor_core::text::Selection;
 use crate::ui::code::View;
@@ -67,10 +70,61 @@ struct Peek {
 enum Arrival {
     Peek(PathBuf, usize, Result<Option<Hunk>, String>),
     Blame(BlameKey, Vec<crate::features::git::BlameLine>),
+    Marks(FileId, Marks),
+}
+
+/// The marks beside one open file, kept until its text or what that is
+/// compared with changes.
+struct Marks {
+    version: u64,
+    base: Arc<str>,
+    lines: Arc<LineChanges>,
+}
+
+impl Marks {
+    fn of(path: PathBuf, version: u64, base: Arc<str>, text: &str) -> Self {
+        let lines = Arc::new(BTreeMap::from([(path, line_changes(&base, text))]));
+        Self { version, base, lines }
+    }
+}
+
+/// Text longer than this, the committed one counted with it, is compared away
+/// from the interface.
+const COMPARE_HERE: usize = 512 * 1024;
+
+/// The change between `base` and unsaved `text` that covers file line `line`,
+/// as the diff of a saved file would give it.
+fn unsaved_hunk(root: &Path, relative: &Path, base: &str, text: &str, line: usize) -> Option<Hunk> {
+    let (old, new): (Vec<&str>, Vec<&str>) = (base.lines().collect(), text.lines().collect());
+    // A side with no lines is numbered by the line before it.
+    let start = |range: &std::ops::Range<usize>| range.start + usize::from(!range.is_empty());
+    let hunks = line_edits(base, text)
+        .into_iter()
+        .map(|(was, is)| DiffHunk {
+            old_start: start(&was),
+            old_lines: was.len(),
+            new_start: start(&is),
+            new_lines: is.len(),
+            header: String::new(),
+            lines: old[was.clone()]
+                .iter()
+                .map(|line| DiffLine::Deletion((*line).to_owned()))
+                .chain(new[is.clone()].iter().map(|line| DiffLine::Addition((*line).to_owned())))
+                .collect(),
+        })
+        .collect();
+    let file = FileDiff { old_path: Some(relative.to_path_buf()), new_path: Some(relative.to_path_buf()), hunks, ..FileDiff::default() };
+    let target = DiffTarget::HeadToWorktree;
+    let document = DiffDocument::from_unified(root.to_path_buf(), relative.to_path_buf(), target, UnifiedDiff { files: vec![file] });
+    let (block, rows) = hunk_at(&document, line)?;
+    Some(Hunk { root: root.to_path_buf(), relative: relative.to_path_buf(), target, block, rows, lines: block_lines(&block) })
 }
 
 #[derive(Default)]
 pub(crate) struct GitGutter {
+    marks: HashMap<FileId, Marks>,
+    /// The files whose text is being compared elsewhere.
+    comparing: HashSet<FileId>,
     peek: Option<Peek>,
     /// The pane whose change bar the pointer is on.
     pub(super) pointed: Option<PaneId>,
@@ -161,17 +215,54 @@ impl Shell {
         Some((file, path.to_path_buf()))
     }
 
+    /// Source Control reads what is on screen against what was committed, and
+    /// shows the repository of the tab in front.
+    pub(super) fn follow_git(&mut self) {
+        let panes = self.workspace.core.pane_ids();
+        let open = panes.into_iter().filter_map(|pane| self.pane_path(pane)).map(|(_, path)| path).collect();
+        self.git.follow_open(open);
+        self.follow_repository();
+    }
+
     /// The changed lines of the file in `pane`, numbered from one.
     fn changes_of(&self, pane: PaneId) -> Option<(PathBuf, &BTreeMap<usize, LineChange>)> {
-        let (_, path) = self.pane_path(pane)?;
-        let changes = self.git.snapshot.as_ref()?.line_changes.get(&path)?;
+        let (file, path) = self.pane_path(pane)?;
+        let changes = self.git_gutter.marks.get(&file)?.lines.get(&path)?;
         Some((path, changes))
+    }
+
+    /// Compares the text of `pane`, saved or not, with what was committed.
+    fn refresh_marks(&mut self, pane: PaneId) {
+        let Some((file, path)) = self.pane_path(pane) else { return };
+        let base = self.git.snapshot.as_ref().and_then(|snapshot| snapshot.bases.get(&path)).cloned();
+        let Some((base, document)) = base.zip(self.workspace.core.documents.get(&file)) else {
+            self.git_gutter.marks.remove(&file);
+            return;
+        };
+        if document.buffer.is_file_backed() {
+            return;
+        }
+        let version = document.buffer.version();
+        let held = self.git_gutter.marks.get(&file);
+        if held.is_some_and(|held| held.version == version && Arc::ptr_eq(&held.base, &base)) {
+            return;
+        }
+        let text = document.buffer.text();
+        if text.len() + base.len() <= COMPARE_HERE {
+            let marks = Marks::of(path, version, base, text);
+            self.git_gutter.marks.insert(file, marks);
+        } else if self.git_gutter.comparing.insert(file) {
+            // The marks of the text before stay until these are ready.
+            let text = text.to_owned();
+            self.in_background(move || Arrival::Marks(file, Marks::of(path, version, base, &text)));
+        }
     }
 
     /// Readies the code to draw what Git says of the file in `pane`.
     pub(super) fn mark_git(&mut self, pane: PaneId) {
-        self.code.changes = self.changes_of(pane).and_then(|(path, _)| {
-            Some((self.git.snapshot.as_ref()?.line_changes.clone(), path))
+        self.refresh_marks(pane);
+        self.code.changes = self.pane_path(pane).and_then(|(file, path)| {
+            Some((self.git_gutter.marks.get(&file)?.lines.clone(), path))
         });
         self.code.blame = self.blame_label(pane);
     }
@@ -237,6 +328,10 @@ impl Shell {
         for arrival in arrived {
             match arrival {
                 Arrival::Blame(key, lines) => self.git_gutter.blame.finish(key, lines),
+                Arrival::Marks(file, marks) => {
+                    self.git_gutter.comparing.remove(&file);
+                    self.git_gutter.marks.insert(file, marks);
+                }
                 Arrival::Peek(path, line, content) => {
                     // Only the answer to the peek still open is kept.
                     if let Some(peek) = &mut self.git_gutter.peek {
@@ -337,13 +432,27 @@ impl Shell {
     }
 
     fn open_change_peek(&mut self, pane: PaneId, line: usize) {
-        let Some((_, path)) = self.pane_path(pane) else { return };
+        let Some((file, path)) = self.pane_path(pane) else { return };
         let Some(repository) = self.git.snapshot.as_ref().and_then(|s| s.repository_for_path(&path)) else { return };
         let Some(relative) = repository.relative_path(&path) else { return };
         let root = repository.worktree_root.clone();
+        // Git reads the disk, so unsaved text is compared here instead.
+        let unsaved = self
+            .workspace
+            .core
+            .documents
+            .get(&file)
+            .filter(|document| document.is_dirty())
+            .and_then(|document| {
+                let base = self.git.snapshot.as_ref()?.bases.get(&path)?.clone();
+                Some((base, document.buffer.text().to_owned()))
+            });
         self.git_gutter.peek = Some(Peek { pane, path: path.clone(), line, content: None, scroll: 0.0 });
         self.in_background(move || {
-            let result = load(&root, &relative, line).map_err(|error| error.user_message());
+            let result = match unsaved {
+                Some((base, text)) => Ok(unsaved_hunk(&root, &relative, &base, &text, line)),
+                None => load(&root, &relative, line).map_err(|error| error.user_message()),
+            };
             Arrival::Peek(path, line, result)
         });
     }
@@ -403,6 +512,8 @@ impl Shell {
         self.dialog = None;
         let Some(Peek { content: Some(Ok(Some(hunk))), .. }) = self.git_gutter.peek.take() else { return };
         let waker = self.waker.clone();
+        // The file may belong to another repository than the one shown.
+        self.choose_repository(&hunk.root);
         self.git.run(waker, tr("Discarded the change").into(), move |backend, _| {
             discard(backend, &hunk.root, &hunk.relative, hunk.target, hunk.block)
         });
