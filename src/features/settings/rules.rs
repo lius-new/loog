@@ -76,6 +76,9 @@ pub struct Settings {
     pub explorer_auto_reveal: bool,
     #[serde(default)]
     pub git_inline_blame: bool,
+    /// A column beside each editor names who last changed every line.
+    #[serde(default)]
+    pub git_blame_column: bool,
     #[serde(default)]
     pub git_split_diff: bool,
     /// Preview and focus corresponding changes in a split diff.
@@ -123,6 +126,7 @@ impl Default for Settings {
             markdown: Default::default(),
             explorer_auto_reveal: true,
             git_inline_blame: false,
+            git_blame_column: false,
             git_split_diff: false,
             git_diff_change_highlight: true,
             git_tree_view: false,
@@ -486,6 +490,7 @@ mod tests {
             markdown: Default::default(),
             explorer_auto_reveal: false,
             git_inline_blame: true,
+            git_blame_column: true,
             git_split_diff: true,
             git_diff_change_highlight: false,
             git_tree_view: true,

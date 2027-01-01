@@ -759,6 +759,14 @@ static DEFS: &[Def] = &[
         git_inline_blame
     ),
     switch!(
+        "git_blame_column",
+        "Blame column",
+        "Show who last changed each line in a column beside the text.",
+        SourceControl,
+        "",
+        git_blame_column
+    ),
+    switch!(
         "git_split_diff",
         "Side-by-side diff",
         "Open diffs with the old and new versions in two columns.",

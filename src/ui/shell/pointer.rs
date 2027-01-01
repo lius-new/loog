@@ -290,7 +290,6 @@ impl Shell {
             Hit::FolderDiscard(row) => self.discard_folder(row),
             Hit::MergeDone => self.finish_merge(),
             Hit::BlameLine(pane, line) => self.show_blamed(pane, line),
-            Hit::EditorHead(pane, act) => self.press_editor_head(pane, act),
             Hit::CompareSide(pane, newer) => self.press_compare_side(pane, newer),
             Hit::CompareSwap(pane) => self.swap_compared(pane),
             Hit::CompareBoth(pane) => self.compare_both_ways(pane),

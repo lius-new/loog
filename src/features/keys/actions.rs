@@ -317,7 +317,6 @@ OpenFolder => "workspace.open_folder", "Open a folder";
     GitAcceptCurrent => "git.keep_current_side", "Resolve the current file with our side";
     GitAcceptIncoming => "git.take_incoming_side", "Resolve the current file with their side";
     GitMarkResolved => "git.mark_resolved", "Mark the current file as resolved";
-    GitToggleBlame => "git.toggle_blame", "Show who last changed each line";
 
     DiffNextChange => "diff.next_change", "Go to the next change";
     DiffPreviousChange => "diff.previous_change", "Go to the previous change";

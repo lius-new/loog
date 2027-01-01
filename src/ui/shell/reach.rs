@@ -191,7 +191,7 @@ fn classify(hit: &Hit) -> Option<(Region, Role)> {
         Hit::CommitField => (Git, TextField),
         Hit::BlameLine(..) | Hit::CompareSide(..) | Hit::CompareSwap(_) | Hit::CompareBoth(_) | Hit::TodoArea | Hit::TodoRow(_) | Hit::TodoAction(_) | Hit::TodoStart | Hit::TodoCancel | Hit::MergeDone | Hit::MergeClose | Hit::MergeSide(_) | Hit::Commit | Hit::CommitOptions | Hit::CommitHistory | Hit::Continue | Hit::Sync(_) | Hit::ChangesHeader | Hit::ChangeAct(..) | Hit::FolderDiscard(_) => (Git, Button),
         Hit::Repositories | Hit::BranchHere | Hit::AbortOperation => (Git, Button),
-        Hit::EditorHead(..) | Hit::OpenThreeWay(_) => (Editor, Button),
+        Hit::OpenThreeWay(_) => (Editor, Button),
         Hit::MergeAgain => (Git, Button),
         Hit::Hub(branch_hub::HubHit::Field) => (Over, TextField),
         Hit::Hub(branch_hub::HubHit::Row(_)) => (Over, ListItem),

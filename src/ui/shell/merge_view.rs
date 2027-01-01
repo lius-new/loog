@@ -115,6 +115,14 @@ impl Shell {
         self.open_path(path, OpenMode::Permanent);
     }
 
+    /// The repository of the file in `pane` and the file's path in it.
+    fn held_file(&self, pane: PaneId) -> Option<(PathBuf, PathBuf)> {
+        let file = self.workspace.pane_document(pane)?;
+        let path = self.workspace.core.documents.get(&file)?.meta.resource.local_path()?;
+        let repository = self.git.snapshot.as_ref()?.repository_for_path(path)?;
+        Some((repository.worktree_root.clone(), repository.relative_path(path)?))
+    }
+
     /// The file in `pane` as its repository names it, when it is one of the
     /// shown repository's conflicts.
     pub(super) fn conflicted_file(&self, pane: PaneId) -> Option<PathBuf> {

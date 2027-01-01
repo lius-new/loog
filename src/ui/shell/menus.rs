@@ -328,7 +328,6 @@ impl Shell {
             self.entry("Fold Selection", Action::FoldSelection).enabled(lines),
             self.entry("Format Document", Action::Format),
             self.entry("Format Selection", Action::FormatSelections).enabled(selected),
-            MenuItem::new(tr("Blame"), Command::Do(Action::GitToggleBlame)).checked(self.blame_column).ruled(),
         ];
         self.popup = Some(looking(x, y, rows, Look::Editor));
     }

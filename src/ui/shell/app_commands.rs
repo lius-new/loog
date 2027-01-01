@@ -145,7 +145,6 @@ impl Shell {
             A::GitUndoCommit => self.git_act(GitAct::Undo),
             A::GitToggleAmend => self.git_act(GitAct::ToggleAmend),
             A::GitToggleAll => self.tick_all(),
-            A::GitToggleBlame => self.blame_column = !self.blame_column,
             A::GitToggleFile
             | A::GitDiscard
             | A::GitOpenChanges

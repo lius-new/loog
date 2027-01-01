@@ -11,10 +11,20 @@ const COLUMN: f32 = 210.0;
 const NARROWEST: f32 = 420.0;
 
 impl Shell {
+    /// The tabs of a pane, over the whole of it: what stands beside the text
+    /// is under them too.
+    pub(super) fn strip_of(&self, pane: PaneId) -> Option<Rect> {
+        let area = self.pane_area_of(pane)?;
+        let held = |list: &[(PaneId, Rect)]| list.iter().find(|(held, _)| *held == pane).map(|(_, r)| *r);
+        let merged = self.merge.as_ref().and_then(|merge| merge.placed).filter(|(held, _)| *held == pane);
+        let full = merged.map(|(_, full)| full).or_else(|| held(&self.blamed)).unwrap_or(area);
+        Some(Rect::new(full.x, full.y - TABS_H, full.w, TABS_H))
+    }
+
     /// Narrows each editor of a file in a repository by the column's width.
     pub(super) fn place_blame(&mut self) {
         self.blamed.clear();
-        if !self.blame_column {
+        if !self.settings.git_blame_column {
             return;
         }
         let merged = self.merge.as_ref().and_then(|merge| merge.placed).map(|(pane, _)| pane);

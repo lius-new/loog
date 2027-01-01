@@ -67,7 +67,7 @@
 - [x] 交互式变基：pick、reword、squash、fixup、drop，拖动和键盘排序（含合并提交的区间不支持）
 
 ### 第 7 批：编辑器与仓库
-- [x] 逐行 blame 栏，点提交跳到历史（编辑器右键菜单里开关；有未保存改动的文件不显示）
+- [x] 逐行 blame 栏，点提交跳到历史（在设置页开关；有未保存改动的文件不显示）
 - [x] 标题栏项目菜单里切换仓库和克隆
 
 ## 不做
@@ -93,7 +93,7 @@ init、子模块、LFS、sparse checkout、bisect 留给终端。
 ### 菜单
 - [x] B1 分支菜单措辞（Compare with main、Rebase main onto This… 等）
 - [x] B2 提交菜单顺序；去掉“Select for Compare”
-- [x] B3 文件菜单：Blame、File History、Add to .gitignore
+- [x] B3 文件菜单：File History、Add to .gitignore（Blame 改为只在设置页开关）
 - [x] B4 提交选项菜单顺序
 - [x] B5 Pull 菜单加 Show Incoming Commits，Push 菜单加 Push Tags Too
 - [x] B6 标签、stash 菜单对齐
@@ -122,7 +122,7 @@ init、子模块、LFS、sparse checkout、bisect 留给终端。
 - [x] F2 拉取被挡、推送被拒改为带操作按钮的通知，不用弹窗
 
 ### 编辑器与冲突
-- [x] G1 编辑器工具条：Blame、Inline Blame、History、Changes
+- [x] G1 编辑器工具条：不做。试用后移除；Blame 栏和行内 Blame 在设置页开关，历史和变更从原有面板进入
 - [x] G2 三方视图：接受按钮和 Start Over 放在工具条，单行列标题（保留应用自己的 Mark Resolved；Start Over 回到打开视图时的内容，可撤销）
 - [x] G3 就地冲突处加 “Open Three-Way View”
 - [x] G4 冲突时分组标题为 “Conflicts”（仅当列表全是冲突文件）、改动被自动搁置时给出提示、未解决时 Continue 置灰

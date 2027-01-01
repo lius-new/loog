@@ -143,8 +143,6 @@ pub(crate) enum GitAct {
     AskDeleteRemoteBranch(String),
     DeleteRemoteBranch(String),
     ShowHistory(String),
-    /// Opens a changed file with who wrote each line beside it.
-    Blame(PathBuf),
     /// Opens a changed file with its commits below.
     FileHistory(PathBuf),
     /// Writes this new file into `.gitignore`.
@@ -352,20 +350,11 @@ impl Shell {
                     self.open_change(entry, None);
                 }
             }
-            act @ (GitAct::Blame(_) | GitAct::FileHistory(_)) => {
-                let (path, blame) = match act {
-                    GitAct::Blame(path) => (path, true),
-                    GitAct::FileHistory(path) => (path, false),
-                    _ => return,
-                };
+            GitAct::FileHistory(path) => {
                 let Some(root) = self.git.repository().map(|r| r.worktree_root.clone()) else { return };
                 self.run(Command::Open(root.join(path)));
-                if blame {
-                    self.blame_column = true;
-                } else {
-                    self.history.show_file();
-                    self.show_dock(super::dock::Dock::Commits);
-                }
+                self.history.show_file();
+                self.show_dock(super::dock::Dock::Commits);
             }
             GitAct::Ignore(path) => {
                 let done = tr_with("Ignored {path}", &[("path", &path.display().to_string())]);
@@ -750,7 +739,6 @@ impl Shell {
             let mut rows = vec![
                 git("Open Changes", GitAct::Diff(path.clone())),
                 MenuItem::new(tr("Open File"), Command::Open(whole.clone())).enabled(there),
-                git("Blame", GitAct::Blame(path.clone())).enabled(there && !untracked),
                 git("File History", GitAct::FileHistory(path.clone())).enabled(there && !untracked),
             ];
             match group {

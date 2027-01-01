@@ -114,7 +114,6 @@ impl Shell {
             })
             .collect();
         self.place_merge();
-        self.place_editor_heads();
         self.place_blame();
     }
 
@@ -744,7 +743,6 @@ impl Shell {
         if merged.is_some() {
             self.draw_merge(canvas, pane);
         }
-        self.draw_editor_head(canvas, pane);
         if blamed.is_some() {
             self.draw_blame(canvas, pane);
         }

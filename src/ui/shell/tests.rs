@@ -5073,7 +5073,12 @@ fn the_blame_column_names_each_run_and_shows_its_commit() {
     shell.git.watch(vec![folder.0.clone()], None);
     shell.open_path(notes, OpenMode::Permanent);
     let pane = shell.workspace.active_pane();
-    shell.run(Command::Do(Action::GitToggleBlame));
+    // The column is a setting, turned on as the settings page does it.
+    let column = |shell: &mut Shell, shown: bool| {
+        let value = crate::features::settings::registry::Value::Bool(shown);
+        shell.change_setting("git_blame_column", super::settings_page::Change::Set(value));
+    };
+    column(&mut shell, true);
     let limit = Instant::now() + std::time::Duration::from_secs(20);
     while shell.hits.rect_of(&Hit::BlameLine(pane, 2)).is_none() {
         shell.event(Event::Woken);
@@ -5086,16 +5091,12 @@ fn the_blame_column_names_each_run_and_shows_its_commit() {
     click(&mut shell, Hit::BlameLine(pane, 1));
     assert!(shell.terminals.open);
     assert_eq!(shell.history.picked(), Some(first.as_str()));
-    // The bar over the file holds the same column, and its history.
-    let head = |act| Hit::EditorHead(pane, act);
-    frame(&mut view, &mut shell);
-    click(&mut shell, head(super::editor_head::EditorAct::Blame));
-    frame(&mut view, &mut shell);
-    assert!(shell.hits.rect_of(&Hit::BlameLine(pane, 1)).is_none());
-    click(&mut shell, head(super::editor_head::EditorAct::Blame));
-    click(&mut shell, head(super::editor_head::EditorAct::History));
-    frame(&mut view, &mut shell);
-    assert!(shell.terminals.open);
+    for shown in [false, true] {
+        column(&mut shell, shown);
+        frame(&mut view, &mut shell);
+        frame(&mut view, &mut shell);
+        assert_eq!(shell.hits.rect_of(&Hit::BlameLine(pane, 1)).is_some(), shown);
+    }
     // Unsaved edits are not what Git blames.
     shell.run(Command::Do(Action::ToggleOutput));
     shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(0));

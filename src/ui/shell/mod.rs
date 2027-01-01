@@ -16,7 +16,6 @@ mod rebase;
 mod blame_column;
 mod compare;
 mod diff_head;
-mod editor_head;
 mod code_commands;
 mod commands;
 mod extension_input;
@@ -352,7 +351,6 @@ pub(crate) enum Hit {
     OpenThreeWay(PaneId),
     /// A line of the blame column: its pane and line.
     BlameLine(PaneId, usize),
-    EditorHead(PaneId, editor_head::EditorAct),
     /// One side of a comparison's bar; true for the newer.
     CompareSide(PaneId, bool),
     CompareSwap(PaneId),
@@ -694,12 +692,8 @@ pub(crate) struct Shell {
     merge: Option<merge_view::MergeView>,
     /// The interactive rebase being arranged in the history.
     todo: Option<rebase::Todo>,
-    /// A column beside each editor names who last changed every line.
-    blame_column: bool,
-    /// Where that column lies, and all of the room of its pane.
+    /// Where the blame column lies, and all of the room of its pane.
     blamed: Vec<(PaneId, Rect)>,
-    /// The bar over each editor that has one, as it was placed.
-    headed: Vec<(PaneId, Rect)>,
     prompt_leaving: Option<files::Prompt>,
     highlighting_leaving: Option<highlighting::Highlighting>,
     /// The guides of the list of changes being drawn.
@@ -817,9 +811,7 @@ impl Shell {
             diff_heads: Vec::new(),
             merge: None,
             todo: None,
-            blame_column: false,
             blamed: Vec::new(),
-            headed: Vec::new(),
             prompt_leaving: None,
             highlighting_leaving: None,
             change_guides: Default::default(),
