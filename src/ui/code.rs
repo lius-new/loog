@@ -18,9 +18,13 @@ use std::{collections::HashMap, ops::Range, rc::Rc};
 const PADDING: f32 = 4.0;
 /// Either side of the numbers: from the edge, and to the fold arrows.
 const NUMBER_PAD: f32 = 7.0;
-/// The fold arrows, and what is left after them.
-const FOLD: f32 = 10.0;
-const FOLD_PAD: f32 = 3.0;
+/// The fold arrows, and what is left after them: the change bar, and room that
+/// keeps it apart from an arrow.
+pub(crate) const FOLD: f32 = 10.0;
+pub(crate) const FOLD_PAD: f32 = 8.0;
+/// A change bar, at the gutter's edge. Lit, it reaches as far again into the
+/// room left of the text.
+pub(crate) const CHANGE_BAR: f32 = 3.0;
 /// Room the scrollbar takes from a wrapped row.
 const SCROLLBAR: f32 = 12.0;
 /// Shaped lines kept before the cache starts over.
@@ -524,7 +528,7 @@ impl Code {
             // A conflict's bar replaces the change bar: Git sees its lines as
             // plain additions.
             if conflict.is_some() {
-                canvas.fill(Rect::new(area.x + gutter - 3.0, top, 3.0, self.line_height), c().warning);
+                canvas.fill(Rect::new(area.x + gutter - CHANGE_BAR, top, CHANGE_BAR, self.line_height), c().warning);
             } else if let Some(change) = change {
                 let colors = c().diff;
                 let color = match change {
@@ -537,8 +541,8 @@ impl Code {
                 let same = |line: usize| marked.and_then(|lines| lines.get(&line).copied()) == Some(change);
                 let above = if shown.continuation || same(row) { 0.0 } else { 2.0 };
                 let below = if goes_on || same(row + 2) { 0.0 } else { 2.0 };
-                let wide = 3.0 + 3.0 * self.lit_changes.get(&row).copied().unwrap_or(0.0);
-                canvas.fill(Rect::new(area.x + gutter - 3.0, top + above, wide, self.line_height - above - below), color);
+                let wide = CHANGE_BAR * (1.0 + self.lit_changes.get(&row).copied().unwrap_or(0.0));
+                canvas.fill(Rect::new(area.x + gutter - CHANGE_BAR, top + above, wide, self.line_height - above - below), color);
             }
             let said = self.blame.as_ref().filter(|blame| blame.0 == row && !goes_on && composed.is_none());
             let said = said.map(|blame| blame.1.clone());

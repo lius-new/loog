@@ -242,7 +242,7 @@ impl Shell {
         }
     }
 
-    fn set_cursor(&self, canvas: &mut Canvas<'_>) {
+    fn set_cursor(&mut self, canvas: &mut Canvas<'_>) {
         use loog_render::Cursor;
         if let Some(map) = &self.terminal_map {
             return canvas.cursor(if map.takes() { Cursor::Move } else { Cursor::NotAllowed });
@@ -287,7 +287,11 @@ impl Shell {
                 }
             }
             Some(Hit::ReadingCopy(..)) => canvas.cursor(Cursor::Pointer),
-            Some(Hit::Gutter(pane)) if self.git_gutter.pointed == Some(pane) => canvas.cursor(Cursor::Pointer),
+            Some(Hit::Gutter(pane))
+                if self.git_gutter.pointed == Some(pane) || self.on_fold_arrow(pane, self.pointer.0, self.pointer.1) =>
+            {
+                canvas.cursor(Cursor::Pointer)
+            }
             Some(Hit::SidebarSash) => canvas.cursor(Cursor::ResizeHorizontal),
             Some(Hit::SearchTool(SearchTool::Split) | Hit::Outline(OutlineHit::Split) | Hit::TerminalSash | Hit::HistorySash(2)) => canvas.cursor(Cursor::ResizeVertical),
             Some(Hit::HistorySash(_)) => canvas.cursor(Cursor::ResizeHorizontal),
@@ -758,7 +762,9 @@ impl Shell {
         let gutter_name = loog_ui::core::part(loog_ui::core::id("gutter-arrows"), format!("{pane:?}").bytes().fold(0, |n, b| n * 31 + usize::from(b)));
         let wide = self.workspace.editor(pane).map_or(0.0, |editor| self.code.gutter(editor.buffer()));
         let gutter = Rect::new(area.x, area.y, wide, area.h);
-        let on_gutter = self.controls.ui.pointed(loog_ui::core::part(gutter_name, 1), "", gutter);
+        // Asked of the place, not of a control: the change bars' controls lie
+        // over the gutter, and would keep the arrows of changed lines away.
+        let on_gutter = self.controls.ui.points_at(gutter);
         let pointed = self.controls.ui.fade(gutter_name, loog_ui::motion::channel::HOVER, on_gutter, loog_ui::motion::HOVER);
         // What moves up from below the view is coloured before it arrives.
         let below = unfolding.map_or(0.0, |(_, rows, p)| rows as f32 * self.code.line_height * (1.0 - p));
@@ -775,7 +781,7 @@ impl Shell {
         let underlines = self.underlines(pane);
         self.mark_git(pane);
         self.code.conflicts = self.conflicts_of(pane);
-        self.light_change_bars(pane, area, &map, view.scroll.1, &headers);
+        let bars = self.light_change_bars(pane, area, &map, view.scroll.1);
         let composing = Composing { text: &self.composing.0, caret: self.composing.1 };
         let settings = self.editor_settings(pane);
         self.code.indent = settings.indent_guides.then_some(if settings.use_tabs { settings.tab_width } else { settings.indent_size }.max(1));
@@ -827,6 +833,10 @@ impl Shell {
         let line_height = code.line_height;
         self.hits.push(area, Hit::Code(pane));
         self.hits.push(Rect::new(area.x, area.y, gutter, area.h), Hit::Gutter(pane));
+        // A lit bar reaches past the gutter, and is taken hold of there too.
+        for bar in bars {
+            self.hits.push(bar, Hit::Gutter(pane));
+        }
         for pin in pins.iter().rev() {
             let top = (area.y + pin.top).max(area.y);
             let height = area.y + pin.top + line_height - top;

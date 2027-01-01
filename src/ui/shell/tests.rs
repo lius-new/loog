@@ -4133,6 +4133,70 @@ fn an_unsaved_edit_is_marked_and_shows_what_was_committed() {
 }
 
 #[test]
+fn a_fold_arrow_and_the_change_bar_beside_it_each_answer_for_themselves() {
+    let folder = Folder::new("fold-beside-bar");
+    committed(&folder, &["a.txt"]);
+    let notes = folder.0.join("a.txt");
+    // The first line is changed, and heads a block.
+    std::fs::write(&notes, "top\n    one\n    two\nend\n").unwrap();
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(vec![folder.0.clone()], None);
+    shell.open_path(notes, OpenMode::Permanent);
+    let pane = shell.workspace.active_pane();
+    until(&mut shell, &mut view, "the marks", &|s| s.code.changes.as_ref().is_some_and(|(all, path)| !all[path].is_empty()));
+
+    let (_, top) = shell.point_of(pane, 0).unwrap();
+    let editor = shell.workspace.editor(pane).unwrap();
+    let edge = shell.view_of(pane).unwrap().area.x + shell.code.gutter(editor.buffer());
+    let (arrow, bar, y) = (edge - 13.0, edge - 2.0, top + 4.0);
+    // What is drawn where the first line's arrow goes.
+    let middle = top + shell.code.line_height * 0.5;
+    let drawn = |view: &Offscreen| {
+        let pixels = view.pixels().unwrap();
+        let (left, upper) = ((edge - 18.0) as usize, (middle - 5.0) as usize);
+        (upper..upper + 10).flat_map(|row| pixels[(row * WIDTH as usize + left) * 4..][..9 * 4].to_vec()).collect::<Vec<_>>()
+    };
+    let bare = drawn(&view);
+
+    // Over the arrow it shows, and the bar stays as it was.
+    shell.event(Event::PointerMove { x: arrow, y });
+    frame(&mut view, &mut shell);
+    assert!(shell.on_fold_arrow(pane, arrow, y));
+    assert!(shell.code.lit_changes.is_empty(), "the bar lit for the arrow");
+    assert_ne!(drawn(&view), bare, "no arrow on the changed line");
+    shot(&view, "fold-arrow-pointed");
+    // Crossing to the bar asks to be drawn again.
+    assert!(shell.event(Event::PointerMove { x: bar, y }));
+    frame(&mut view, &mut shell);
+    assert!(!shell.on_fold_arrow(pane, bar, y));
+    assert!(!shell.code.lit_changes.is_empty());
+    shot(&view, "fold-bar-pointed");
+
+    // A changed line's number, and the room before its bar, are not the bar.
+    let (_, second) = shell.point_of(pane, 4).unwrap();
+    for x in [edge - 30.0, edge - 5.0] {
+        shell.event(Event::press(x, second + 4.0));
+        shell.event(Event::release(x, second + 4.0));
+        frame(&mut view, &mut shell);
+        assert!(!shell.peeking(), "opened from {} left of the gutter's end", edge - x);
+    }
+    // And a press on the arrow and on the bar does only its own.
+    let shown = shell.display_map(pane).unwrap().len();
+    shell.event(Event::press(arrow, y));
+    shell.event(Event::release(arrow, y));
+    frame(&mut view, &mut shell);
+    assert_eq!(shell.display_map(pane).unwrap().len(), shown - 2);
+    assert!(shell.hits.rect_of(&Hit::GitPeek(git_gutter::PeekHit::Close)).is_none());
+    // The far half of the lit bar, past the gutter, is the bar too.
+    shell.event(Event::press(edge + 2.0, y));
+    shell.event(Event::release(edge + 2.0, y));
+    until(&mut shell, &mut view, "the change", &|s| s.hits.rect_of(&Hit::GitPeek(git_gutter::PeekHit::Close)).is_some());
+    assert_eq!(shell.display_map(pane).unwrap().len(), shown - 2);
+}
+
+#[test]
 fn each_repository_keeps_its_own_and_is_picked_by_tab_or_list() {
     let (first, second) = (Folder::new("repo-a"), Folder::new("repo-b"));
     committed(&first, &["a.txt"]);

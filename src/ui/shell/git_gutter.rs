@@ -10,7 +10,9 @@ use super::*;
 use super::search_panel::tool_button;
 use loog_ui::display::scroll_bar;
 use loog_ui::kit::hot;
+use loog_ui::motion::{channel, HOVER};
 use crate::domain::notification_center::Severity;
+use crate::ui::code::{CHANGE_BAR, FOLD, FOLD_PAD};
 use crate::features::git::actions::BlockAction;
 use crate::features::git::blame::{is_uncommitted, BlameCache, BlameKey};
 use crate::features::git::diff_document::{ChangeBlock, DiffDocument, DiffRow, DiffRowKind};
@@ -28,8 +30,8 @@ use crate::infrastructure::git::CliGitBackend;
 const HEADER: f32 = 34.0;
 /// As many rows as the card shows before it scrolls.
 const MOST_ROWS: usize = 12;
-/// How far left of the gutter's edge the change bar is taken hold of.
-const BAR_REACH: f32 = 5.0;
+/// How far left of the gutter's end a fold arrow reaches.
+const ARROW_REACH: f32 = FOLD_PAD + FOLD + 3.0;
 /// The narrowest the card is drawn, where there is room.
 const LEAST_WIDE: f32 = 420.0;
 
@@ -354,20 +356,38 @@ impl Shell {
         any
     }
 
-    /// Whether `x` on `line`, counted from zero, is on what opens its change:
-    /// the line's number and its bar. The fold arrow between them keeps to
-    /// itself on a line that has one.
-    fn on_changed_line(&self, pane: PaneId, x: f32, line: usize, headers: &[usize]) -> bool {
+    /// Whether `x` on `line`, counted from zero, is on the bar of its change,
+    /// as wide as the bar gets when lit. Nothing else opens the change.
+    fn on_change_bar(&self, pane: PaneId, x: f32, line: usize) -> bool {
         let Some(view) = self.view_of(pane) else { return false };
         let Some(editor) = self.workspace.editor(pane) else { return false };
         let edge = view.area.x + self.code.gutter(editor.buffer());
-        let arrow = headers.contains(&line) && x >= edge - 16.0 && x < edge - BAR_REACH;
-        !arrow && self.changes_of(pane).is_some_and(|(_, changes)| changes.contains_key(&(line + 1)))
+        (edge - CHANGE_BAR..edge + CHANGE_BAR).contains(&x)
+            && self.changes_of(pane).is_some_and(|(_, changes)| changes.contains_key(&(line + 1)))
     }
 
-    /// A press on a changed line's number or bar opens its change.
-    pub(super) fn press_change_bar(&mut self, pane: PaneId, x: f32, line: usize, headers: &[usize]) -> bool {
-        if !self.on_changed_line(pane, x, line, headers) {
+    /// Whether a press at `(x, y)` in the gutter would fold or unfold a block
+    /// from its arrow.
+    pub(super) fn on_fold_arrow(&mut self, pane: PaneId, x: f32, y: f32) -> bool {
+        let Some(view) = self.view_of(pane) else { return false };
+        let Some(map) = self.display_map(pane) else { return false };
+        let blocks = self.blocks(pane);
+        let Some(editor) = self.workspace.editor(pane) else { return false };
+        let line = map.source_line(self.code.row_at(&map, view, y));
+        let headers: Vec<usize> = blocks.iter().map(|block| block.0).collect();
+        let edge = view.area.x + self.code.gutter(editor.buffer());
+        headers.contains(&line) && (edge - ARROW_REACH..edge - CHANGE_BAR).contains(&x)
+    }
+
+    /// Whether a change is open, loaded or not.
+    #[cfg(test)]
+    pub(super) fn peeking(&self) -> bool {
+        self.git_gutter.peek.is_some()
+    }
+
+    /// A press on a changed line's bar opens its change.
+    pub(super) fn press_change_bar(&mut self, pane: PaneId, x: f32, line: usize) -> bool {
+        if !self.on_change_bar(pane, x, line) {
             return false;
         }
         self.toggle_peek(pane, line + 1);
@@ -375,7 +395,8 @@ impl Shell {
     }
 
     /// Widens the bar of the change the pointer is on, the whole run of it.
-    pub(super) fn light_change_bars(&mut self, pane: PaneId, area: Rect, map: &DisplayMap, scroll: f32, headers: &[usize]) {
+    /// Returns where each bar in view is taken hold of.
+    pub(super) fn light_change_bars(&mut self, pane: PaneId, area: Rect, map: &DisplayMap, scroll: f32) -> Vec<Rect> {
         self.code.lit_changes.clear();
         let mut runs: Vec<(usize, usize, LineChange)> = Vec::new();
         for (&line, &change) in self.changes_of(pane).map(|(_, changes)| changes).into_iter().flatten() {
@@ -384,7 +405,7 @@ impl Shell {
                 _ => runs.push((line, line, change)),
             }
         }
-        let Some(editor) = self.workspace.editor(pane) else { return };
+        let Some(editor) = self.workspace.editor(pane) else { return Vec::new() };
         let buffer = editor.buffer();
         let (gutter, row) = (self.code.gutter(buffer), self.code.line_height);
         let count = buffer.line_of(buffer.len()) + 1;
@@ -397,13 +418,14 @@ impl Shell {
             .filter(|run| run.0 <= count)
             .filter_map(|(first, last, _)| {
                 let (top, bottom) = (top_of(first - 1).max(area.y), top_of(last).min(area.y + area.h));
-                (bottom > top).then(|| (first - 1, last - 1, Rect::new(area.x, top, gutter + 3.0, bottom - top)))
+                let bar = Rect::new(area.x + gutter - CHANGE_BAR, top, CHANGE_BAR * 2.0, bottom - top);
+                (bottom > top).then(|| (first - 1, last - 1, bar))
             })
             .collect();
         let (x, y) = self.pointer;
         let under = shown.iter().any(|run| self.controls.ui.points_at(run.2)).then(|| {
             let line = map.source_line(self.code.row_at(map, View { area, scroll: (0.0, scroll) }, y));
-            self.on_changed_line(pane, x, line, headers).then_some(line)
+            self.on_change_bar(pane, x, line).then_some(line)
         });
         let under = under.flatten();
         match under {
@@ -411,13 +433,19 @@ impl Shell {
             None if self.git_gutter.pointed == Some(pane) => self.git_gutter.pointed = None,
             None => {}
         }
+        let bars = shown.iter().map(|run| run.2).collect();
         for (first, last, spot) in shown {
             let name = loog_ui::core::id(&format!("change bar {pane:?} {first}"));
-            let glow = hot(&mut self.controls.ui, name, "Show change", spot).glow;
+            hot(&mut self.controls.ui, name, "Show change", spot);
+            // A bar lights only where a press opens its change, not for the
+            // pointer on a fold arrow beside it.
+            let on = under.is_some_and(|line| (first..=last).contains(&line));
+            let glow = self.controls.ui.fade(loog_ui::core::part(name, 1), channel::HOVER, on, HOVER);
             if glow > 0.0 {
                 self.code.lit_changes.extend((first..=last).map(|line| (line, glow)));
             }
         }
+        bars
     }
 
     pub(super) fn scroll_peek(&mut self, down: f32) -> bool {

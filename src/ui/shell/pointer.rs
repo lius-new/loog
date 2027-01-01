@@ -510,8 +510,7 @@ impl Shell {
             map.source_line(self.code.row_at(&map, view, y))
         });
         let blocks = self.blocks(pane);
-        let headers: Vec<usize> = blocks.iter().map(|block| block.0).collect();
-        if line.is_some_and(|line| self.press_change_bar(pane, x, line, &headers)) {
+        if line.is_some_and(|line| self.press_change_bar(pane, x, line)) {
             return;
         }
         match line {
@@ -649,7 +648,11 @@ impl Shell {
                 Some(Hit::TerminalGrid(id)) => self.terminal_moved(id, x, y),
                 _ => {
                     let unlinked = self.hover_link(false);
-                    unlinked || matches!(hover, Some(Hit::DiffChange(..) | Hit::DiffDiscard(..) | Hit::DiffTick(..) | Hit::DiffLine(..))) && self.git.link
+                    // The gutter answers by place: its fold arrows and change
+                    // bars light apart from each other.
+                    unlinked
+                        || matches!(hover, Some(Hit::Gutter(_)))
+                        || matches!(hover, Some(Hit::DiffChange(..) | Hit::DiffDiscard(..) | Hit::DiffTick(..) | Hit::DiffLine(..))) && self.git.link
                 }
             },
             Some(Drag::Tab(..) | Drag::File) => self.carried(x, y),
