@@ -304,6 +304,16 @@ pub fn parse_branches(input: &[u8]) -> GitResult<Vec<BranchInfo>> {
         let oid = String::from_utf8_lossy(next()?).into_owned();
         let upstream = next()?;
         let worktree = next()?;
+        let updated = String::from_utf8_lossy(next()?).parse().unwrap_or_default();
+        // "ahead 2, behind 1", or nothing when level or without an upstream.
+        let (mut ahead, mut behind) = (0, 0);
+        for part in String::from_utf8_lossy(next()?).split(", ") {
+            match part.split_once(' ') {
+                Some(("ahead", count)) => ahead = count.parse().unwrap_or_default(),
+                Some(("behind", count)) => behind = count.parse().unwrap_or_default(),
+                _ => {}
+            }
+        }
         let remote = reference.starts_with(b"refs/remotes/");
         if remote && reference.ends_with(b"/HEAD") {
             continue;
@@ -316,6 +326,9 @@ pub fn parse_branches(input: &[u8]) -> GitResult<Vec<BranchInfo>> {
             upstream: (!upstream.is_empty())
                 .then(|| String::from_utf8_lossy(upstream).into_owned()),
             worktree_path: (!worktree.is_empty()).then(|| bytes_to_path(worktree)),
+            updated,
+            ahead,
+            behind,
         });
     }
     Ok(branches)
@@ -328,9 +341,9 @@ mod tests {
 
     #[test]
     fn branches_skip_remote_head_symrefs() {
-        let input = b"refs/heads/main\0main\0*\0aaa\0origin/main\0/repo\0\n\
-refs/remotes/origin/HEAD\0origin\0 \0aaa\0\0\0\n\
-refs/remotes/origin/main\0origin/main\0 \0aaa\0\0\0\n";
+        let input = b"refs/heads/main\0main\0*\0aaa\0origin/main\0/repo\x001700000000\0ahead 2, behind 1\0\n\
+refs/remotes/origin/HEAD\0origin\0 \0aaa\0\0\0\x000\0\0\n\
+refs/remotes/origin/main\0origin/main\0 \0aaa\0\0\0\x000\0\0\n";
         let branches = parse_branches(input).unwrap();
         assert_eq!(
             branches
@@ -342,13 +355,14 @@ refs/remotes/origin/main\0origin/main\0 \0aaa\0\0\0\n";
         assert_eq!(branches[0].upstream.as_deref(), Some("origin/main"));
         assert_eq!(branches[0].worktree_path, Some(PathBuf::from("/repo")));
         assert_eq!(branches[1].worktree_path, None);
+        assert_eq!((branches[0].updated, branches[0].ahead, branches[0].behind), (1_700_000_000, 2, 1));
     }
 
     #[test]
     fn branch_worktree_paths_preserve_tabs_newlines_and_unicode() {
         let path = "/repo/中文\tworktree\nnext";
         let input = format!(
-            "refs/heads/topic\0topic\0 \0abc\0\0{path}\0\nrefs/heads/main\0main\0*\0abc\0\0/repo\0\n"
+            "refs/heads/topic\0topic\0 \0abc\0\0{path}\x000\0\0\nrefs/heads/main\0main\0*\0abc\0\0/repo\x000\0\0\n"
         );
         let branches = parse_branches(input.as_bytes()).unwrap();
         assert_eq!(branches.len(), 2);

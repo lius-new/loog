@@ -130,6 +130,9 @@ impl CliGitBackend {
         if signoff {
             args.push("--signoff");
         }
+        if self.skip_hooks {
+            args.push("--no-verify");
+        }
         let mut command = GitCommand::new().cwd(repository).args(args);
         if !keep_message {
             command = command.stdin(message.as_bytes().to_vec());
@@ -224,6 +227,9 @@ impl CliGitBackend {
         if signoff {
             args.push("--signoff".into());
         }
+        if self.skip_hooks {
+            args.push("--no-verify".into());
+        }
         let output = git(
             args,
             if keep_message {
@@ -268,31 +274,44 @@ impl CliGitBackend {
     ) -> GitResult<Vec<String>> {
         let raw = self.zero_context_diff(repository, DiffTarget::HeadToWorktree, path)?;
         let diff = crate::features::git::diff::split_raw_diff(&raw)?;
-        let mut patches = Vec::new();
+        // For each hunk taken from: all of it, or the lines of it chosen.
+        let mut taken: BTreeMap<usize, (bool, Vec<ChangeBlock>)> = BTreeMap::new();
         for block in chosen {
-            let hunk = diff
-                .hunks
-                .iter()
-                .find(|hunk| {
-                    (
-                        hunk.old_start,
-                        hunk.old_lines,
-                        hunk.new_start,
-                        hunk.new_lines,
-                    ) == (
-                        block.old_start,
-                        block.old_lines,
-                        block.new_start,
-                        block.new_lines,
-                    )
+            let whole = diff.hunks.iter().position(|hunk| {
+                (hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines)
+                    == (block.old_start, block.old_lines, block.new_start, block.new_lines)
+            });
+            // One line is a block with nothing on its other side.
+            let line = || {
+                diff.hunks.iter().position(|hunk| match (block.old_lines, block.new_lines) {
+                    (1, 0) => (hunk.old_start..hunk.old_start + hunk.old_lines).contains(&block.old_start),
+                    (0, 1) => (hunk.new_start..hunk.new_start + hunk.new_lines).contains(&block.new_start),
+                    _ => false,
                 })
-                .ok_or_else(|| {
-                    GitError::new(
+            };
+            match (whole, whole.or_else(line)) {
+                (Some(at), _) => taken.entry(at).or_default().0 = true,
+                (None, Some(at)) => taken.entry(at).or_default().1.push(*block),
+                (None, None) => {
+                    return Err(GitError::new(
                         GitErrorKind::Conflict,
                         "A selected change moved since it was chosen. Select it again.",
-                    )
-                })?;
-            let patch = diff.patch(hunk).ok_or_else(|| {
+                    ));
+                }
+            }
+        }
+        let mut patches = Vec::new();
+        for (at, (whole, lines)) in taken {
+            let hunk = &diff.hunks[at];
+            let cut = (!whole).then(|| {
+                crate::features::git::diff::part_of_hunk(hunk, |added, nth| {
+                    lines.iter().any(|line| match added {
+                        true => line.new_lines == 1 && line.new_start == hunk.new_start + nth,
+                        false => line.old_lines == 1 && line.old_start == hunk.old_start + nth,
+                    })
+                })
+            });
+            let patch = diff.patch(cut.as_ref().unwrap_or(hunk)).ok_or_else(|| {
                 GitError::new(
                     GitErrorKind::Unsupported,
                     "New, deleted and renamed files are committed as a whole.",
@@ -302,6 +321,65 @@ impl CliGitBackend {
         }
         patches.sort_by_key(|(start, _)| std::cmp::Reverse(*start));
         Ok(patches.into_iter().map(|(_, patch)| patch).collect())
+    }
+
+    /// The user's own latest commit messages, each once.
+    pub fn recent_messages(&self, repository: &Path, limit: usize) -> GitResult<Vec<String>> {
+        if !self.has_head(repository)? {
+            return Ok(Vec::new());
+        }
+        let mut args: Vec<OsString> = vec!["log".into(), "--no-merges".into(), "--format=%B%x00".into()];
+        args.push(format!("--max-count={}", limit * 5).into());
+        if let Some(email) = self.config_value(repository, &["user.email"])? {
+            args.extend(["--fixed-strings".into(), format!("--author={email}").into()]);
+        }
+        let output = self
+            .runner
+            .run(GitCommand::new().cwd(repository).args(args).read_only())?
+            .stdout_text()?;
+        let mut messages: Vec<String> = Vec::new();
+        for message in output.split('\0').map(str::trim) {
+            if !message.is_empty() && !messages.iter().any(|held| held == message) {
+                messages.push(message.to_owned());
+            }
+        }
+        messages.truncate(limit);
+        Ok(messages)
+    }
+
+    /// What `commit.template` holds, without its comment lines.
+    pub fn commit_template(&self, repository: &Path) -> GitResult<Option<String>> {
+        let Some(path) = self.config_value(repository, &["--type=path", "commit.template"])? else {
+            return Ok(None);
+        };
+        let text = std::fs::read_to_string(repository.join(path))
+            .map_err(|error| GitError::new(GitErrorKind::Io, error.to_string()))?;
+        let kept: Vec<&str> = text.lines().filter(|line| !line.starts_with('#')).collect();
+        Ok(Some(kept.join("\n").trim().to_owned()))
+    }
+
+    /// Whether a plain pull of `branch` rebases, as the configuration has it.
+    pub fn pulls_with_rebase(&self, repository: &Path, branch: &str) -> GitResult<bool> {
+        let own = format!("branch.{branch}.rebase");
+        let value = match self.config_value(repository, &[&own])? {
+            Some(value) => Some(value),
+            None => self.config_value(repository, &["pull.rebase"])?,
+        };
+        Ok(value.is_some_and(|value| value != "false"))
+    }
+
+    fn config_value(&self, repository: &Path, query: &[&str]) -> GitResult<Option<String>> {
+        let output = self.runner.run(
+            GitCommand::new()
+                .cwd(repository)
+                .args(["config", "--get"].iter().chain(query).copied())
+                .read_only()
+                .accept_exit_code(1),
+        )?;
+        if output.code != Some(0) {
+            return Ok(None);
+        }
+        Ok(Some(output.stdout_text()?.trim().to_owned()).filter(|value| !value.is_empty()))
     }
 
     /// Where the private index of a commit goes: inside the Git directory.

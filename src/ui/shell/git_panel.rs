@@ -1,10 +1,13 @@
 //! Source Control in the sidebar, and the diff shown over the panes.
 
-use crate::domain::notification_center::Severity;
 use super::super::git::{tree_rows, ChangeRow};
 use super::super::icons;
 use super::super::kit::text_top;
+use super::controls::{link, quiet};
+use super::git_ops::{PreviewKind, PreviewOption};
+use super::history_detail::wrap;
 use super::*;
+use crate::features::git::types::RepositoryState;
 use crate::features::explorer::ports::FileOpsPort;
 use crate::features::git::actions::SyncPlan;
 use crate::features::git::commit_selection::{CheckState, CommitChoice};
@@ -14,6 +17,7 @@ use crate::features::git::DiffRequest;
 use crate::features::git::diff_document::{short_oid, DiffDocument, DiffSection};
 use crate::domain::identity::ViewId;
 use std::sync::Arc;
+use crate::features::git::types::PullMode;
 use crate::features::git::{ChangeGroup, ChangeKind, ConflictSide, DiffTarget, GitError, GitResult, HeadState};
 use crate::features::git::types::comparable_path;
 use crate::infrastructure::git::CliGitBackend;
@@ -24,12 +28,10 @@ use loog_render::{Key, Modifiers};
 use loog_ui::effects::ScrollFade;
 use crate::domain::action::ActionRef;
 use loog_ui::display::{fold_progress, folding_within, opened, virtual_list};
-use loog_ui::forms::{icon_button, Variant};
+use loog_ui::forms::{icon_button, ButtonStyle, Joined, Variant};
 use loog_ui::icons::Icon;
 use loog_ui::kit::{disclosure_of, hot, Mark};
 
-/// How many repositories are listed before the list scrolls.
-const REPOS_SHOWN: usize = 5;
 /// The header of the list of changes, and a row of it.
 const HEADER_H: f32 = 26.0;
 const CHANGE_H: f32 = 24.0;
@@ -37,11 +39,11 @@ const CHANGE_H: f32 = 24.0;
 const INDENT: f32 = 14.0;
 /// A button at the end of a row.
 const BUTTON_W: f32 = 20.0;
-/// The commit composer while idle, and once it has the keys or holds something.
-const IDLE_H: f32 = 52.0;
-const OPEN_H: f32 = 102.0;
+/// The commit composer while idle, and while its message has the keys.
+const IDLE_H: f32 = 77.0;
+const OPEN_H: f32 = 141.0;
 /// The composer while an operation is unfinished.
-const OPERATION_H: f32 = 84.0;
+const OPERATION_H: f32 = 42.0;
 /// The line that says why a command failed.
 const NOTE_H: f32 = 20.0;
 
@@ -103,6 +105,14 @@ pub(crate) enum GitAct {
     MarkResolved(PathBuf),
     ToggleAmend,
     ToggleSignoff,
+    ToggleSkipHooks,
+    /// Puts this in the commit box.
+    UseMessage(String),
+    /// Shows Git for another repository of the workspace.
+    ShowRepository(PathBuf),
+    /// Arranges a rebase of the commits from this one.
+    OpenTodo(String),
+    TodoAction(usize, crate::features::git::types::RebaseAction),
     CommitAndPush,
     Undo,
     StashAll,
@@ -123,6 +133,54 @@ pub(crate) enum GitAct {
     OpenWorktree(PathBuf),
     AskRemoveWorktree(PathBuf),
     RemoveWorktree(PathBuf),
+    /// A new branch, from this start or from HEAD, switched to.
+    CreateBranch(String, Option<String>),
+    /// A folder for this branch beside the repository, the branch made when new.
+    CreateWorktree(String, bool),
+    AskDeleteBranch(String),
+    /// With `true`, though commits would be left behind.
+    DeleteBranch(String, bool),
+    AskDeleteRemoteBranch(String),
+    DeleteRemoteBranch(String),
+    ShowHistory(String),
+    /// Opens a changed file with who wrote each line beside it.
+    Blame(PathBuf),
+    /// Opens a changed file with its commits below.
+    FileHistory(PathBuf),
+    /// Writes this new file into `.gitignore`.
+    Ignore(PathBuf),
+    Pull(PullMode),
+    Push,
+    PushTags,
+    AskForcePush,
+    ForcePush,
+    /// To what was checked out before.
+    SwitchBack,
+    /// Says what an operation on this revision will do, before doing it.
+    Preview(PreviewKind, String),
+    PreviewOption(PreviewOption),
+    /// Does what the dialog previewed.
+    Perform,
+    /// The changes of `a..b`, `a...b`, or `a..` against the working tree.
+    Compare(String),
+    Checkout(String),
+    /// Takes back this operation and those after it.
+    UndoOperation(u64),
+    PullAside,
+    PullThenPush,
+    /// Opens the preview again after its changes were looked at.
+    PreviewBack,
+    /// Shows what the previewed operation would change.
+    PreviewChanges,
+    /// Offers the versions one side of a comparison can be; true for the
+    /// newer side. At the point given.
+    PickSide(String, bool, f32, f32),
+    /// Picks the commit this names in the history.
+    ShowCommit(String),
+    StashTicked,
+    FetchRemote(String),
+    AskRemoveRemote(String),
+    RemoveRemote(String),
 }
 
 impl Shell {
@@ -154,28 +212,11 @@ impl Shell {
         self.palette = Some(Palette::new(items, tr("Switch to a repository")));
     }
 
-    /// The branch, as the status bar names it.
-    pub(super) fn open_branches(&mut self) {
-        let Some(root) = self.git.repository().map(|r| r.worktree_root.clone()) else { return };
-        let listed = crate::infrastructure::git::service()
-            .and_then(|service| service.backend().branches(&root));
-        match listed {
-            Ok(branches) => {
-                let items = branches
-                    .into_iter()
-                    .filter(|branch| !branch.current)
-                    .map(|branch| Item {
-                        detail: if branch.remote { tr("Remote").into() } else { String::new() },
-                        shortcut: String::new(),
-                        choice: Choice::Branch { name: branch.name.clone(), remote: branch.remote },
-                        category: String::new(),
-                        title: branch.name,
-                    })
-                    .collect();
-                self.palette = Some(Palette::new(items, tr("Switch to a branch")));
-            }
-            Err(error) => self.tell(Severity::Error, error.user_message()),
-        }
+    /// The log of a branch, in the panel below.
+    pub(super) fn show_history_of(&mut self, name: String) {
+        let current = self.branch().as_deref() == Some(name.as_str());
+        self.history.show_branch((!current).then_some(name));
+        self.show_dock(super::dock::Dock::Commits);
     }
 
     pub(super) fn switch_branch(&mut self, name: String, remote: bool) {
@@ -249,10 +290,11 @@ impl Shell {
         let publish = self.git.repository().is_some_and(|r| r.upstream.is_none());
         let branch = self.branch();
         let waker = self.waker.clone();
+        self.notices.center.withdraw("app", super::git_ops::WAY_KEY);
         self.git.syncing = Some(what);
         let started = match what {
             Sync::Fetch => self.git.run(waker, tr("Fetched").into(), |git, root| git.fetch(root, None, true)),
-            Sync::Pull => self.git.run(waker, tr("Pulled").into(), |git, root| git.pull(root, false)),
+            Sync::Pull => return self.git_pull(PullMode::Default),
             Sync::Push => self.git.run(waker, tr("Pushed").into(), move |git, root| {
                 let remotes = if publish { git.remotes(root)? } else { Vec::new() };
                 let origin = remotes.iter().find(|remote| remote.name == "origin");
@@ -265,11 +307,25 @@ impl Shell {
         }
     }
 
+    /// Pulls the way asked for.
+    pub(super) fn git_pull(&mut self, mode: PullMode) {
+        self.git.syncing = Some(Sync::Pull);
+        if !self.git.run(self.waker.clone(), tr("Pulled").into(), move |git, root| git.pull(root, mode)) {
+            self.git.syncing = None;
+        }
+    }
+
     /// A command that failed stays on as a notification with its whole cause;
     /// one that reached the remote can be tried again from it.
     pub(super) fn report_git_failure(&mut self) {
-        let Some(text) = self.git.failure.take() else { return };
-        let (title, again) = match self.git.syncing.take() {
+        let Some(error) = self.git.failure.take() else { return };
+        let syncing = self.git.syncing.take();
+        // One with a way round it asks, rather than only telling.
+        if syncing.is_some_and(|sync| self.offer_way_round(sync, &error)) {
+            return;
+        }
+        let text = error.user_message();
+        let (title, again) = match syncing {
             Some(Sync::Fetch) => ("Fetch failed", Some("fetch")),
             Some(Sync::Pull) => ("Pull failed", Some("pull")),
             Some(Sync::Push) => ("Push failed", Some("push")),
@@ -296,6 +352,25 @@ impl Shell {
                     self.open_change(entry, None);
                 }
             }
+            act @ (GitAct::Blame(_) | GitAct::FileHistory(_)) => {
+                let (path, blame) = match act {
+                    GitAct::Blame(path) => (path, true),
+                    GitAct::FileHistory(path) => (path, false),
+                    _ => return,
+                };
+                let Some(root) = self.git.repository().map(|r| r.worktree_root.clone()) else { return };
+                self.run(Command::Open(root.join(path)));
+                if blame {
+                    self.blame_column = true;
+                } else {
+                    self.history.show_file();
+                    self.show_dock(super::dock::Dock::Commits);
+                }
+            }
+            GitAct::Ignore(path) => {
+                let done = tr_with("Ignored {path}", &[("path", &path.display().to_string())]);
+                self.git.run(waker, done, move |_, root| ignore(root, &path));
+            }
             GitAct::Discard(paths) => self.ask_discard(paths),
             GitAct::ConfirmDiscard(paths) => {
                 self.dialog = None;
@@ -316,6 +391,14 @@ impl Shell {
             }
             GitAct::ToggleAmend => self.git.amend = !self.git.amend,
             GitAct::ToggleSignoff => self.git.signoff = !self.git.signoff,
+            GitAct::OpenTodo(oid) => self.open_todo(oid),
+            GitAct::TodoAction(at, action) => self.set_todo_action(at, action),
+            GitAct::ShowRepository(root) => self.choose_repository(&root),
+            GitAct::ToggleSkipHooks => self.git.skip_hooks = !self.git.skip_hooks,
+            GitAct::UseMessage(text) => {
+                self.git.message.set(&text);
+                self.focus = Focus::Commit;
+            }
             GitAct::CommitAndPush => self.git.commit(waker, true),
             GitAct::Undo => self.git.undo_commit(waker),
             act @ (GitAct::Nothing
@@ -331,6 +414,35 @@ impl Shell {
             | GitAct::OpenWorktree(_)
             | GitAct::AskRemoveWorktree(_)
             | GitAct::RemoveWorktree(_)) => self.history_act(act),
+            act @ (GitAct::CreateBranch(..)
+            | GitAct::CreateWorktree(..)
+            | GitAct::AskDeleteBranch(_)
+            | GitAct::DeleteBranch(..)
+            | GitAct::AskDeleteRemoteBranch(_)
+            | GitAct::DeleteRemoteBranch(_)
+            | GitAct::ShowHistory(_)
+            | GitAct::Pull(_)
+            | GitAct::Push
+            | GitAct::PushTags
+            | GitAct::AskForcePush
+            | GitAct::ForcePush
+            | GitAct::SwitchBack
+            | GitAct::FetchRemote(_)
+            | GitAct::AskRemoveRemote(_)
+            | GitAct::RemoveRemote(_)) => self.branch_act(act),
+            act @ (GitAct::Preview(..)
+            | GitAct::PreviewOption(_)
+            | GitAct::Perform
+            | GitAct::Compare(_)
+            | GitAct::Checkout(_)
+            | GitAct::UndoOperation(_)
+            | GitAct::PullAside
+            | GitAct::PullThenPush
+            | GitAct::PreviewBack
+            | GitAct::PreviewChanges
+            | GitAct::PickSide(..)
+            | GitAct::ShowCommit(_)
+            | GitAct::StashTicked) => self.commit_act(act),
             GitAct::StashAll => {
                 if self.git.entries.is_empty() {
                     self.git.error = Some(tr("There are no changes to stash").into());
@@ -408,6 +520,8 @@ impl Shell {
         self.dialog = Some(Dialog {
             title,
             message: message.into(),
+            parts: Vec::new(),
+            link: None,
             buttons: vec![
                 (tr("Cancel"), Command::Dismiss),
                 (confirm, Command::Git(self.in_shown(GitAct::ConfirmDiscard(paths)))),
@@ -509,6 +623,13 @@ impl Shell {
             self.git.anchor = Some(path);
             return;
         }
+        // A conflicted file is settled with both sides beside it.
+        if !shift && self.git.entries[entry].group == ChangeGroup::Conflicts {
+            self.git.picked.clear();
+            self.git.anchor = Some(path.clone());
+            self.git.selected = Some(entry);
+            return self.open_merge(path);
+        }
         if shift {
             // The range runs over the files as they are listed.
             let listed: Vec<PathBuf> = self
@@ -567,13 +688,17 @@ impl Shell {
 
     /// How much of the list the next commit takes.
     fn ticked(&self) -> CheckState {
-        let (mut files, mut taken) = (0, 0);
+        let (mut files, mut taken, mut partly) = (0, 0, false);
         for (path, untracked) in self.git.takeable() {
             files += 1;
-            taken += usize::from(self.git.choices.choice(path, untracked) == CommitChoice::Included);
+            match self.git.choices.choice(path, untracked).check_state() {
+                CheckState::Checked => taken += 1,
+                CheckState::Partial => partly = true,
+                CheckState::Unchecked => {}
+            }
         }
         match taken {
-            0 => CheckState::Unchecked,
+            0 if !partly => CheckState::Unchecked,
             n if n == files => CheckState::Checked,
             _ => CheckState::Partial,
         }
@@ -620,9 +745,13 @@ impl Shell {
             vec![git("Discard Changes", GitAct::Discard(self.git.picked.iter().cloned().collect()))]
         } else {
             let whole = root.join(&path);
+            let there = whole.exists();
+            let untracked = group == ChangeGroup::Untracked;
             let mut rows = vec![
                 git("Open Changes", GitAct::Diff(path.clone())),
-                MenuItem::new(tr("Open File"), Command::Open(whole.clone())),
+                MenuItem::new(tr("Open File"), Command::Open(whole.clone())).enabled(there),
+                git("Blame", GitAct::Blame(path.clone())).enabled(there && !untracked),
+                git("File History", GitAct::FileHistory(path.clone())).enabled(there && !untracked),
             ];
             match group {
                 ChangeGroup::Conflicts => rows.extend([
@@ -630,10 +759,12 @@ impl Shell {
                     git("Take Incoming (Theirs)", GitAct::Resolve(path.clone(), ConflictSide::Theirs)),
                     git("Mark as Resolved", GitAct::MarkResolved(path.clone())),
                 ]),
-                ChangeGroup::Untracked => {
-                    rows.push(git("Delete File", GitAct::Discard(vec![path.clone()])).ruled());
-                }
-                _ => rows.push(git("Discard Changes", GitAct::Discard(vec![path.clone()])).ruled()),
+                ChangeGroup::Untracked => rows.extend([
+                    git("Delete File…", GitAct::Discard(vec![path.clone()])).ruled(),
+                    git("Add to .gitignore", GitAct::Ignore(path.clone()))
+                        .enabled(!crate::infrastructure::git::remote::is_remote(&root)),
+                ]),
+                _ => rows.push(git("Discard Changes…", GitAct::Discard(vec![path.clone()])).ruled()),
             }
             rows.extend([
                 MenuItem::new(tr("Copy Path"), Command::CopyText(whole.display().to_string())).ruled(),
@@ -655,10 +786,60 @@ impl Shell {
                 git("Commit and Push", GitAct::CommitAndPush).enabled(self.git.blocked().is_none()),
                 git("Amend Last Commit", GitAct::ToggleAmend).checked(self.git.amend).ruled(),
                 git("Sign Off", GitAct::ToggleSignoff).checked(self.git.signoff),
-                git("Undo Last Commit", GitAct::Undo).ruled(),
-                git("Stash All Changes", GitAct::StashAll),
+                git("Skip Hooks (--no-verify)", GitAct::ToggleSkipHooks).checked(self.git.skip_hooks),
+                git("Stash Ticked Changes", GitAct::StashTicked).ruled(),
+                git("Stash Everything", GitAct::StashAll),
+                git("Undo Last Commit", GitAct::Undo),
             ],
         };
+        let mut popup = super::menus::list_menu(below.x + below.w - 288.0, 0.0, rows);
+        popup.above = Some(below.y - 4.0);
+        self.popup = Some(popup);
+    }
+
+    /// The user's recent messages and the repository's template, to start from.
+    /// Opens at once with what has been read ahead, and reads it again for the
+    /// next time; with nothing read yet, opens when it arrives.
+    pub(super) fn message_menu(&mut self, below: Rect) {
+        self.git.starts_wanted = Some(below);
+        self.open_wanted_messages();
+        self.git.read_starts();
+    }
+
+    pub(super) fn open_wanted_messages(&mut self) {
+        let Some(below) = self.git.starts_wanted else { return };
+        let (recent, template) = match self.git.starts() {
+            None => return,
+            Some(Ok(starts)) => (starts.recent.clone(), starts.template.clone()),
+            Some(Err(error)) => {
+                let error = error.user_message();
+                self.git.starts_wanted = None;
+                return self.tell(crate::domain::notification_center::Severity::Error, error);
+            }
+        };
+        self.git.starts_wanted = None;
+        // Something else has been opened while they were read.
+        if self.covered() {
+            return;
+        }
+        let mut rows: Vec<MenuItem> = recent
+            .into_iter()
+            .map(|message| {
+                let subject = message.lines().next().unwrap_or_default();
+                let label = match subject.char_indices().nth(40) {
+                    Some((at, _)) => format!("{}…", &subject[..at]),
+                    None => subject.to_owned(),
+                };
+                MenuItem::new(label, Command::Git(self.in_shown(GitAct::UseMessage(message))))
+            })
+            .collect();
+        if let Some(template) = template {
+            let item = self.git_item("Use Commit Template", GitAct::UseMessage(template));
+            rows.push(if rows.is_empty() { item } else { item.ruled() });
+        }
+        if rows.is_empty() {
+            return self.tell(crate::domain::notification_center::Severity::Info, tr("No earlier messages in this repository"));
+        }
         let mut popup = super::menus::list_menu(below.x + below.w - 288.0, 0.0, rows);
         popup.above = Some(below.y - 4.0);
         self.popup = Some(popup);
@@ -719,17 +900,15 @@ impl Shell {
         let height = if self.git.operation().is_some() {
             OPERATION_H
         } else {
-            let open = self.focus == Focus::Commit
-                || !self.git.message.text().is_empty()
-                || self.git.amend
-                || self.popup.is_some() && self.hits_commit_menu();
+            let open = self.focus == Focus::Commit;
             let p = opened(&mut self.controls.ui, loog_ui::core::id("git composer"), open);
             IDLE_H + (OPEN_H - IDLE_H) * p
         };
         let top = (area.y + area.h - height).max(area.y);
         let note = self.git.error.clone();
         let note_h = if note.is_some() { NOTE_H } else { 0.0 };
-        let under = self.draw_repositories(canvas, Rect::new(area.x, area.y + 4.0, area.w, (top - note_h - area.y - 4.0).max(0.0)));
+        let under = self.draw_target(canvas, Rect::new(area.x, area.y + 4.0, area.w, (top - note_h - area.y - 4.0).max(0.0)));
+        let under = self.draw_staged_note(canvas, Rect::new(area.x, under, area.w, (top - note_h - under).max(0.0)));
         let list = Rect::new(area.x, under, area.w, (top - note_h - under).max(0.0));
         self.draw_changes(canvas, list);
         if let Some(note) = note {
@@ -738,128 +917,169 @@ impl Shell {
         self.draw_composer(canvas, Rect::new(area.x, top, area.w, height));
     }
 
-    /// Every repository of the workspace above the changes, one press from
-    /// another, when there is more than one. Returns where the changes start.
-    fn draw_repositories(&mut self, canvas: &mut Canvas<'_>, area: Rect) -> f32 {
-        struct Row {
-            name: String,
-            branch: String,
-            ahead: u32,
-            behind: u32,
-            changes: usize,
-            current: bool,
+    /// What the next commit goes to: the repository where there are several,
+    /// the branch, and how far it is from its remote. Returns where what
+    /// follows starts.
+    fn draw_target(&mut self, canvas: &mut Canvas<'_>, area: Rect) -> f32 {
+        let repositories = self.git.repositories().len();
+        let Some(repository) = self.git.repository() else { return area.y };
+        let name = file_name(&repository.worktree_root);
+        let detached = match &repository.head {
+            HeadState::Detached(oid) => Some(oid.chars().take(7).collect::<String>()),
+            _ => None,
+        };
+        let title: String = match (repository.repository_state, &repository.head) {
+            (RepositoryState::MergeInProgress, _) => tr("Merge in progress").into(),
+            (RepositoryState::RebaseInProgress, _) => tr("Rebase in progress").into(),
+            (RepositoryState::CherryPickInProgress, _) => tr("Cherry-pick in progress").into(),
+            (RepositoryState::RevertInProgress, _) => tr("Revert in progress").into(),
+            (RepositoryState::Bisecting, _) => tr("Bisect in progress").into(),
+            (_, HeadState::Detached(_)) => tr("Commit to detached HEAD").into(),
+            (_, HeadState::Branch(branch) | HeadState::Unborn(branch)) => {
+                tr_with("Commit to {name}", &[("name", branch)])
+            }
+        };
+        let idle = self.git.operation().is_none();
+        let far: Vec<(String, Color)> = match (&repository.upstream, &detached) {
+            (Some(upstream), _) => {
+                let behind = repository.behind.to_string();
+                let pull = if repository.behind > 0 { c().warning } else { c().text_dim };
+                vec![
+                    (upstream.name.clone(), c().text_dim),
+                    (tr_with("{count} to push", &[("count", &repository.ahead.to_string())]), c().text_dim),
+                    (tr_with("{count} to pull", &[("count", &behind)]), pull),
+                ]
+            }
+            (None, Some(oid)) => vec![(tr_with("at {oid}", &[("oid", oid)]), c().text_dim)],
+            (None, None) => vec![(tr("Not published yet").into(), c().text_dim)],
+        };
+
+        let mut y = area.y + 3.0;
+        if repositories > 1 {
+            let row = Rect::new(area.x + 4.0, y, (area.w - 8.0).max(0.0), 22.0);
+            self.styled_control(canvas, row, "", quiet(), Hit::Repositories);
+            let middle = row.y + row.h * 0.5;
+            let count = tr_with("{count} repositories", &[("count", &repositories.to_string())]);
+            let count_w = canvas.text_width(11.0, &count);
+            let room = (row.w - count_w - 56.0).max(0.0);
+            let name_w = canvas.text_width(UI_SIZE, &name).min(room).ceil();
+            icons::draw(canvas, icondata::VsFolder, row.x + 12.0, middle, 13.0, c().text_muted);
+            canvas.text_fit(row.x + 24.0, text_top(row, UI_SIZE), name_w, UI_SIZE, c().text_muted, &name);
+            icons::draw(canvas, icondata::VsChevronDown, row.x + 34.0 + name_w, middle, 12.0, c().text_muted);
+            canvas.text(row.x + row.w - 6.0 - count_w, text_top(row, 11.0), 11.0, c().text_faint, &count);
+            y += row.h + 2.0;
         }
-        let shown = self.git.repository().map(|r| r.worktree_root.clone());
-        let counts = self.git.snapshot.as_ref().map(|s| &s.presentation.repositories);
-        let rows: Vec<Row> = self
-            .git
-            .repositories()
-            .into_iter()
-            .map(|repository| {
-                let current = shown.as_ref() == Some(&repository.worktree_root);
-                // The shown one counts what is listed, which a command under
-                // way has already taken its files from.
-                let count = if current {
-                    self.git.entries.len()
-                } else {
-                    counts.and_then(|all| all.get(&repository.id)).map_or(0, |one| one.dirty_count)
-                };
-                Row {
-                    name: file_name(&repository.worktree_root),
-                    branch: match &repository.head {
-                        HeadState::Branch(name) | HeadState::Unborn(name) => name.clone(),
-                        HeadState::Detached(oid) => oid.chars().take(8).collect(),
-                    },
-                    ahead: repository.ahead,
-                    behind: repository.behind,
-                    changes: count,
-                    current,
-                }
-            })
-            .collect();
-        if rows.len() < 2 {
+        let line = Rect::new(area.x + 10.0, y, (area.w - 20.0).max(0.0), 22.0);
+        icons::draw(canvas, icondata::LuGitBranch, line.x + 6.0, line.y + line.h * 0.5, 13.0, c().text_muted);
+        canvas.text_fit(line.x + 18.0, text_top(line, UI_SIZE), (line.w - 18.0).max(0.0), UI_SIZE, c().text_bright, &title);
+        let line = Rect::new(line.x, line.y + line.h, line.w, 18.0);
+        let mut x = line.x;
+        for (words, color) in far {
+            canvas.text_fit(x, text_top(line, 12.0), (line.x + line.w - x).max(0.0), 12.0, color, &words);
+            x += canvas.text_width(12.0, &words) + 10.0;
+        }
+        let end = line.y + line.h + 7.0;
+        loog_ui::display::rule(canvas, Rect::new(area.x, end, area.w, 1.0), c().border);
+        let under = Rect::new(area.x, end + 1.0, area.w, (area.y + area.h - end - 1.0).max(0.0));
+        match detached {
+            Some(_) if idle => {
+                let words = tr("Commits made here belong to no branch.");
+                self.draw_note(canvas, under, words, Some((tr("Create a branch"), Hit::BranchHere)))
+            }
+            _ => under.y,
+        }
+    }
+
+    /// Says why only some files are ticked: the boxes show what is staged.
+    /// Returns where the list starts.
+    fn draw_staged_note(&mut self, canvas: &mut Canvas<'_>, area: Rect) -> f32 {
+        let partial = self.git.takeable().any(|(path, untracked)| {
+            self.git.choices.choice(path, untracked).check_state() == CheckState::Partial
+        });
+        // Mid-operation, Git may hold uncommitted edits until it ends.
+        if self.git.operation().is_some() {
+            let held = self.git.repository().is_some_and(|repository| {
+                ["MERGE_AUTOSTASH", "rebase-merge/autostash", "rebase-apply/autostash"]
+                    .iter()
+                    .any(|name| repository.git_dir.join(name).exists())
+            });
+            if !held {
+                return area.y;
+            }
+            let words = tr("Your uncommitted changes are set aside and come back when this ends.");
+            return self.draw_note(canvas, area, words, None);
+        }
+        if !self.git.choices.mirrors_index() || !partial {
             return area.y;
         }
-        let header = Rect::new(area.x, area.y, area.w, ROW_H);
-        self.hits.push(header, Hit::Repositories);
-        let ui = &mut self.controls.ui;
-        let arrow = Rect::new(header.x + 4.0, header.y + header.h * 0.5 - 8.0, 16.0, 16.0);
-        let open = !self.git.repos_shut;
-        disclosure_of(canvas, ui, loog_ui::core::id("git repositories arrow"), arrow, 13.0, c().text_faint, open);
-        canvas.text(header.x + 24.0, text_top(header, UI_SIZE), UI_SIZE, c().text_muted, tr("Repositories"));
-        // Folded, the list is its current row, which stays in sight.
-        let p = opened(ui, loog_ui::core::id("git repositories"), open);
-        let at = rows.iter().position(|row| row.current).unwrap_or(0);
-        let full = REPOS_SHOWN.min(rows.len()) as f32 * ROW_H;
-        let height = (ROW_H + (full - ROW_H) * p).min((area.h - ROW_H).max(0.0));
-        let body = Rect::new(area.x, header.y + header.h, area.w, height);
-        let folded = p <= 0.0;
-        if folded {
-            self.git.repos_scroll = at as f32 * ROW_H;
+        let words = tr("Ticks match what is already staged.");
+        self.draw_note(canvas, area, words, Some((tr("Tick everything"), Hit::ChangesTick)))
+    }
+
+    /// A few words with what to do about them, over a rule. Returns where what
+    /// follows starts.
+    fn draw_note(&mut self, canvas: &mut Canvas<'_>, area: Rect, words: &str, action: Option<(&str, Hit)>) -> f32 {
+        const LINE: f32 = 18.0;
+        let wide = (area.w - 20.0).max(0.0);
+        let lines = wrap(canvas, words, wide);
+        let action_w = action.as_ref().map_or(0.0, |(action, _)| canvas.text_width(UI_SIZE, action) + 8.0);
+        let last = lines.last().map_or(0.0, |line| canvas.text_width(12.0, line));
+        let beside = action.is_none() || last + 2.0 + action_w <= wide;
+        let height = (lines.len() + usize::from(!beside)) as f32 * LINE + 13.0;
+        if area.h < height + CHANGE_H * 3.0 {
+            return area.y;
         }
-        let marked = |index: usize| rows[index].current.then_some(Mark::Selected);
-        let list = loog_ui::display::List {
-            area: body,
-            rows: loog_ui::display::Heights::Even(rows.len(), ROW_H),
-            shape: Default::default(),
-            scrollbar: true,
-        };
-        let mut scroll = self.git.repos_scroll;
-        let hits = &mut self.hits;
-        virtual_list(canvas, ui, loog_ui::core::id("git repository list"), list, &mut scroll, marked, |canvas, _, placed| {
-            let row = &rows[placed.index];
-            let r = placed.at;
-            let top = text_top(r, 12.0);
-            // The count and how far it is from its remote, from the right.
-            let mut right = r.x + r.w - 10.0;
-            if row.changes > 0 {
-                let text = row.changes.to_string();
-                right -= canvas.text_width(12.0, &text);
-                canvas.text(right, top, 12.0, c().text_muted, &text);
-                right -= 10.0;
-            }
-            for (count, icon) in [(row.behind, icondata::VsArrowDown), (row.ahead, icondata::VsArrowUp)] {
-                if count == 0 {
-                    continue;
+        for (at, line) in lines.iter().enumerate() {
+            let r = Rect::new(area.x + 10.0, area.y + 6.0 + at as f32 * LINE, wide, LINE);
+            canvas.text(r.x, text_top(r, 12.0), 12.0, c().text_muted, line);
+        }
+        if let Some((action, hit)) = action {
+            let (x, row) = if beside { (last + 2.0, lines.len().saturating_sub(1)) } else { (0.0, lines.len()) };
+            let spot = Rect::new(area.x + 10.0 + x, area.y + 6.0 + row as f32 * LINE, action_w, LINE);
+            self.styled_control(canvas, spot, action, link(), hit);
+        }
+        loog_ui::display::rule(canvas, Rect::new(area.x, area.y + height - 1.0, area.w, 1.0), c().border);
+        area.y + height
+    }
+
+    /// Starts a branch where HEAD is, to keep what is committed there.
+    pub(super) fn branch_here(&mut self) {
+        let Some(HeadState::Detached(oid)) = self.git.repository().map(|r| r.head.clone()) else { return };
+        self.prompt_name(super::files::Naming::BranchAt(oid));
+    }
+
+    /// The changed lines of a file, where Git has counted them.
+    fn lines_changed(&self, path: &Path) -> Option<u32> {
+        let stat = self.git.repository()?.files.get(path)?.stat.as_ref()?;
+        Some(stat.additions + stat.deletions)
+    }
+
+    /// What the next commit takes, in files and lines.
+    fn commit_summary(&self) -> String {
+        let (mut files, mut lines, mut counted) = (0, 0, true);
+        for entry in self.git.entries.iter().filter(|e| e.group != ChangeGroup::Conflicts) {
+            match self.git.choice(entry) {
+                CommitChoice::Blocks(blocks) if !blocks.is_empty() => {
+                    files += 1;
+                    lines += blocks.iter().map(|b| (b.old_lines + b.new_lines) as u32).sum::<u32>();
                 }
-                let text = count.to_string();
-                right -= canvas.text_width(11.0, &text);
-                canvas.text(right, text_top(r, 11.0), 11.0, c().text_faint, &text);
-                right -= 12.0;
-                icons::draw(canvas, icon, right, r.y + r.h * 0.5 - 5.5, 11.0, c().text_faint);
-                right -= 6.0;
+                CommitChoice::Included => {
+                    files += 1;
+                    match self.lines_changed(&entry.request.path) {
+                        Some(more) => lines += more,
+                        None => counted = false,
+                    }
+                }
+                _ => {}
             }
-            // The name has what the branch leaves, and no less than most of
-            // the row when both are long.
-            let room = (right - r.x - 24.0).max(0.0);
-            let branch_w = canvas.text_width(12.0, &row.branch) + 12.0;
-            let name_w = canvas.text_width(12.0, &row.name).min((room - branch_w).max(room * 0.6));
-            let ink = if row.current { c().text } else { c().text_muted };
-            canvas.text_fit(r.x + 24.0, top, name_w.ceil(), 12.0, ink, &row.name);
-            let branch_x = r.x + 24.0 + name_w.ceil() + 8.0;
-            if right - branch_x > 16.0 {
-                canvas.text_fit(branch_x, top, right - branch_x - 4.0, 12.0, c().text_faint, &row.branch);
-            }
-            hits.push(placed.seen, Hit::Repository(placed.index));
-        });
-        if !folded {
-            self.git.repos_scroll = scroll;
         }
-        body.y + body.h + 4.0
-    }
-
-    /// A row of the list of repositories was pressed.
-    pub(super) fn pick_repository(&mut self, index: usize) {
-        let Some(root) = self.git.repositories().get(index).map(|r| r.worktree_root.clone()) else { return };
-        self.choose_repository(&root);
-    }
-
-    fn hits_commit_menu(&self) -> bool {
-        self.popup.as_ref().is_some_and(|popup| {
-            popup.rows.iter().any(|row| {
-                matches!(&row.command, Some(Command::Git(GitAct::In(_, act))) if **act == GitAct::CommitAndPush)
-            })
-        })
+        let many = if files == 1 { "{count} file" } else { "{count} files" };
+        let mut summary = tr_with(many, &[("count", &files.to_string())]);
+        if counted {
+            let many = if lines == 1 { "{count} line" } else { "{count} lines" };
+            summary = format!("{summary}, {}", tr_with(many, &[("count", &lines.to_string())]));
+        }
+        summary
     }
 
     /// The commit whose files the drawer lists: only when every diff in sight
@@ -875,7 +1095,9 @@ impl Shell {
                 Some((view, self.workspace.diff_tab(view)?))
             })
             .collect();
-        if shown.iter().any(|(_, document)| document.revision.is_none()) {
+        // A comparison of two versions is not a commit: the next one stays.
+        let commit = |document: &DiffDocument| document.revision.as_deref().is_some_and(|r| !r.contains(".."));
+        if !shown.iter().all(|(_, document)| commit(document)) {
             return None;
         }
         shown.into_iter().next()
@@ -1255,7 +1477,12 @@ impl Shell {
         let ui = &mut self.controls.ui;
         let arrow = Rect::new(r.x + 4.0, middle - 8.0, 16.0, 16.0);
         disclosure_of(canvas, ui, loog_ui::core::id("git changes arrow"), arrow, 13.0, c().text_faint, !self.git.shut);
-        canvas.text(r.x + 24.0, text_top(r, UI_SIZE), UI_SIZE, c().text_muted, tr("Changes"));
+        // A list of nothing but conflicts says so.
+        let conflicts = self.git.entries.iter().all(|e| e.group == ChangeGroup::Conflicts);
+        let title = if conflicts { tr("Conflicts") } else { tr("Changes") };
+        canvas.text(r.x + 24.0, text_top(r, UI_SIZE), UI_SIZE, c().text_muted, title);
+        let after = r.x + 30.0 + canvas.text_width(UI_SIZE, title);
+        canvas.text(after, text_top(r, UI_SIZE), UI_SIZE, c().text_muted, &self.git.entries.len().to_string());
         let toggle = Rect::new(r.x + r.w - 48.0, r.y + 3.0, BUTTON_W, r.h - 6.0);
         let (icon, name) = if self.git.tree {
             (icondata::VsListFlat, tr("View as List"))
@@ -1266,6 +1493,10 @@ impl Shell {
             icons::draw(canvas, icon, x, y, 14.0, ink.fade(0.75));
         });
         self.hits.push(toggle, Hit::ChangesTree);
+        // Finishing an operation takes all of the index, whatever is ticked.
+        if self.git.operation().is_some() {
+            return;
+        }
         let ticked = self.ticked();
         let spot = Rect::new(r.x + r.w - 26.0, r.y, 20.0, r.h);
         let name = if ticked == CheckState::Checked {
@@ -1318,7 +1549,16 @@ impl Shell {
                 let color = change_color(kind);
                 icons::file(canvas, &name, r.x + 18.0 + indent, middle, 15.0, c().text_muted);
                 let actions = ChangeAct::of(change.group);
-                let trailing = if glow > 0.0 { BUTTON_W * actions.len() as f32 + 34.0 } else { 44.0 };
+                // How many of its lines are taken, when not all of them are.
+                let part = match self.git.choice(change) {
+                    CommitChoice::Blocks(blocks) if !blocks.is_empty() => self.lines_changed(path).map(|all| {
+                        let taken: u32 = blocks.iter().map(|b| (b.old_lines + b.new_lines) as u32).sum();
+                        format!("{taken}/{all}")
+                    }),
+                    _ => None,
+                };
+                let part_w = part.as_ref().map_or(0.0, |part| canvas.text_width(11.0, part) + 7.0);
+                let trailing = part_w + if glow > 0.0 { BUTTON_W * actions.len() as f32 + 46.0 } else { 44.0 };
                 let left = r.x + 32.0 + indent;
                 let room = (r.x + r.w - trailing - left).max(0.0);
                 let y = text_top(r, 12.0);
@@ -1327,14 +1567,25 @@ impl Shell {
                 if kind == ChangeKind::Deleted {
                     canvas.fill(Rect::new(left, middle, taken, 1.0), color);
                 }
-                // Grouped rows sit under their folder already.
-                if *depth == 0 && room > taken + 6.0 {
-                    let folder = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
+                // A renamed file says what it was; grouped rows sit under
+                // their folder already.
+                let original = self.git.repository().and_then(|r| r.files.get(path)?.original_path.as_deref());
+                let beside = match original {
+                    Some(original) => tr_with("was {name}", &[("name", &file_name(original))]),
+                    None if *depth == 0 => path.parent().map(|p| p.display().to_string()).unwrap_or_default(),
+                    None => String::new(),
+                };
+                if room > taken + 6.0 {
                     let at = left + taken + 6.0;
-                    canvas.text_fit(at, text_top(r, 10.0), room - taken - 6.0, 10.0, c().text_faint, &folder);
+                    canvas.text_fit(at, text_top(r, 11.0), room - taken - 6.0, 11.0, c().text_faint, &beside);
                 }
+                if let Some(part) = &part {
+                    let at = r.x + r.w - 38.0 - part_w - if glow > 0.0 { BUTTON_W * actions.len() as f32 + 4.0 } else { 0.0 };
+                    canvas.text(at, text_top(r, 11.0), 11.0, c().text_dim, part);
+                }
+                canvas.text(r.x + r.w - 38.0, text_top(r, 11.0), 11.0, color, letter);
                 if glow > 0.0 {
-                    let from = r.x + r.w - 30.0 - BUTTON_W * actions.len() as f32;
+                    let from = r.x + r.w - 42.0 - BUTTON_W * actions.len() as f32;
                     for (at, act) in actions.iter().enumerate() {
                         let spot = Rect::new(from + at as f32 * BUTTON_W, r.y + 2.0, BUTTON_W, r.h - 4.0);
                         let name = loog_ui::kit::place_id(spot, 33);
@@ -1343,8 +1594,9 @@ impl Shell {
                             icons::draw(canvas, icon, x, y, 13.0, ink.fade(glow));
                         });
                     }
-                } else {
-                    canvas.text(r.x + r.w - 38.0, text_top(r, 11.0), 11.0, color, letter);
+                }
+                if self.git.operation().is_some() {
+                    return;
                 }
                 let spot = Rect::new(r.x + r.w - 26.0, r.y, 20.0, r.h);
                 let choice = self.git.choice(change).check_state();
@@ -1389,10 +1641,13 @@ impl Shell {
                 let Some(change) = self.git.entries.get(entry) else { return };
                 self.hits.push(seen, Hit::Change(entry));
                 let actions = ChangeAct::of(change.group);
-                let from = right - 30.0 - BUTTON_W * actions.len() as f32;
+                let from = right - 42.0 - BUTTON_W * actions.len() as f32;
                 for (place, act) in actions.iter().enumerate() {
                     let spot = Rect::new(from + place as f32 * BUTTON_W, top, BUTTON_W, height);
                     self.hits.push(spot, Hit::ChangeAct(entry, *act));
+                }
+                if self.git.operation().is_some() {
+                    return;
                 }
                 // The box takes its own press, so that it gives under it.
                 self.controls.named(tick_id(&change.request.path), Hit::ChangeTick(entry));
@@ -1406,6 +1661,9 @@ impl Shell {
         if change.group == ChangeGroup::Conflicts {
             return (ChangeKind::Unmerged, ChangeKind::Unmerged.indicator());
         }
+        if change.group == ChangeGroup::Untracked {
+            return (ChangeKind::Untracked, "U");
+        }
         let state = self.git.repository().and_then(|r| r.files.get(&change.request.path));
         let kind = state.map_or(ChangeKind::Unmodified, |file| match file.worktree {
             ChangeKind::Unmodified => file.display_kind(),
@@ -1417,54 +1675,61 @@ impl Shell {
     /// The message of the next commit and its button, at the drawer's foot.
     fn draw_composer(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
         self.hits.push(area, Hit::GitArea);
+        let row = Rect::new(area.x + 10.0, area.y + area.h - 34.0, (area.w - 20.0).max(0.0), 24.0);
+        // Mid-operation the message is Git's: it is finished or given up.
         if let Some(operation) = self.git.operation() {
-            loog_ui::display::rule(canvas, Rect::new(area.x, area.y, area.w, 1.0), c().border);
-            let step = self.git.repository().and_then(|r| r.operation_step);
-            let title = crate::features::git::operation::title(operation, step);
-            canvas.text_fit(area.x + 12.0, area.y + 13.0, area.w - 24.0, 11.0, c().warning, &title);
-            let button = Rect::new(area.x + 12.0, area.y + area.h - 42.0, area.w - 24.0, 32.0);
-            let label = tr(operation.continue_label.unwrap_or(operation.abort_label));
             let conflicted = self.git.entries.iter().any(|e| e.group == ChangeGroup::Conflicts);
             let ready = !self.git.busy && !(operation.continue_label.is_some() && conflicted);
-            self.draw_split_button(canvas, button, label, ready, Hit::Continue);
+            let variant = if ready { Variant::Default } else { Variant::Secondary };
+            let Some(finish) = operation.continue_label else {
+                return self.control(canvas, row, tr(operation.abort_label), variant, Hit::Continue);
+            };
+            let give_up = tr("Abort");
+            let wide = canvas.text_width(UI_SIZE, give_up) + 24.0;
+            let main = Rect::new(row.x, row.y, (row.w - wide - 6.0).max(0.0), row.h);
+            let style = ButtonStyle { variant, disabled: !ready, ..Default::default() };
+            self.styled_control(canvas, main, tr(finish), style, Hit::Continue);
+            let rest = Rect::new(row.x + row.w - wide, row.y, wide, row.h);
+            self.control(canvas, rest, give_up, Variant::Secondary, Hit::AbortOperation);
             return;
         }
-        let inner = Rect::new(area.x + 10.0, area.y + 8.0, area.w - 20.0, (area.h - 16.0).max(0.0));
-        // How far the box has opened from one line.
-        let e = ((area.h - IDLE_H) / (OPEN_H - IDLE_H)).clamp(0.0, 1.0);
+        // The box keeps one line until its message has the keys.
+        let field = Rect::new(row.x, area.y + 8.0, row.w, (area.h - 49.0).max(0.0));
         let focused = self.focus == Focus::Commit;
         let entry = loog_ui::forms::Entry::default();
         let id = loog_ui::core::id("git message");
-        loog_ui::forms::field_frame(canvas, &mut self.controls.ui, id, inner, entry, focused);
-        self.hits.push(inner, Hit::CommitField);
+        loog_ui::forms::field_frame(canvas, &mut self.controls.ui, id, field, entry, focused);
+        self.hits.push(field, Hit::CommitField);
         let placeholder = if self.git.amend {
             tr("Amend message (empty keeps it)")
         } else {
             tr("Write a commit message…")
         };
-        let height = (36.0 + 18.0 * e).min(inner.h);
-        let text = Rect::new(inner.x + 1.0, inner.y, (inner.w - 2.0 - 27.0 * (1.0 - e)).max(0.0), height);
-        self.git.message.draw_lines(canvas, &mut self.controls.ui, text, placeholder, focused);
-        if e < 0.3 {
-            let (x, y) = (inner.x + inner.w - 16.5, inner.y + 17.5);
-            icons::draw(canvas, icondata::VsNewline, x, y, 13.0, c().text_faint);
-        }
-        // The button waits until the box has nearly finished opening.
-        if e >= 0.8 {
-            let button = Rect::new(inner.x + inner.w - 102.0, inner.y + inner.h - 30.0, 96.0, 24.0);
-            let label = if self.git.amend { tr("Amend") } else { tr("Commit") };
-            let ready = self.git.blocked().is_none();
-            self.draw_split_button(canvas, button, label, ready, Hit::Commit);
-        }
+        self.git.message.draw_lines(canvas, &mut self.controls.ui, field, placeholder, focused);
+
+        let button = Rect::new(row.x + row.w - 92.0, row.y, 92.0, row.h);
+        let label = if self.git.amend { tr("Amend") } else { tr("Commit") };
+        let ready = self.git.blocked().is_none();
+        self.draw_split_button(canvas, button, label, ready, Hit::Commit);
+        let past = Rect::new(button.x - 30.0, row.y, 24.0, row.h);
+        let id = self.controls.name(Hit::CommitHistory);
+        let name = tr("Recent messages and template");
+        icon_button(canvas, &mut self.controls.ui, id, past, name, false, |canvas, x, y, ink| {
+            icons::draw(canvas, icondata::VsHistory, x, y, 13.0, ink.fade(0.75));
+        });
+        self.hits.push(past, Hit::CommitHistory);
+        let summary = self.commit_summary();
+        canvas.text_fit(row.x, text_top(row, 12.0), (past.x - row.x - 6.0).max(0.0), 12.0, c().text_dim, &summary);
     }
 
     /// A button with the options of committing beside it.
     fn draw_split_button(&mut self, canvas: &mut Canvas<'_>, r: Rect, label: &str, ready: bool, hit: Hit) {
-        let main = Rect::new(r.x, r.y, r.w - 25.0, r.h);
+        let main = Rect::new(r.x, r.y, r.w - 24.0, r.h);
         let options = Rect::new(r.x + r.w - 24.0, r.y, 24.0, r.h);
         let variant = if ready { Variant::Default } else { Variant::Secondary };
-        self.control(canvas, main, label, variant, hit);
-        self.control(canvas, options, "", variant, Hit::CommitOptions);
+        let joined = |joined| ButtonStyle { variant, joined, ..Default::default() };
+        self.styled_control(canvas, main, label, joined(Joined::First), hit);
+        self.styled_control(canvas, options, "", joined(Joined::Last), Hit::CommitOptions);
         let theme = self.controls.ui.theme;
         let ink = if ready { theme.primary_foreground } else { theme.foreground };
         let (x, y) = options.center();
@@ -1477,6 +1742,29 @@ impl Shell {
         }
     }
 
+}
+
+/// Adds the file at `path`, and only it, to the repository's `.gitignore`.
+fn ignore(root: &Path, path: &Path) -> GitResult<()> {
+    let file = root.join(".gitignore");
+    let failed = |error: std::io::Error| GitError::new(GitErrorKind::Io, error.to_string());
+    let mut text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(failed(error)),
+    };
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push('/');
+    for c in path.to_string_lossy().replace('\\', "/").chars() {
+        if matches!(c, '*' | '?' | '[') {
+            text.push('\\');
+        }
+        text.push(c);
+    }
+    text.push('\n');
+    std::fs::write(&file, text).map_err(failed)
 }
 
 /// Takes one block of a file's changes back out of the working tree.
@@ -1523,13 +1811,28 @@ pub(super) fn tick(
     enabled: bool,
 ) {
     let look = hot(ui, id, name, spot);
+    tick_face(canvas, ui, id, spot, state, enabled, look);
+}
+
+/// [`tick`] as it looks, for a box that is not always on screen: whoever shows
+/// it adds its control and hands over how that looks.
+pub(super) fn tick_face(
+    canvas: &mut Canvas<'_>,
+    ui: &mut loog_ui::core::Ui,
+    id: loog_ui::core::Id,
+    spot: Rect,
+    state: CheckState,
+    enabled: bool,
+    look: loog_ui::core::Look,
+) {
     let on = state != CheckState::Unchecked;
     let v = ui.ease(id, loog_ui::motion::channel::VALUE, f32::from(u8::from(on)), loog_ui::motion::MOVE);
     let mark = if state == CheckState::Partial { Icon::Minus } else { Icon::Check };
     let (x, y) = spot.center();
+    // The size a check box has in the library, less in a row too low for it.
+    let side = (spot.h - 2.0).min(16.0);
     canvas.opacity(if enabled { 1.0 } else { 0.4 }, |canvas| {
-        // The size a check box has in the library.
-        let b = Rect::new(x - 8.0, y - 8.0, 16.0, 16.0);
+        let b = Rect::new(x - side * 0.5, y - side * 0.5, side, side);
         loog_ui::forms::check_box(canvas, ui, b, v, mark, look, false);
     });
 }

@@ -29,6 +29,8 @@ pub(crate) enum NavView {
     Branches,
     Tags,
     Stashes,
+    /// What has been done here, each with a way back.
+    Operations,
 }
 
 pub(crate) enum NavRow {
@@ -115,6 +117,8 @@ pub(crate) fn nav_rows(refs: &[Ref], view: NavView, toggled: &BTreeSet<String>, 
                 rows.push(NavRow::Empty(tr("No branches yet.")));
             }
         }
+        // These are not refs, and are listed by their own drawing.
+        NavView::Operations => {}
         NavView::Tags | NavView::Stashes => {
             let (kind, empty) = if view == NavView::Tags {
                 (RefKind::Tag, tr("No tags yet."))
@@ -139,6 +143,7 @@ impl Shell {
             (NavView::Branches, icondata::VsSourceControl, tr("Branches")),
             (NavView::Tags, icondata::VsTag, tr("Tags")),
             (NavView::Stashes, icondata::VsArchive, tr("Stashes")),
+            (NavView::Operations, icondata::VsHistory, tr("Operations")),
         ];
         for (at, (nav, icon, name)) in rail.into_iter().enumerate() {
             let button = Rect::new(area.x + 3.0, area.y + 8.0 + at as f32 * 32.0, RAIL_W - 6.0, 24.0);
@@ -152,10 +157,14 @@ impl Shell {
 
         let list = Rect::new(area.x + RAIL_W, area.y, (area.w - RAIL_W - 1.0).max(0.0), area.h);
         let heading = Rect::new(list.x, list.y + 6.0, list.w, HEADING_H);
+        if view == NavView::Operations {
+            return self.draw_operations(canvas, list, heading);
+        }
         let (title, label, create) = match view {
             NavView::Branches => (tr("BRANCHES"), tr("New Branch…"), RefKind::Branch),
             NavView::Tags => (tr("TAGS"), tr("New Tag at Selected Commit"), RefKind::Tag),
             NavView::Stashes => (tr("STASHES"), tr("Stash Changes"), RefKind::Stash),
+            NavView::Operations => return,
         };
         canvas.text(heading.x + 14.0, text_top(heading, 11.0), 11.0, c().text_faint, title);
         let button = Rect::new(heading.x + heading.w - 26.0, heading.y + 2.0, 20.0, 20.0);
@@ -232,8 +241,23 @@ impl Shell {
                     let color = if Some(*index) == selected { c().accent } else { c().text_muted };
                     icons::draw(canvas, icon, left + 14.0, middle, 13.0, color);
                     let ink = if one.current { c().text_bright } else { c().text_soft };
-                    let trailing = if worktrees.contains(index) { 24.0 } else { 6.0 };
-                    canvas.text_fit(left + 24.0, text_top(r, 12.0), (r.x + r.w - left - 24.0 - trailing).max(0.0), 12.0, ink, name);
+                    // How far the branch is from its upstream, from the right.
+                    let mut end = r.x + r.w - if worktrees.contains(index) { 24.0 } else { 6.0 };
+                    for (count, icon, color) in [
+                        (one.behind, icondata::VsArrowDown, c().warning),
+                        (one.ahead, icondata::VsArrowUp, c().text_dim),
+                    ] {
+                        if count == 0 {
+                            continue;
+                        }
+                        let text = count.to_string();
+                        end -= canvas.text_width(11.0, &text);
+                        canvas.text(end, text_top(r, 11.0), 11.0, color, &text);
+                        end -= 7.0;
+                        icons::draw(canvas, icon, end, middle, 11.0, color);
+                        end -= 12.0;
+                    }
+                    canvas.text_fit(left + 24.0, text_top(r, 12.0), (end - left - 28.0).max(0.0), 12.0, ink, name);
                 }
             }
         };
@@ -297,13 +321,67 @@ impl Shell {
     }
 }
 
+impl Shell {
+    fn draw_operations(&mut self, canvas: &mut Canvas<'_>, list: Rect, heading: Rect) {
+        canvas.text(heading.x + 14.0, text_top(heading, 11.0), 11.0, c().text_faint, tr("WHAT YOU DID"));
+        let body = Rect::new(list.x, heading.y + heading.h, list.w, (list.y + list.h - heading.y - heading.h).max(0.0));
+        let root = self.git.repository().map(|r| r.worktree_root.clone());
+        let rows: Vec<(u64, String, bool, bool)> = self
+            .git
+            .operations
+            .iter()
+            .filter(|one| Some(&one.root) == root.as_ref())
+            .map(|one| (one.id, one.title.clone(), one.undo.is_some(), one.remote))
+            .collect();
+        if rows.is_empty() {
+            canvas.text(body.x + 14.0, body.y + 4.0, 12.0, c().text_faint, tr("Nothing yet"));
+            return;
+        }
+        self.history.nav_tall = rows.len() as f32 * ROW_H;
+        let mut scroll = self.history.nav_scroll;
+        let o = loog_ui::display::List {
+            area: body,
+            rows: loog_ui::display::Heights::Even(rows.len(), ROW_H),
+            shape: loog_ui::display::Shape::Edge,
+            scrollbar: true,
+        };
+        let words = tr("Undo");
+        let wide = canvas.text_width(12.0, words) + 16.0;
+        let mut buttons = Vec::new();
+        virtual_list(canvas, &mut self.controls.ui, loog_ui::core::id("log operations"), o, &mut scroll, |_| None, |canvas, ui, place| {
+            let (id, title, undo, remote) = &rows[place.index];
+            let r = place.at;
+            let end = r.x + r.w - 6.0;
+            let room = if *undo || *remote { end - wide - r.x - 16.0 } else { end - r.x - 14.0 };
+            canvas.text_fit(r.x + 14.0, text_top(r, 12.0), room.max(0.0), 12.0, c().text_muted, title);
+            if *remote && !*undo {
+                let words = tr("remote");
+                let x = end - 8.0 - canvas.text_width(11.0, words);
+                canvas.text(x, text_top(r, 11.0), 11.0, c().text_faint, words);
+            }
+            if *undo {
+                let button = Rect::new(end - wide, r.y + 1.0, wide, r.h - 2.0);
+                super::controls::styled_face(canvas, ui, button, words, super::controls::link());
+                // Only as much of it as the list shows can be pressed.
+                if button.y >= place.seen.y && button.y + button.h <= place.seen.y + place.seen.h {
+                    buttons.push((button, *id));
+                }
+            }
+        });
+        self.history.nav_scroll = scroll;
+        for (button, id) in buttons {
+            self.hits.push(button, Hit::History(HistoryHit::Undo(id)));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn branches_group_by_folder_and_remotes_start_folded() {
-        let one = |kind, name: &str| Ref { kind, name: name.into(), revision: name.into(), current: false };
+        let one = |kind, name: &str| Ref { kind, name: name.into(), revision: name.into(), current: false, ahead: 0, behind: 0 };
         let refs = [
             one(RefKind::Branch, "main"),
             one(RefKind::Branch, "feat/a"),

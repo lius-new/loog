@@ -7,6 +7,8 @@ use super::files::Naming;
 use loog_render::Key;
 use crate::domain::encoding::TextFormat;
 use crate::domain::recent::RecentId;
+use crate::features::git::HeadState;
+use crate::features::localization::tr_with;
 use crate::features::settings::editing::EditorOverrides;
 use loog_editor_core::text::LineEnding;
 use loog_ui::menu::{Measures, MenuItem as Row, MenuKey, MenuPart, PopupMenu};
@@ -76,7 +78,7 @@ impl MenuItem {
         self
     }
 
-    fn hint(mut self, hint: impl Into<String>) -> Self {
+    pub(super) fn hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = hint.into();
         self
     }
@@ -245,7 +247,53 @@ impl Shell {
         rows.push(open);
         let add = MenuItem::new(tr("Add Folder to Workspace…"), Command::AddFolder);
         rows.push(add.icon(icondata::VsNewFolder));
+        let clone = MenuItem::new(tr("Clone Repository…"), Command::Do(Action::CloneRepository));
+        rows.push(clone.icon(icondata::VsCloudDownload));
+        rows.extend(self.repository_rows());
         self.popup = Some(list_menu(6.0, TITLE_H + 2.0, rows));
+    }
+
+    /// The menu of the repository shown in Source Control: the others, and
+    /// one more from elsewhere.
+    pub(super) fn target_menu(&mut self, x: f32, y: f32) {
+        let mut rows = self.repository_rows();
+        if let Some(first) = rows.first_mut() {
+            first.rule = false;
+        }
+        rows.push(MenuItem::new(tr("Clone Repository…"), Command::Do(Action::CloneRepository)).ruled());
+        self.popup = Some(context_menu(x, y, rows));
+    }
+
+    /// With several repositories in the workspace, each with how it stands,
+    /// to choose the one Git is shown for.
+    fn repository_rows(&self) -> Vec<MenuItem> {
+        let repositories = self.git.repositories();
+        if repositories.len() < 2 {
+            return Vec::new();
+        }
+        let shown = self.git.repository().map(|r| r.worktree_root.clone());
+        repositories
+            .into_iter()
+            .enumerate()
+            .map(|(at, repository)| {
+                let root = repository.worktree_root.clone();
+                let branch = match &repository.head {
+                    HeadState::Branch(name) | HeadState::Detached(name) | HeadState::Unborn(name) => name,
+                };
+                let name = format!("{}: {branch}", file_name(&root));
+                let here = shown.as_ref() == Some(&root);
+                let command = Command::Git(self.in_shown(git_panel::GitAct::ShowRepository(root)));
+                let mut row = MenuItem::new(name, command).checked(here);
+                if !repository.files.is_empty() {
+                    let count = repository.files.len().to_string();
+                    row = row.hint(tr_with("{count} changed", &[("count", &count)]));
+                }
+                if at == 0 {
+                    row.rule = true;
+                }
+                row
+            })
+            .collect()
     }
 
     /// The menu of the gear.
@@ -280,6 +328,7 @@ impl Shell {
             self.entry("Fold Selection", Action::FoldSelection).enabled(lines),
             self.entry("Format Document", Action::Format),
             self.entry("Format Selection", Action::FormatSelections).enabled(selected),
+            MenuItem::new(tr("Blame"), Command::Do(Action::GitToggleBlame)).checked(self.blame_column).ruled(),
         ];
         self.popup = Some(looking(x, y, rows, Look::Editor));
     }
@@ -524,6 +573,28 @@ impl Shell {
                 self.controls.named(place.id, hit);
             }
             self.hits.push(place.area, hit);
+        }
+    }
+
+    /// Moves a menu that was opened where `control` was pressed, at the press
+    /// or the pointer, to under the control, or over it where there is no room
+    /// under. One that was placed elsewhere stays.
+    pub(super) fn hang_menu(&mut self, control: Rect, press: (f32, f32)) {
+        // Anything taller is a place to work in, and a menu goes to the pointer.
+        const TALLEST: f32 = 40.0;
+        const GAP: f32 = 2.0;
+        let (window, pointer) = (self.window, self.pointer);
+        let Some(menu) = &mut self.popup else { return };
+        let at = (menu.x, menu.y);
+        if control.h > TALLEST || menu.above.is_some() || (at != press && at != pointer) {
+            return;
+        }
+        let width = menu.measures.width;
+        menu.x = if control.x + width > window.0 { control.x + control.w - width } else { control.x };
+        menu.y = control.y + control.h + GAP;
+        // Pushed up for want of room, it would cover the control.
+        if menu.area(window).y < menu.y {
+            menu.above = Some(control.y - GAP);
         }
     }
 

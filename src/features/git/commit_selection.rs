@@ -2,10 +2,30 @@
 //!
 //! The choice lives only in the interface. Nothing is staged when a box is
 //! ticked; the commit button adds and commits exactly these targets.
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::diff_document::ChangeBlock;
+
+/// The blocks of `whole` (HEAD against the working tree) that are wholly
+/// staged: those no change of `unstaged` (index against the working tree)
+/// touches. Both number the working tree's lines.
+pub fn staged_blocks(whole: &[ChangeBlock], unstaged: &[ChangeBlock]) -> BTreeSet<ChangeBlock> {
+    // Doubled, so that lines removed sit between the two lines around them.
+    let reach = |block: &ChangeBlock| match block.new_lines {
+        0 => (2 * block.new_start + 1, 2 * block.new_start + 1),
+        lines => (2 * block.new_start, 2 * (block.new_start + lines - 1)),
+    };
+    whole
+        .iter()
+        .filter(|block| {
+            let (from, to) = reach(block);
+            !unstaged.iter().map(reach).any(|(start, end)| start <= to && from <= end)
+        })
+        .copied()
+        .collect()
+}
 
 /// How a changed file takes part in the next commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,6 +35,25 @@ pub enum CommitChoice {
     Included,
     /// Only these change blocks of the file, against HEAD.
     Blocks(BTreeSet<ChangeBlock>),
+}
+
+/// Each changed line of `block` as a block of its own: the lines removed
+/// first, then the lines added, as a diff lists them.
+pub fn lines_of(block: &ChangeBlock) -> impl Iterator<Item = ChangeBlock> + use<> {
+    let block = *block;
+    let removed = (0..block.old_lines).map(move |at| ChangeBlock {
+        old_start: block.old_start + at,
+        old_lines: 1,
+        new_start: block.new_start,
+        new_lines: 0,
+    });
+    let added = (0..block.new_lines).map(move |at| ChangeBlock {
+        old_start: block.old_start,
+        old_lines: 0,
+        new_start: block.new_start + at,
+        new_lines: 1,
+    });
+    removed.chain(added)
 }
 
 /// The look of a file's checkbox.
@@ -45,21 +84,44 @@ impl CommitChoice {
     }
 }
 
+/// What the index already holds of the changed files, by their path in the
+/// repository.
+pub type Staged = BTreeMap<PathBuf, CommitChoice>;
+
 #[derive(Clone, Debug, Default)]
 pub struct CommitSelection {
     choices: HashMap<PathBuf, CommitChoice>,
+    /// Set while anything is staged: a file not chosen by hand is then taken
+    /// as far as it is staged.
+    staged: Option<Arc<Staged>>,
 }
 
 impl CommitSelection {
+    /// Follows what is staged; `None` when nothing is.
+    pub fn mirror(&mut self, staged: Option<Arc<Staged>>) {
+        self.staged = staged;
+    }
+
+    pub fn mirrors_index(&self) -> bool {
+        self.staged.is_some()
+    }
+
+    fn default_of(&self, path: &Path, untracked: bool) -> CommitChoice {
+        match &self.staged {
+            Some(staged) => staged.get(path).cloned().unwrap_or(CommitChoice::Excluded),
+            None => CommitChoice::default_for(untracked),
+        }
+    }
+
     pub fn choice(&self, path: &Path, untracked: bool) -> CommitChoice {
         self.choices
             .get(path)
             .cloned()
-            .unwrap_or_else(|| CommitChoice::default_for(untracked))
+            .unwrap_or_else(|| self.default_of(path, untracked))
     }
 
     fn set(&mut self, path: PathBuf, choice: CommitChoice, untracked: bool) {
-        if choice == CommitChoice::default_for(untracked) {
+        if choice == self.default_of(&path, untracked) {
             self.choices.remove(&path);
         } else {
             self.choices.insert(path, choice);
@@ -89,9 +151,51 @@ impl CommitSelection {
             CommitChoice::Included => all.iter().copied().collect(),
             CommitChoice::Blocks(blocks) => blocks,
         };
-        if !chosen.remove(&block) {
+        // Taken in part counts as not taken, and a press takes the rest.
+        let whole = chosen.remove(&block);
+        for line in lines_of(&block) {
+            chosen.remove(&line);
+        }
+        if !whole {
             chosen.insert(block);
         }
+        self.set_blocks(path, untracked, chosen, all);
+    }
+
+    /// Takes or leaves one changed line of `block`.
+    pub fn set_line(
+        &mut self,
+        path: PathBuf,
+        untracked: bool,
+        block: ChangeBlock,
+        line: ChangeBlock,
+        take: bool,
+        all: &[ChangeBlock],
+    ) {
+        let mut chosen: BTreeSet<ChangeBlock> = match self.choice(&path, untracked) {
+            CommitChoice::Excluded => BTreeSet::new(),
+            CommitChoice::Included => all.iter().copied().collect(),
+            CommitChoice::Blocks(blocks) => blocks,
+        };
+        // A block held whole is held line by line while it is changed.
+        if chosen.remove(&block) {
+            chosen.extend(lines_of(&block));
+        }
+        if take {
+            chosen.insert(line);
+        } else {
+            chosen.remove(&line);
+        }
+        if lines_of(&block).all(|line| chosen.contains(&line)) {
+            for line in lines_of(&block) {
+                chosen.remove(&line);
+            }
+            chosen.insert(block);
+        }
+        self.set_blocks(path, untracked, chosen, all);
+    }
+
+    fn set_blocks(&mut self, path: PathBuf, untracked: bool, chosen: BTreeSet<ChangeBlock>, all: &[ChangeBlock]) {
         let next = if chosen.is_empty() {
             CommitChoice::Excluded
         } else if all.iter().all(|block| chosen.contains(block)) {
@@ -100,6 +204,26 @@ impl CommitSelection {
             CommitChoice::Blocks(chosen)
         };
         self.set(path, next, untracked);
+    }
+
+    /// How much of `block` is taken.
+    pub fn block_state(&self, path: &Path, untracked: bool, block: &ChangeBlock) -> CheckState {
+        match self.choice(path, untracked) {
+            CommitChoice::Excluded => CheckState::Unchecked,
+            CommitChoice::Included => CheckState::Checked,
+            CommitChoice::Blocks(blocks) if blocks.contains(block) => CheckState::Checked,
+            CommitChoice::Blocks(blocks) if lines_of(block).any(|line| blocks.contains(&line)) => CheckState::Partial,
+            CommitChoice::Blocks(_) => CheckState::Unchecked,
+        }
+    }
+
+    /// Whether `line` of `block` is taken.
+    pub fn takes_line(&self, path: &Path, untracked: bool, block: &ChangeBlock, line: &ChangeBlock) -> bool {
+        match self.choice(path, untracked) {
+            CommitChoice::Excluded => false,
+            CommitChoice::Included => true,
+            CommitChoice::Blocks(blocks) => blocks.contains(block) || blocks.contains(line),
+        }
     }
 
     /// Whether `block` of `path` is taken.
@@ -168,6 +292,22 @@ mod tests {
             new_start: start,
             new_lines: 1,
         }
+    }
+
+    #[test]
+    fn staged_state_is_the_default_until_a_file_is_chosen_by_hand() {
+        let removed = ChangeBlock { old_start: 9, old_lines: 1, new_start: 8, new_lines: 0 };
+        let whole = [block(2), block(5), removed];
+        assert_eq!(staged_blocks(&whole, &[block(5)]), [block(2), removed].into_iter().collect());
+        assert_eq!(staged_blocks(&whole, &[removed]), [block(2), block(5)].into_iter().collect());
+
+        let mut selection = CommitSelection::default();
+        selection.mirror(Some(Arc::new(Staged::from([("a".into(), CommitChoice::Included)]))));
+        assert_eq!(selection.choice(Path::new("a"), false), CommitChoice::Included);
+        assert_eq!(selection.choice(Path::new("b"), false), CommitChoice::Excluded);
+        selection.toggle_file("b".into(), false);
+        selection.mirror(None);
+        assert_eq!(selection.choice(Path::new("b"), false), CommitChoice::Included);
     }
 
     #[test]

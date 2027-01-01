@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::backend::{CliGitBackend, GitBackend};
 use super::command::CancellationToken;
+use crate::features::git::commit_selection::{staged_blocks, CommitChoice, Staged};
 use crate::features::git::conflict::ConflictRegion;
+use crate::features::git::diff_document::ChangeBlock;
 use crate::features::git::error::{GitError, GitResult};
 use crate::features::git::snapshot::{GitStoreSnapshot, binary_content, repository_id};
 use crate::features::git::types::*;
@@ -14,12 +16,23 @@ use crate::features::git::types::*;
 pub struct GitService {
     backend: CliGitBackend,
     generation: AtomicU64,
+    ignore_space: AtomicBool,
     write_locks: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
 }
 
 impl GitService {
+    /// The backend that diffs shown to the user are read with.
+    pub fn reader(&self) -> CliGitBackend {
+        self.backend.ignoring_space(self.ignore_space.load(Ordering::Relaxed))
+    }
+
+    pub fn set_ignore_space(&self, on: bool) {
+        self.ignore_space.store(on, Ordering::Relaxed);
+    }
+
     pub fn new(backend: CliGitBackend) -> Self {
         Self {
+            ignore_space: AtomicBool::new(false),
             backend,
             generation: AtomicU64::new(0),
             write_locks: Mutex::new(HashMap::new()),
@@ -132,6 +145,51 @@ impl GitService {
             .collect()
     }
 
+    /// How far each changed file of a repository is staged; `None` when
+    /// nothing is.
+    pub(super) fn staged(&self, repository: &RepositorySnapshot) -> Option<Arc<Staged>> {
+        let held = |kind: ChangeKind| !matches!(kind, ChangeKind::Unmodified | ChangeKind::Untracked);
+        let indexed = |file: &&FileState<PathBuf>| file.conflict.is_none() && held(file.index);
+        if !repository.files.values().any(|file| indexed(&file)) {
+            return None;
+        }
+        let blocks = |target, path: &Path| {
+            let raw = self.backend.zero_context_diff(&repository.worktree_root, target, path).ok()?;
+            let diff = crate::features::git::diff::split_raw_diff(&raw).ok()?;
+            let numbered = diff.hunks.iter().map(|hunk| ChangeBlock {
+                old_start: hunk.old_start,
+                old_lines: hunk.old_lines,
+                new_start: hunk.new_start,
+                new_lines: hunk.new_lines,
+            });
+            Some(numbered.collect::<Vec<_>>())
+        };
+        let staged = repository
+            .files
+            .iter()
+            .filter(|(_, file)| indexed(file))
+            .map(|(path, file)| {
+                // A new file, and one staged as it stands, is taken whole.
+                let part = held(file.worktree) && file.index == ChangeKind::Modified;
+                let choice = part
+                    .then(|| {
+                        let whole = blocks(DiffTarget::HeadToWorktree, path)?;
+                        let unstaged = blocks(DiffTarget::IndexToWorktree, path)?;
+                        let taken = staged_blocks(&whole, &unstaged);
+                        Some(match taken.len() {
+                            0 => CommitChoice::Excluded,
+                            n if n == whole.len() => CommitChoice::Included,
+                            _ => CommitChoice::Blocks(taken),
+                        })
+                    })
+                    .flatten()
+                    .unwrap_or(CommitChoice::Included);
+                (path.clone(), choice)
+            })
+            .collect();
+        Some(Arc::new(staged))
+    }
+
     /// The text `HEAD` holds of `relative`, as it would be checked out and read
     /// the way the file at `path` is. `None` where there is none to compare
     /// with: a new, untracked or binary file.
@@ -201,7 +259,7 @@ impl GitService {
                 }
             };
         }
-        let diff = self.backend.parsed_full_diff(
+        let diff = self.reader().parsed_full_diff(
             &request.repository_root,
             request.target,
             std::slice::from_ref(&request.path),
@@ -268,7 +326,7 @@ impl GitService {
                     ChangeGroup::Untracked => read_untracked(&root.join(&path)),
                     // The index holds no single side of an unmerged path.
                     ChangeGroup::Conflicts => self
-                        .backend
+                        .reader()
                         .parsed_diff(root, target, std::slice::from_ref(&path))
                         .map(prepared),
                     _ => match batch.as_mut().unwrap() {
@@ -277,7 +335,7 @@ impl GitService {
                             // Renames without hunks and binary patches may have no
                             // ---/+++ paths. Query these individually.
                             None => self
-                                .backend
+                                .reader()
                                 .parsed_diff(root, target, std::slice::from_ref(&path))
                                 .map(prepared),
                         },
@@ -301,7 +359,7 @@ impl GitService {
         let paths = self.backend.commit_files(root, commit)?;
         // Text files come from one streamed read; the others are read one by one below.
         let mut batch: BTreeMap<_, _> = self
-            .backend
+            .reader()
             .streamed_commit_diff(root, commit)?
             .into_iter()
             .filter(|file| file.plain)
@@ -318,7 +376,7 @@ impl GitService {
                     // Renames without hunks and binary patches may have no
                     // ---/+++ paths. Query these individually.
                     None => self
-                        .backend
+                        .reader()
                         .commit_diff(root, commit, std::slice::from_ref(&path), None)
                         .map(prepared),
                 };
@@ -381,14 +439,14 @@ impl GitService {
         root: &Path,
         target: DiffTarget,
     ) -> GitResult<BTreeMap<PathBuf, crate::features::git::diff_document::PreparedDiff>> {
-        if let Some(files) = self.backend.streamed_diff(root, target, &[], None)? {
+        if let Some(files) = self.reader().streamed_diff(root, target, &[], None)? {
             return Ok(files
                 .into_iter()
                 .filter_map(|file| Some((file.new_path.or(file.old_path)?, file.diff)))
                 .collect());
         }
         Ok(self
-            .backend
+            .reader()
             .parsed_diff(root, target, &[])?
             .files
             .into_iter()

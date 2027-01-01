@@ -776,6 +776,7 @@ pub fn hover_panel(
             ui.ghost |= !on;
             ui.arriving(c, p, dx, dy, |ui, c| {
                 surface(c, ui, area);
+                ui.overlay(part(target, 8004), area);
                 ui.add(Node::new(part(target, 8003), Role::Group, &name, area, Behaviour::Still));
                 draw(ui, c, area);
             });
@@ -1406,6 +1407,7 @@ fn toast_card(c: &mut Canvas<'_>, ui: &mut Ui, toast: &Toast, r: Rect) {
     let t = ui.theme;
     surface(c, ui, r);
     let serial = Id::from(toast.serial);
+    ui.overlay(part(serial, 4), r);
     ui.add(Node::new(part(serial, 3), Role::Text, &toast.text, r, Behaviour::Still));
     let (mark, tint) = match toast.kind {
         Kind::Plain => (None, t.foreground),
@@ -2087,5 +2089,55 @@ mod hover_panel_tests {
         // Over the rows its card covers: it stays the only one.
         assert_eq!(at(&mut rows, 100.0, 210.0), ["third"]);
         assert_eq!(at(&mut rows, 100.0, 190.0), ["third"]);
+    }
+
+    /// Rows that light up by where the pointer is, a card above the second and
+    /// a menu over the third.
+    struct Covered {
+        ui: Ui,
+        glows: [f32; 3],
+    }
+
+    impl App for Covered {
+        fn event(&mut self, event: Event) -> bool {
+            self.ui.event(event)
+        }
+
+        fn draw(&mut self, c: &mut Canvas<'_>, info: &FrameInfo<'_>) {
+            self.ui.begin(info);
+            for (row, name) in ["first", "second", "third"].into_iter().enumerate() {
+                let at = Rect::new(20.0, 200.0 + row as f32 * 20.0, 160.0, 20.0);
+                let id = crate::core::id(name);
+                self.glows[row] = crate::kit::hot_row(&mut self.ui, id, "", at).glow;
+                if row == 1 {
+                    hover_panel(c, &mut self.ui, id, at, Side::Top, (200.0, 100.0), name, |_, c, a| c.fill(a, Color::WHITE));
+                }
+            }
+            let menu = Rect::new(20.0, 240.0, 80.0, 60.0);
+            crate::kit::backing(c, &mut self.ui, crate::core::id("menu"), menu);
+            self.ui.end(c);
+        }
+    }
+
+    #[test]
+    fn a_surface_keeps_the_rows_under_it_dark() {
+        let mut rows = Covered { ui: Ui::new(Theme::dark()), glows: [0.0; 3] };
+        let mut view = Offscreen::new(400, 400, 1.0, GpuPreference::default()).unwrap();
+        let mut time = 0.0;
+        view.frame(&mut rows, time).unwrap();
+        let mut at = |rows: &mut Covered, x: f32, y: f32| {
+            rows.event(Event::PointerMove { x, y });
+            for _ in 0..20 {
+                time += 0.1;
+                view.frame(rows, time).unwrap();
+            }
+            rows.glows.map(|glow| glow > 0.0)
+        };
+        // Under the menu, and beside it.
+        assert_eq!(at(&mut rows, 60.0, 250.0), [false, false, false]);
+        assert_eq!(at(&mut rows, 150.0, 250.0), [false, false, true]);
+        // The second row's card opens over the first.
+        assert_eq!(at(&mut rows, 100.0, 230.0), [false, true, false]);
+        assert_eq!(at(&mut rows, 100.0, 210.0), [false, false, false]);
     }
 }

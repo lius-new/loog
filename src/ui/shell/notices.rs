@@ -4,6 +4,8 @@
 //! `docs/architecture/notifications.md`.
 
 use super::controls::{link, marked_face, quiet, styled_face};
+use super::git_panel::GitAct;
+use crate::features::git::types::PullMode;
 use super::{dock::Dock, Command, Hit, Shell, Sync};
 use crate::app::notifications::{Handler, Notice};
 use crate::domain::action::{ActionRef, Role as ActionRole};
@@ -85,7 +87,25 @@ enum Resolved {
     Output(ChannelId),
     Keymap(Action),
     Git(Sync),
+    /// Takes back the operation of this number.
+    Undo(u64),
+    /// A way round a refused pull or push, in the repository at the path.
+    WayRound(GitAct),
     Handler(Handler),
+}
+
+/// What `way` asks for: the way, and on the next line its repository.
+fn way_round(way: &str) -> Option<GitAct> {
+    let (way, root) = way.split_once('\n')?;
+    let act = match way {
+        "aside" => GitAct::PullAside,
+        "merge" => GitAct::Pull(PullMode::Merge),
+        "rebase" => GitAct::Pull(PullMode::Rebase),
+        "force" => GitAct::AskForcePush,
+        "pull-push" => GitAct::PullThenPush,
+        _ => return None,
+    };
+    Some(GitAct::In(root.into(), Box::new(act)))
 }
 
 impl Notices {
@@ -101,7 +121,13 @@ impl Notices {
                 b"fetch" => Some(Resolved::Git(Sync::Fetch)),
                 b"pull" => Some(Resolved::Git(Sync::Pull)),
                 b"push" => Some(Resolved::Git(Sync::Push)),
-                _ => None,
+                args => {
+                    let args = std::str::from_utf8(args).ok()?;
+                    match args.strip_prefix("way ") {
+                        Some(way) => way_round(way).map(Resolved::WayRound),
+                        None => args.strip_prefix("undo ")?.parse().ok().map(Resolved::Undo),
+                    }
+                }
             },
             _ => Action::from_name(&action.id).ok().map(Resolved::Keymap),
         }
@@ -480,6 +506,11 @@ impl Shell {
                 self.git_sync(what);
             }
             Resolved::Handler(handler) => handler(),
+            Resolved::Undo(id) => self.git_act(super::git_panel::GitAct::UndoOperation(id)),
+            Resolved::WayRound(act) => {
+                self.notices.dismiss(number);
+                self.git_act(act);
+            }
         }
     }
 

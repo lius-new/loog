@@ -145,6 +145,10 @@ impl Shell {
         {
             return true;
         }
+        // The letters of a rebase list choose what is done to a commit.
+        if self.focus == Focus::Todo && self.popup.is_none() && self.palette.is_none() && self.dialog.is_none() && self.todo_letter(c) {
+            return true;
+        }
         // On a control, what else the keys type goes nowhere.
         if self.reach.at.is_some() && self.popup.is_none() && self.palette.is_none() && self.dialog.is_none() && self.prompt.is_none() {
             return false;
@@ -217,6 +221,9 @@ impl Shell {
         if self.prompt.is_some() {
             return self.prompt_key(key, mods);
         }
+        if self.hub.is_some() {
+            return self.hub_key(key, mods);
+        }
         match self.page_focus() {
             Some(crate::app::workspace::AppPage::Keymap) => {
                 let stroke = keys::pressed(key, mods);
@@ -282,12 +289,17 @@ impl Shell {
                     self.focus = Focus::Text;
                     true
                 }
+                Focus::Todo => self.todo_key(key, mods),
                 Focus::LogFilter => {
                     if key == Key::Escape {
                         self.history.filter.set("");
+                        self.history.search_content();
                         self.focus = Focus::Text;
                     }
-                    key == Key::Escape
+                    if key == Key::Enter {
+                        self.history.search_content();
+                    }
+                    matches!(key, Key::Escape | Key::Enter)
                 }
                 Focus::Text if self.diff_shown().is_some() => self.diff_key(key, mods),
                 Focus::Text if self.reading() || self.page_focus() == Some(crate::app::workspace::AppPage::Extensions) => self.reading_key(key, mods),
@@ -464,7 +476,6 @@ impl Shell {
                 self.workspace.core.activate(pane, view);
                 (self.focus, self.reach.at, self.follow) = (Focus::Text, None, true);
             }
-            Choice::Branch { name, remote } => self.switch_branch(name, remote),
             Choice::Repository(root) => self.choose_repository(&root),
             Choice::Location(path, span) => self.jump(path, move |text| span.bytes(text)),
             Choice::Path(path, range) => {
@@ -675,6 +686,8 @@ impl Shell {
                 self.dialog = Some(Dialog {
                     title: tr("The file changed elsewhere").into(),
                     message: tr("Overwriting it discards those changes.").into(),
+                    parts: Vec::new(),
+                    link: None,
                     buttons: vec![(tr("Cancel"), Command::Dismiss), (tr("Overwrite"), Command::Overwrite(id))],
                     selected: 0,
                 });
@@ -739,6 +752,8 @@ impl Shell {
         self.dialog = Some(Dialog {
             title: tr_with("Save the changes to {name}?", &[("name", &name)]),
             message: tr("The changes are lost if you do not save.").into(),
+            parts: Vec::new(),
+            link: None,
             buttons: vec![
                 (tr("Save"), Command::SaveAndClose(pane, view)),
                 (tr("Don't Save"), Command::Discard(pane, view)),

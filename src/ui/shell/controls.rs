@@ -227,6 +227,22 @@ impl Shell {
         face(canvas, &mut self.controls.ui, r, label, style, look);
         self.hits.push(r, hit);
     }
+
+    /// [`Self::control`] in a style of the caller's.
+    pub(super) fn styled_control(
+        &mut self,
+        canvas: &mut Canvas<'_>,
+        r: Rect,
+        label: &str,
+        style: ButtonStyle,
+        hit: Hit,
+    ) {
+        let name = self.controls.name(hit);
+        let node = Node::new(name, Role::Button, label, r, Behaviour::Press);
+        let look = self.controls.ui.add(node);
+        face(canvas, &mut self.controls.ui, r, label, style, look);
+        self.hits.push(r, hit);
+    }
 }
 
 // The components' looks, for places that take their own clicks: lists that

@@ -41,6 +41,8 @@ impl Shell {
 
     fn press_place(&mut self, x: f32, y: f32, button: Button, extend: bool, clicks: u8) -> bool {
         self.pointer = (x, y);
+        // Whoever presses on has stopped waiting for a menu.
+        self.git.starts_wanted = None;
         // A press beside the card over the code takes the keys from it.
         if !matches!(self.hits.at(x, y), Some(Hit::Hover | Hit::HoverAct(_) | Hit::MenuRow(_))) && self.popup.is_none() {
             self.leave_card();
@@ -131,6 +133,10 @@ impl Shell {
                 self.ref_menu(x, y, index);
                 true
             }
+            (Button::Secondary, Hit::Hub(branch_hub::HubHit::Row(row) | branch_hub::HubHit::More(row))) => {
+                self.hub_menu(x, y, row);
+                true
+            }
             (Button::Secondary, Hit::TreeArea) => {
                 self.tree_menu(x, y, None);
                 true
@@ -158,6 +164,17 @@ impl Shell {
     }
 
     fn primary(&mut self, hit: Hit, x: f32, y: f32, extend: bool, clicks: u8) -> bool {
+        // A menu opened by pressing a control hangs from it, so the control
+        // stays in sight. A row of a menu is no such control.
+        let control = self.hits.rect_of(&hit).filter(|_| !matches!(hit, Hit::MenuRow(_) | Hit::SubRow(..)));
+        let done = self.act_on_press(hit, x, y, extend, clicks);
+        if let Some(control) = control {
+            self.hang_menu(control, (x, y));
+        }
+        done
+    }
+
+    fn act_on_press(&mut self, hit: Hit, x: f32, y: f32, extend: bool, clicks: u8) -> bool {
         match hit {
             Hit::ToggleSidebar => self.sidebar = !self.sidebar,
             Hit::Problems => self.show_dock(dock::Dock::Problems),
@@ -261,8 +278,9 @@ impl Shell {
             Hit::ChangeTick(entry) => self.tick_change(entry),
             Hit::ChangeAct(entry, act) => self.act_on_change(entry, act),
             Hit::ChangesHeader => self.fold_changes(),
-            Hit::Repositories => self.git.repos_shut = !self.git.repos_shut,
-            Hit::Repository(index) => self.pick_repository(index),
+            Hit::Repositories => self.target_menu(x, y),
+            Hit::BranchHere => self.branch_here(),
+            Hit::AbortOperation => self.git_act(super::git_panel::GitAct::Abort),
             Hit::ChangesTree => {
                 self.git.tree = !self.git.tree;
                 self.keep_git_choices();
@@ -270,6 +288,33 @@ impl Shell {
             Hit::ChangesTick => self.tick_all(),
             Hit::Folder(row) => self.fold_folder(row),
             Hit::FolderDiscard(row) => self.discard_folder(row),
+            Hit::MergeDone => self.finish_merge(),
+            Hit::BlameLine(pane, line) => self.show_blamed(pane, line),
+            Hit::EditorHead(pane, act) => self.press_editor_head(pane, act),
+            Hit::CompareSide(pane, newer) => self.press_compare_side(pane, newer),
+            Hit::CompareSwap(pane) => self.swap_compared(pane),
+            Hit::CompareBoth(pane) => self.compare_both_ways(pane),
+            Hit::DiffHead(pane, act) => self.press_diff_head(pane, act),
+            Hit::DiffFileTick(pane, section) => self.tick_diff_file(pane, section),
+            Hit::DiffFileDiscard(pane, section) => self.discard_diff_file(pane, section),
+            Hit::TodoRow(at) => self.press_todo(at),
+            Hit::TodoAction(at) => {
+                if let Some(r) = self.hits.rect_of(&Hit::TodoAction(at)) {
+                    self.todo_menu(at, r);
+                }
+            }
+            Hit::TodoStart => self.start_todo(),
+            Hit::TodoCancel => self.close_todo(),
+            Hit::TodoArea => {}
+            Hit::MergeClose => self.merge = None,
+            Hit::MergeAgain => self.start_merge_over(),
+            Hit::OpenThreeWay(pane) => self.open_three_way(pane),
+            Hit::MergeSide(_) => {}
+            Hit::CommitHistory => {
+                if let Some(r) = self.hits.rect_of(&Hit::CommitHistory) {
+                    self.message_menu(r);
+                }
+            }
             Hit::CommitOptions => {
                 if let Some(r) = self.hits.rect_of(&Hit::CommitOptions) {
                     self.commit_menu(r);
@@ -284,6 +329,7 @@ impl Shell {
             Hit::DiffOpenChanges(pane, section) => self.open_diff_changes(pane, section),
             Hit::DiffHeading(pane, section) => self.fold_diff(pane, section),
             Hit::DiffFoldAll(pane) => self.fold_all_diffs(pane),
+            Hit::DiffSpace => self.toggle_ignore_space(),
             Hit::DiffLink => {
                 self.git.link = !self.git.link;
                 self.keep_git_choices();
@@ -296,6 +342,12 @@ impl Shell {
             Hit::DiffChange(pane) => self.press_change_block(pane),
             Hit::DiffDiscard(pane, section, at) => self.ask_discard_block(pane, section, at),
             Hit::DiffTick(pane, section, at) => self.tick_block(pane, section, at),
+            Hit::DiffLine(pane, section, at, nth) => {
+                // Held, it does the same to every line it passes.
+                if let Some(take) = self.tick_line(pane, section, at, nth, None) {
+                    self.drag = Some(Drag::Ticks(pane, take));
+                }
+            }
             Hit::CommitFile(row) => self.press_commit_file(row),
             Hit::CommitFolder(row) => self.fold_commit_folder(row),
             Hit::GitArea => return false,
@@ -324,7 +376,8 @@ impl Shell {
                     Side::Search => (Side::Files, Focus::Tree),
                 };
             }
-            Hit::Branch => self.open_branches(),
+            Hit::Branch => self.open_hub(),
+            Hit::Hub(hit) => self.hub_click(hit, x, y),
             Hit::Extensions(pane, hit) => {
                 self.workspace.core.activate_pane(pane);
                 self.focus = Focus::Text;
@@ -390,8 +443,27 @@ impl Shell {
                     self.run(command);
                 }
             }
+            Hit::DialogPart(index) => {
+                let command = self.dialog.as_ref().and_then(|d| match d.parts.get(index) {
+                    Some(DialogPart::Choice { command, .. }) => Some(command.clone()),
+                    Some(DialogPart::List { more: Some((_, command)), .. }) => Some(command.clone()),
+                    _ => None,
+                });
+                if let Some(command) = command {
+                    self.run(command);
+                }
+            }
+            Hit::DialogLink => {
+                if let Some((_, command)) = self.dialog.as_ref().and_then(|d| d.link.clone()) {
+                    self.run(command);
+                }
+            }
             // A dialog stays until it is answered.
             Hit::Backdrop => {
+                // A menu over the hub closes first.
+                if self.popup.is_none() && self.prompt.is_none() {
+                    self.hub = None;
+                }
                 self.prompt = None;
                 self.popup = None;
                 self.highlighting = None;
@@ -577,10 +649,20 @@ impl Shell {
                 Some(Hit::TerminalGrid(id)) => self.terminal_moved(id, x, y),
                 _ => {
                     let unlinked = self.hover_link(false);
-                    unlinked || matches!(hover, Some(Hit::DiffChange(..) | Hit::DiffDiscard(..) | Hit::DiffTick(..))) && self.git.link
+                    unlinked || matches!(hover, Some(Hit::DiffChange(..) | Hit::DiffDiscard(..) | Hit::DiffTick(..) | Hit::DiffLine(..))) && self.git.link
                 }
             },
             Some(Drag::Tab(..) | Drag::File) => self.carried(x, y),
+            Some(Drag::Todo(from)) => match self.hits.at(x, y) {
+                Some(Hit::TodoRow(to) | Hit::TodoAction(to)) => self.drag_todo(from, to),
+                _ => false,
+            },
+            Some(Drag::Ticks(held, take)) => match self.hits.at(x, y) {
+                Some(Hit::DiffLine(pane, section, at, nth)) if pane == held => {
+                    self.tick_line(pane, section, at, nth, Some(take)).is_some()
+                }
+                _ => false,
+            },
         };
         changed || dragged
     }

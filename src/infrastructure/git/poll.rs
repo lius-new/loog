@@ -13,6 +13,7 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use super::discovery::DiscoveredRepository;
 use super::service::GitService;
 use super::GitBackend as _;
+use crate::features::git::commit_selection::Staged;
 use crate::features::git::conflict::ConflictRegion;
 use crate::features::git::error::GitResult;
 use crate::features::git::snapshot::{repository_id, GitStoreSnapshot, PollTarget};
@@ -350,6 +351,7 @@ struct Known {
     found: DiscoveredRepository,
     snapshot: Option<RepositorySnapshot>,
     conflicts: BTreeMap<PathBuf, Arc<[ConflictRegion]>>,
+    staged: Option<Arc<Staged>>,
 }
 
 /// What an open file is compared with, and what it was read at.
@@ -395,6 +397,7 @@ impl State {
                     found: found.clone(),
                     snapshot: None,
                     conflicts: BTreeMap::new(),
+                    staged: None,
                 });
                 known.found = found;
                 self.repositories.insert(root, known);
@@ -415,6 +418,7 @@ impl State {
             match service.backend().status_keeping(&known.found, id, generation, keep) {
                 Ok(snapshot) => {
                     known.conflicts = service.unmerged_conflicts(&snapshot);
+                    known.staged = service.staged(&snapshot);
                     known.snapshot = Some(snapshot);
                     read.insert(root.clone());
                 }
@@ -438,6 +442,13 @@ impl State {
             .map(|repository| (repository.id, repository))
             .collect();
         snapshot.repositories = Arc::new(repositories);
+        // By the root the repository is listed under, which is not always the
+        // one it was found at.
+        let staged = self
+            .repositories
+            .values()
+            .filter_map(|known| Some((known.snapshot.as_ref()?.worktree_root.clone(), known.staged.clone()?)));
+        snapshot.staged = Arc::new(staged.collect());
         snapshot.choose_active_for_path(None);
 
         // Open diffs: those of a repository that was read again, and new ones.
@@ -510,6 +521,12 @@ pub(crate) fn run(
     let mut quick = service.refresh_fast(&first.target.roots, None);
     if let Ok(snapshot) = &mut quick {
         snapshot.writes = first.writes;
+        // The first list is ticked as staged already, not corrected after.
+        let staged = snapshot
+            .repositories
+            .values()
+            .filter_map(|repository| Some((repository.worktree_root.clone(), service.staged(repository)?)));
+        snapshot.staged = Arc::new(staged.collect());
         // Watched from here on, so that nothing slips past the full read.
         let repositories = snapshot
             .repositories

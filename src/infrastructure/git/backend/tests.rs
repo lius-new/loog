@@ -1278,3 +1278,97 @@ fn peak_probe_streamed_versus_whole_text_overview() {
         files.len()
     );
 }
+
+#[test]
+fn a_commit_takes_single_lines_of_a_block() {
+    use crate::features::git::commit_selection::lines_of;
+    use crate::features::git::diff_document::ChangeBlock;
+    let Some((root, backend)) = repository() else {
+        return;
+    };
+    // No line end at the end of the file, which the patch has to carry.
+    std::fs::write(root.join("a.txt"), "one\ntwo\nthree").unwrap();
+    backend.stage(&root, &["a.txt".into()]).unwrap();
+    backend.commit(&root, "initial", false, false).unwrap();
+    let show = || {
+        backend
+            .runner()
+            .run(GitCommand::new().cwd(&root).args(["show", "HEAD:a.txt"]).read_only())
+            .unwrap()
+            .stdout_text()
+            .unwrap()
+    };
+    let take = |message: &str, pick: &dyn Fn(&ChangeBlock) -> bool| {
+        let raw = backend
+            .zero_context_diff(&root, DiffTarget::HeadToWorktree, Path::new("a.txt"))
+            .unwrap();
+        let hunk = crate::features::git::diff::split_raw_diff(&raw).unwrap().hunks.remove(0);
+        let block = ChangeBlock {
+            old_start: hunk.old_start,
+            old_lines: hunk.old_lines,
+            new_start: hunk.new_start,
+            new_lines: hunk.new_lines,
+        };
+        let lines: Vec<_> = lines_of(&block).filter(|line| pick(line)).collect();
+        backend
+            .commit_selection(&root, &[], &[("a.txt".into(), lines)], message, false, false)
+            .unwrap();
+    };
+    std::fs::write(root.join("a.txt"), "one\nTWO\nTHREE\nfour").unwrap();
+    // One added line alone, between what stays.
+    take("add", &|line| line.new_lines == 1 && line.new_start == 2);
+    assert_eq!(show(), "one\ntwo\nthree\nTWO\n");
+    // One removal alone.
+    std::fs::write(root.join("a.txt"), "one\nthree\nTWO\n").unwrap();
+    backend.stage(&root, &["a.txt".into()]).unwrap();
+    backend.commit(&root, "reorder", false, false).unwrap();
+    std::fs::write(root.join("a.txt"), "ONE\nTWO\n").unwrap();
+    take("drop", &|line| line.old_lines == 1 && line.old_start == 2);
+    assert_eq!(show(), "one\nTWO\n");
+}
+
+#[test]
+fn an_interactive_rebase_rewords_folds_drops_and_reorders() {
+    use crate::features::git::types::{RebaseAction, RebaseStep};
+    let Some((root, backend)) = repository() else {
+        return;
+    };
+    let commit = |name: &str, message: &str| {
+        std::fs::write(root.join(name), name).unwrap();
+        backend.stage(&root, &[name.into()]).unwrap();
+        backend.commit(&root, message, false, false).unwrap();
+    };
+    for (name, message) in [("a", "first"), ("b", "second"), ("c", "third\n\nwith a body"), ("d", "fourth"), ("e", "fifth")] {
+        commit(name, message);
+    }
+    let (base, run) = backend.straight_run(&root, "HEAD~3").unwrap();
+    assert!(base.is_some());
+    assert_eq!(run.iter().map(|(_, message)| message.lines().next().unwrap()).collect::<Vec<_>>(), ["second", "third", "fourth", "fifth"]);
+    let step = |at: usize, action: RebaseAction, message: &str| RebaseStep {
+        oid: run[at].0.clone(),
+        action,
+        message: message.to_owned(),
+    };
+    // "third" first and renamed, "fifth" folded into it, "second" kept after, "fourth" gone.
+    backend
+        .rebase_interactive(
+            &root,
+            base.as_deref(),
+            &[
+                step(1, RebaseAction::Reword, "third, renamed\n\nwith a body"),
+                step(3, RebaseAction::Squash, ""),
+                step(0, RebaseAction::Pick, ""),
+                step(2, RebaseAction::Drop, ""),
+            ],
+        )
+        .unwrap();
+    let messages = backend
+        .runner()
+        .run(GitCommand::new().cwd(&root).args(["log", "--format=%B"]).read_only())
+        .unwrap()
+        .stdout_text()
+        .unwrap();
+    let lines: Vec<&str> = messages.lines().filter(|line| !line.is_empty()).collect();
+    assert_eq!(lines, ["second", "third, renamed", "with a body", "fifth", "first"]);
+    assert!(root.join("e").exists() && !root.join("d").exists());
+}

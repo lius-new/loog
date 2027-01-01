@@ -33,6 +33,8 @@ const DETAIL_MIN_PANEL: f32 = 720.0;
 /// Narrowest log with its author and time columns.
 const COLUMNS_MIN_W: f32 = 420.0;
 const AUTHOR_W: f32 = 96.0;
+/// The room of the two side switches.
+const SIDES_W: f32 = 56.0;
 const TIME_W: f32 = 72.0;
 const LANE: f32 = 12.0;
 /// Lanes further out than this share the last one.
@@ -43,6 +45,8 @@ pub(crate) enum HistoryHit {
     Refresh,
     Filter,
     NavArea,
+    /// Takes back this operation and those after it.
+    Undo(u64),
     /// A ref, whose log is then shown.
     Ref(usize),
     LogArea,
@@ -56,15 +60,37 @@ pub(crate) enum HistoryHit {
     NavFolder(u64),
     /// The button of a branch that is checked out elsewhere.
     Worktree(usize),
-    /// The log of the branch, or with `true` of the file in front.
-    Scope(bool),
+    Scope(Scope),
+    /// Back from another branch's log to the checked-out one.
+    Unnamed,
+    /// Whether the filter is looked for in the changes themselves.
+    ByContent,
+    /// Hides or shows the refs, or with `true` the detail.
+    Side(bool),
     Summary,
     CopyHash,
+    /// What can be done with the commit picked, written under it.
+    OpenChanges,
+    BranchFrom,
+    Revert,
+    CherryPick,
+    More,
     ApplyStash(bool),
     DropStash,
     /// The files as folders or as a list.
     Layout,
     FileFolder(usize),
+}
+
+/// Whose commits the log lists.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(crate) enum Scope {
+    /// The checked-out branch's, or the branch picked.
+    #[default]
+    Branch,
+    All,
+    /// Those that touched the file in front.
+    File,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -82,6 +108,9 @@ pub(crate) struct Ref {
     /// What `git log` is asked for.
     pub(crate) revision: String,
     pub(crate) current: bool,
+    /// Commits a branch has that its upstream lacks, and the other way.
+    pub(crate) ahead: u32,
+    pub(crate) behind: u32,
 }
 
 struct Page {
@@ -89,14 +118,27 @@ struct Page {
     commits: Result<Vec<CommitSummary>, String>,
     /// Sent with the first page.
     refs: Option<Vec<Ref>>,
+    /// Incoming and outgoing commits, sent with the first page.
+    apart: Option<(Vec<String>, Vec<String>)>,
+    /// Whether the commit picked is still part of HEAD.
+    in_head: Option<(String, bool)>,
 }
 
 type Detail = Result<(CommitDetails, Vec<(ChangeKind, PathBuf)>), String>;
+
+/// The commit of a stash that holds the files new to Git.
+fn new_files_of(stash: &str) -> String {
+    format!("{stash}^3")
+}
 
 #[derive(Default)]
 struct Inbox {
     page: Option<(u64, Page)>,
     detail: Option<(String, Detail)>,
+    /// Whether HEAD already holds that commit.
+    in_head: bool,
+    /// Which of those files a stash keeps apart, being new to Git.
+    apart: BTreeSet<PathBuf>,
 }
 
 #[derive(Default)]
@@ -109,6 +151,13 @@ pub(crate) struct History {
     loading: bool,
     more: bool,
     commits: Vec<CommitSummary>,
+    /// The short hashes only the upstream has, and only this branch has.
+    incoming: Vec<String>,
+    outgoing: Vec<String>,
+    /// What the checked-out branch tracks.
+    upstream: Option<String>,
+    /// Whether HEAD holds the commit picked: it is reverted, not picked again.
+    pub(super) in_head: bool,
     rows: Vec<graph::Row>,
     lanes: usize,
     pub(super) refs: Vec<Ref>,
@@ -120,9 +169,14 @@ pub(crate) struct History {
     detail_width: Option<f32>,
     pub(super) summary_h: Option<f32>,
     pub(super) summary_scroll: f32,
-    body: Rect,
-    /// Only the commits of the file in front.
-    file_scope: bool,
+    pub(super) body: Rect,
+    scope: Scope,
+    /// The filter is looked for in the changes, once Enter is pressed.
+    by_content: bool,
+    searched: Option<String>,
+    /// The refs, or the detail, are put away.
+    nav_off: bool,
+    detail_off: bool,
     /// The file those commits are read for.
     path: Option<PathBuf>,
     /// The files of the commit picked, as a list rather than as folders.
@@ -134,6 +188,8 @@ pub(crate) struct History {
     /// The rows of its files as they were drawn.
     pub(super) rows_shown: Vec<ChangeRow>,
     pub(crate) filter: Field,
+    /// The files of the stash picked that were new to Git.
+    apart: BTreeSet<PathBuf>,
     /// The commit picked, and what has been read of it.
     pub(super) selected: Option<String>,
     pub(super) detail: Option<Detail>,
@@ -147,6 +203,18 @@ pub(crate) struct History {
 }
 
 impl History {
+    /// Shows the log of `revision`, or of HEAD.
+    pub(crate) fn show_branch(&mut self, revision: Option<String>) {
+        (self.revision, self.scroll, self.scope) = (revision, 0.0, Scope::Branch);
+        self.forget();
+    }
+
+    /// Reads the log of the file in front.
+    pub(crate) fn show_file(&mut self) {
+        (self.scroll, self.scope) = (0.0, Scope::File);
+        self.forget();
+    }
+
     pub(crate) fn forget(&mut self) {
         self.key = None;
     }
@@ -171,6 +239,14 @@ impl History {
             if let Some(refs) = page.refs {
                 self.refs = refs;
             }
+            if let Some(apart) = page.apart {
+                (self.incoming, self.outgoing) = apart;
+            }
+            if let Some((oid, held)) = page.in_head
+                && self.selected.as_ref() == Some(&oid)
+            {
+                self.in_head = held;
+            }
             match page.commits {
                 Ok(commits) => {
                     self.more = commits.len() == PAGE;
@@ -190,26 +266,65 @@ impl History {
         if let Some((oid, detail)) = detail {
             if self.selected.as_ref() == Some(&oid) {
                 self.detail = Some(detail);
+                let mut inbox = self.inbox.lock().unwrap();
+                (self.apart, self.in_head) = (std::mem::take(&mut inbox.apart), inbox.in_head);
             }
         }
+    }
+
+    /// Looks for the filter's text in the changes, when that is what is asked.
+    pub(super) fn search_content(&mut self) {
+        if !self.by_content {
+            return;
+        }
+        let text = self.filter.text().trim();
+        self.searched = (!text.is_empty()).then(|| text.to_owned());
+        self.scroll = 0.0;
+        self.forget();
     }
 
     fn load(&mut self, root: PathBuf, skip: usize, waker: Option<Waker>) {
         self.read += 1;
         self.loading = true;
+        let upstream = self.upstream.clone();
         let (read, revision, inbox) = (self.read, self.revision.clone(), self.inbox.clone());
         let path = self.path.clone();
+        let (all, containing) = (self.scope == Scope::All, self.searched.clone());
+        // Every branch at once is not one branch's log.
+        let revision = revision.filter(|_| !all);
+        // This branch's log is read with what it tracks.
+        let own = self.scope == Scope::Branch && revision.is_none();
+        let selected = self.selected.clone();
         let work = move || {
             let page = match git::service() {
                 Ok(service) => {
                     let backend = service.backend();
+                    let revisions: Vec<&str> = match (&revision, &upstream) {
+                        (Some(revision), _) => vec![revision],
+                        (None, Some(upstream)) if own => vec!["HEAD", upstream],
+                        (None, _) => Vec::new(),
+                    };
                     let commits = backend
-                        .history(&root, revision.as_deref(), path.as_deref(), skip, PAGE)
+                        .history_matching(&root, &revisions, path.as_deref(), all, containing.as_deref(), skip, PAGE)
                         .map_err(|error| error.user_message());
                     let refs = (skip == 0).then(|| refs_of(backend, &root));
-                    Page { skip, commits, refs }
+                    // Which commits one side has and the other lacks.
+                    let apart = (skip == 0).then(|| {
+                        let only = |range: String| {
+                            let commits = backend.commits_in(&root, &range).unwrap_or_default();
+                            commits.into_iter().map(|(hash, _)| hash).collect::<Vec<_>>()
+                        };
+                        upstream.as_ref().map_or_else(Default::default, |upstream| {
+                            (only(format!("HEAD..{upstream}")), only(format!("{upstream}..HEAD")))
+                        })
+                    });
+                    let in_head = selected.filter(|_| skip == 0).map(|oid| {
+                        let held = backend.is_ancestor(&root, &oid, "HEAD");
+                        (oid, held)
+                    });
+                    Page { skip, commits, refs, apart, in_head }
                 }
-                Err(error) => Page { skip, commits: Err(error.user_message()), refs: None },
+                Err(error) => Page { skip, commits: Err(error.user_message()), refs: None, apart: None, in_head: None },
             };
             inbox.lock().unwrap().page = Some((read, page));
             if let Some(waker) = waker {
@@ -217,6 +332,13 @@ impl History {
             }
         };
         std::thread::spawn(work);
+    }
+
+    /// The short hash and subject of `oid` and of the commits listed after it.
+    pub(super) fn from(&self, oid: &str) -> Vec<(String, String)> {
+        let at = self.commits.iter().position(|commit| commit.oid == oid).unwrap_or(self.commits.len());
+        let short = |commit: &CommitSummary| commit.oid.chars().take(7).collect();
+        self.commits[at..].iter().map(|commit| (short(commit), commit.subject.clone())).collect()
     }
 
     /// The first line of a commit's message, once it has been read.
@@ -249,6 +371,11 @@ impl History {
         self.commits.iter().find(|commit| commit.oid == oid).cloned()
     }
 
+    #[cfg(test)]
+    pub(super) fn subject_at(&self, index: usize) -> Option<&str> {
+        self.commits.get(index).map(|commit| commit.subject.as_str())
+    }
+
     pub(super) fn oid_at(&self, index: usize) -> Option<String> {
         self.commits.get(index).map(|commit| commit.oid.clone())
     }
@@ -256,6 +383,11 @@ impl History {
     /// The kind, name, revision and whether it is checked out of a ref.
     pub(super) fn ref_at(&self, index: usize) -> Option<(RefKind, String, String, bool)> {
         self.refs.get(index).map(|r| (r.kind, r.name.clone(), r.revision.clone(), r.current))
+    }
+
+    #[cfg(test)]
+    pub(super) fn picked(&self) -> Option<&str> {
+        self.selected.as_deref()
     }
 
     pub(super) fn pick(&mut self, root: PathBuf, oid: String, waker: Option<Waker>) {
@@ -267,15 +399,29 @@ impl History {
         self.detail_scroll = 0.0;
         self.summary_scroll = 0.0;
         self.closed.clear();
+        self.apart.clear();
+        let stash = self.refs.iter().any(|r| r.kind == RefKind::Stash && r.revision == oid);
         let inbox = self.inbox.clone();
         std::thread::spawn(move || {
+            let mut apart = BTreeSet::new();
+            let mut in_head = false;
             let detail = git::service()
                 .and_then(|service| {
                     let backend = service.backend();
-                    Ok((backend.commit_details(&root, &oid)?, backend.commit_files(&root, &oid)?))
+                    in_head = backend.is_ancestor(&root, &oid, "HEAD");
+                    let details = backend.commit_details(&root, &oid)?;
+                    let mut files = backend.commit_files(&root, &oid)?;
+                    // A stash without new files has no commit for them.
+                    if stash && let Ok(new) = backend.commit_files(&root, &new_files_of(&oid)) {
+                        apart.extend(new.iter().map(|(_, path)| path.clone()));
+                        files.extend(new);
+                    }
+                    Ok((details, files))
                 })
                 .map_err(|error| error.user_message());
-            inbox.lock().unwrap().detail = Some((oid, detail));
+            let mut inbox = inbox.lock().unwrap();
+            (inbox.detail, inbox.apart, inbox.in_head) = (Some((oid, detail)), apart, in_head);
+            drop(inbox);
             if let Some(waker) = waker {
                 waker.wake();
             }
@@ -292,6 +438,8 @@ fn refs_of(backend: &git::CliGitBackend, root: &Path) -> Vec<Ref> {
             revision: branch.name.clone(),
             name: branch.name,
             current: branch.current,
+            ahead: branch.ahead,
+            behind: branch.behind,
         });
     }
     refs.sort_by_key(|r| r.kind == RefKind::Remote);
@@ -301,10 +449,12 @@ fn refs_of(backend: &git::CliGitBackend, root: &Path) -> Vec<Ref> {
             revision: tag.name.clone(),
             name: tag.name,
             current: false,
+            ahead: 0,
+            behind: 0,
         });
     }
     for stash in backend.stash_list(root).unwrap_or_default() {
-        refs.push(Ref { kind: RefKind::Stash, revision: stash.oid, name: stash.message, current: false });
+        refs.push(Ref { kind: RefKind::Stash, revision: stash.oid, name: stash.message, current: false, ahead: 0, behind: 0 });
     }
     refs
 }
@@ -359,15 +509,18 @@ impl Shell {
         let head = match &repository.head {
             HeadState::Branch(name) | HeadState::Detached(name) | HeadState::Unborn(name) => name,
         };
-        let path = self.history_file().filter(|_| self.history.file_scope);
+        let path = self.history_file().filter(|_| self.history.scope == Scope::File);
         self.history.path = path.clone();
+        self.history.upstream = repository.upstream.as_ref().map(|upstream| upstream.name.clone());
         let key = format!(
-            "{root:?} {path:?} {head} {:?} {} {} {} {}",
+            "{root:?} {path:?} {head} {:?} {} {} {} {} {:?} {:?}",
             repository.head_oid,
             repository.ahead,
             repository.behind,
             repository.files.len(),
-            self.git.finished
+            self.git.finished,
+            self.history.scope,
+            self.history.searched
         );
         self.history.take();
         if self.history.key.as_ref() != Some(&key) {
@@ -383,20 +536,34 @@ impl Shell {
             canvas.text(body.x + 12.0, body.y + 6.0, UI_SIZE, c().text_dim, tr("There is no Git repository here"));
             return;
         }
-        self.draw_log_tools(canvas, tools);
+        // A rebase being arranged takes the log's place and the tools over
+        // it; the commit looked at is still shown beside it.
+        let arranging = self.arranging();
+        if arranging {
+            self.draw_side_switches(canvas, tools);
+            self.draw_todo_tools(canvas, Rect::new(tools.x, tools.y, (tools.w - SIDES_W).max(0.0), tools.h));
+            self.pick_arranged();
+        } else {
+            self.draw_log_tools(canvas, tools);
+        }
         self.history.body = body;
         // The refs need a wide panel; the detail stays open where there is room.
-        let nav_w = if body.w >= NAV_MIN_PANEL { self.history.nav_width.unwrap_or(NAV_W).clamp(148.0, 390.0).min(body.w * 0.35) } else { 0.0 };
-        let detail_w = if body.w >= DETAIL_MIN_PANEL || self.history.selected.is_some() {
+        let nav_w = if body.w >= NAV_MIN_PANEL && !self.history.nav_off { self.history.nav_width.unwrap_or(NAV_W).clamp(148.0, 390.0).min(body.w * 0.35) } else { 0.0 };
+        let detail_w = if !self.history.detail_off && (body.w >= DETAIL_MIN_PANEL || self.history.selected.is_some()) {
             self.history.detail_width.unwrap_or(DETAIL_W).clamp(180.0, 480.0).min(body.w * 0.45)
         } else {
             0.0
         };
+        // The rows being arranged have their controls to fit as well.
+        let (nav_w, detail_w) = if arranging { (nav_w.min(190.0), detail_w.min(220.0)) } else { (nav_w, detail_w) };
         if nav_w > 0.0 {
             self.draw_nav(canvas, Rect::new(body.x, body.y, nav_w, body.h));
         }
         let log = Rect::new(body.x + nav_w, body.y, (body.w - nav_w - detail_w).max(1.0), body.h);
-        self.draw_log(canvas, log);
+        match arranging {
+            true => self.draw_todo(canvas, log),
+            false => self.draw_log(canvas, log),
+        }
         if detail_w > 0.0 {
             self.draw_detail(canvas, Rect::new(log.x + log.w, body.y, detail_w, body.h));
             self.hits.push(Rect::new(log.x + log.w - 3.0, body.y, 7.0, body.h), Hit::HistorySash(1));
@@ -409,7 +576,10 @@ impl Shell {
     /// Whose log is read, the search over it and how much of it there is.
     fn draw_log_tools(&mut self, canvas: &mut Canvas<'_>, tools: Rect) {
         let file = self.history_file();
-        let scoped = self.history.file_scope && file.is_some();
+        let scope = match self.history.scope {
+            Scope::File if file.is_none() => Scope::Branch,
+            scope => scope,
+        };
         let file_label = match &file {
             Some(path) => {
                 let name = file_name(path);
@@ -423,33 +593,76 @@ impl Shell {
             None => tr("File").to_owned(),
         };
         let mut x = tools.x;
-        for (label, active, hit) in [(tr("Branch").to_owned(), !scoped, HistoryHit::Scope(false)), (file_label, scoped, HistoryHit::Scope(true))] {
+        let choices = [(tr("Branch").to_owned(), Scope::Branch), (tr("All").to_owned(), Scope::All), (file_label, Scope::File)];
+        for (label, one) in choices {
+            let (active, hit) = (scope == one, HistoryHit::Scope(one));
             let wide = canvas.text_width(UI_SIZE, &label) + 20.0;
             let spot = Rect::new(x, tools.y + 3.0, wide, tools.h - 6.0);
             let variant = if active { loog_ui::forms::Variant::Secondary } else { loog_ui::forms::Variant::Ghost };
             // There is no file to follow until one is open.
-            if file.is_some() || matches!(hit, HistoryHit::Scope(false)) {
+            if file.is_some() || one != Scope::File {
                 self.control(canvas, spot, &label, variant, Hit::History(hit));
             } else {
                 canvas.text(spot.x + 10.0, text_top(spot, UI_SIZE), UI_SIZE, c().text_faint, &label);
             }
             x += wide + 2.0;
         }
-        let filter = Rect::new(x + 6.0, tools.y + 2.0, 240.0_f32.min(tools.x + tools.w - x - 120.0).max(80.0), tools.h - 4.0);
+        if let Some(branch) = self.history.revision.clone().filter(|_| scope == Scope::Branch) {
+            let wide = canvas.text_width(UI_SIZE, &branch) + 34.0;
+            let spot = Rect::new(x + 4.0, tools.y + 3.0, wide.min(180.0), tools.h - 6.0);
+            self.control(canvas, spot, "", loog_ui::forms::Variant::Secondary, Hit::History(HistoryHit::Unnamed));
+            canvas.text_fit(spot.x + 10.0, text_top(spot, UI_SIZE), spot.w - 32.0, UI_SIZE, c().text, &branch);
+            icons::draw(canvas, icondata::VsClose, spot.x + spot.w - 12.0, spot.y + spot.h * 0.5, 11.0, c().text_dim);
+            x += spot.w + 6.0;
+        }
+        let count = match (self.history.loading, self.history.more) {
+            (true, _) => tr("Loading…").into(),
+            (false, more) => tr_with("{count} commits", &[("count", &format!("{}{}", self.history.commits.len(), if more { "+" } else { "" }))]),
+        };
+        // Content, refresh and the two side switches keep their places; the
+        // search has the rest, and the count only what it can spare.
+        let content_w = canvas.text_width(UI_SIZE, tr("Content")) + 16.0;
+        let count_w = canvas.text_width(12.0, &count) + 12.0;
+        let free = tools.x + tools.w - x - 6.0 - 4.0 - content_w - 2.0 - 22.0 - 56.0;
+        let counted = free - count_w >= 150.0;
+        let wide = if counted { free - count_w } else { free };
+        let filter = Rect::new(x + 6.0, tools.y + 2.0, wide.clamp(80.0, 240.0), tools.h - 4.0);
         let focused = self.focus == Focus::LogFilter;
-        panels::draw_field(canvas, &mut self.controls.ui, &self.history.filter, filter, tr("Filter by message, author or hash"), focused);
+        let hint = match self.history.by_content {
+            true => tr("Text added or removed, then Enter"),
+            false => tr("Message, author or hash"),
+        };
+        panels::draw_field(canvas, &mut self.controls.ui, &self.history.filter, filter, hint, focused);
         self.hits.push(filter, Hit::History(HistoryHit::Filter));
-        let again = Rect::new(filter.x + filter.w + 4.0, tools.y + 3.0, 22.0, tools.h - 6.0);
+        let content = Rect::new(filter.x + filter.w + 4.0, tools.y + 3.0, canvas.text_width(UI_SIZE, tr("Content")) + 16.0, tools.h - 6.0);
+        let variant = if self.history.by_content { loog_ui::forms::Variant::Secondary } else { loog_ui::forms::Variant::Ghost };
+        self.control(canvas, content, tr("Content"), variant, Hit::History(HistoryHit::ByContent));
+        self.draw_side_switches(canvas, tools);
+        let again = Rect::new(content.x + content.w + 2.0, tools.y + 3.0, 22.0, tools.h - 6.0);
         let id = loog_ui::core::id("log refresh");
         loog_ui::forms::icon_button(canvas, &mut self.controls.ui, id, again, tr("Refresh"), false, |canvas, x, y, ink| {
             icons::draw(canvas, icondata::VsRefresh, x, y, 14.0, ink.fade(0.75));
         });
         self.hits.push(again, Hit::History(HistoryHit::Refresh));
-        let count = match (self.history.loading, self.history.more) {
-            (true, _) => tr("Loading…").into(),
-            (false, more) => tr_with("{count} commits", &[("count", &format!("{}{}", self.history.commits.len(), if more { "+" } else { "" }))]),
-        };
-        canvas.text_fit(again.x + 30.0, text_top(tools, 12.0), (tools.x + tools.w - again.x - 30.0).max(0.0), 12.0, c().text_dim, &count);
+        if counted {
+            canvas.text(again.x + 30.0, text_top(tools, 12.0), 12.0, c().text_dim, &count);
+        }
+    }
+
+    /// The buttons that put the refs and the detail away, at the right end.
+    fn draw_side_switches(&mut self, canvas: &mut Canvas<'_>, tools: Rect) {
+        for (at, right, icon, name) in [
+            (1.0, false, icondata::VsLayoutSidebarLeft, tr("Branches, tags and stashes")),
+            (0.0, true, icondata::VsLayoutSidebarRight, tr("Commit details")),
+        ] {
+            let spot = Rect::new(tools.x + tools.w - 22.0 - at * 24.0, tools.y + 3.0, 22.0, tools.h - 6.0);
+            let shown = !(if right { self.history.detail_off } else { self.history.nav_off });
+            let id = loog_ui::core::id(&format!("log side {right}"));
+            loog_ui::forms::icon_button(canvas, &mut self.controls.ui, id, spot, name, shown, |canvas, x, y, ink| {
+                icons::draw(canvas, icon, x, y, 14.0, ink.fade(if shown { 1.0 } else { 0.5 }));
+            });
+            self.hits.push(spot, Hit::History(HistoryHit::Side(right)));
+        }
     }
 
     fn draw_log(&mut self, canvas: &mut Canvas<'_>, area: Rect) {
@@ -458,7 +671,11 @@ impl Shell {
             canvas.text_fit(area.x + 12.0, area.y + 6.0, area.w - 24.0, UI_SIZE, c().error, error);
             return;
         }
-        let needle = self.history.filter.text().trim().to_lowercase();
+        // What is searched for in the changes is not matched against the rows.
+        let needle = match self.history.by_content {
+            true => String::new(),
+            false => self.history.filter.text().trim().to_lowercase(),
+        };
         let shown: Vec<usize> = (0..self.history.commits.len())
             .filter(|&i| {
                 let commit = &self.history.commits[i];
@@ -494,6 +711,7 @@ impl Shell {
             scrollbar: true,
         };
         let (commits, lanes) = (&self.history.commits, &self.history.rows);
+        let (incoming, outgoing) = (&self.history.incoming, &self.history.outgoing);
         let selected = &self.history.selected;
         let hit = |index| Hit::History(HistoryHit::Commit(index));
         let chosen = |index: usize| selected.as_ref() == Some(&commits[index].oid);
@@ -532,6 +750,27 @@ impl Shell {
                 canvas.text_fit(time - 12.0 - AUTHOR_W, y, AUTHOR_W, 12.0, c().text_muted, &commit.author);
                 right = time - 12.0 - AUTHOR_W - 12.0;
             }
+            // Which side of the upstream the commit is on.
+            let on = |side: &[String]| side.iter().any(|hash| commit.oid.starts_with(hash.as_str()));
+            let coming = on(incoming);
+            let way = if coming {
+                Some((icondata::VsArrowDown, tr("incoming"), c().warning))
+            } else if on(outgoing) {
+                Some((icondata::VsArrowUp, tr("outgoing"), Color::rgb(0x34d399)))
+            } else {
+                None
+            };
+            // A narrow log has only the arrow, so that the refs keep their room.
+            if let Some((icon, words, color)) = way {
+                if wide {
+                    right -= canvas.text_width(11.0, words) + 16.0;
+                    canvas.text(right + 14.0, text_top(r, 11.0), 11.0, color, words);
+                } else {
+                    right -= 14.0;
+                }
+                icons::draw(canvas, icon, right + 6.0, middle, 11.0, color);
+                right -= 6.0;
+            }
             for decoration in &commit.decorations {
                 let Some((icon, name, color)) = decoration_of(decoration) else { continue };
                 let tag = Badge { lead: true, small: true, tint: Some(color), most: Some(162.0), ..Default::default() };
@@ -545,7 +784,8 @@ impl Shell {
                 right -= wide + 4.0;
             }
             let left = r.x + graph_w;
-            let color = if selected { c().text_bright } else { c().text_soft };
+            // What is not here yet reads fainter.
+            let color = if selected { c().text_bright } else if coming { c().text_dim } else { c().text_soft };
             canvas.text_fit(left, y, (right - left - 8.0).max(1.0), 12.0, color, &commit.subject);
         });
         if std::mem::replace(&mut self.history.scroll, scroll) != scroll {
@@ -605,10 +845,23 @@ impl Shell {
                     self.history.load(root, 0, self.waker.clone());
                 }
             }
-            HistoryHit::Scope(file) => {
-                self.history.file_scope = file;
+            HistoryHit::Scope(scope) => {
+                self.history.scope = scope;
                 self.history.scroll = 0.0;
             }
+            HistoryHit::Unnamed => self.history.show_branch(None),
+            HistoryHit::ByContent => {
+                self.history.by_content = !self.history.by_content;
+                self.focus = Focus::LogFilter;
+                if self.history.by_content {
+                    self.history.search_content();
+                } else if self.history.searched.take().is_some() {
+                    self.history.forget();
+                }
+            }
+            HistoryHit::Side(true) => self.history.detail_off = !self.history.detail_off,
+            HistoryHit::Side(false) => self.history.nav_off = !self.history.nav_off,
+            HistoryHit::Undo(id) => self.git_act(super::git_panel::GitAct::UndoOperation(id)),
             HistoryHit::View(view) => {
                 self.history.nav_view = view;
                 self.history.nav_scroll = 0.0;
@@ -630,6 +883,11 @@ impl Shell {
                 self.ref_menu(x, y, index);
             }
             hit @ (HistoryHit::CopyHash
+            | HistoryHit::OpenChanges
+            | HistoryHit::BranchFrom
+            | HistoryHit::Revert
+            | HistoryHit::CherryPick
+            | HistoryHit::More
             | HistoryHit::ApplyStash(_)
             | HistoryHit::DropStash
             | HistoryHit::Layout
@@ -643,6 +901,7 @@ impl Shell {
                 let (Some((_, path)), Some(oid)) = (files.get(index), self.history.selected.clone()) else { return };
                 let request = DiffRequest { repository_root: root, path: PathBuf::new(), target: DiffTarget::Commit };
                 let path = path.clone();
+                let oid = if self.history.apart.contains(&path) { new_files_of(&oid) } else { oid };
                 self.open_diff(request, Some(oid), Some(path), None);
             }
             HistoryHit::New(RefKind::Branch | RefKind::Remote) => self.prompt_name(super::files::Naming::Branch),

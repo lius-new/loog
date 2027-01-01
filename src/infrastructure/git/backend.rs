@@ -18,6 +18,7 @@ use crate::features::git::types::*;
 
 mod commits;
 mod diffs;
+mod operations;
 mod refs;
 mod remotes;
 
@@ -48,12 +49,27 @@ pub trait GitBackend: Send + Sync {
 #[derive(Clone, Debug)]
 pub struct CliGitBackend {
     runner: GitCommandRunner,
+    /// Whether diffs read to be looked at leave changes of spacing out. Those
+    /// that patches are cut from never do.
+    ignore_space: bool,
+    /// Commits run no hooks.
+    skip_hooks: bool,
 }
 
 impl CliGitBackend {
+    pub fn skipping_hooks(&self, on: bool) -> Self {
+        Self { skip_hooks: on, ..self.clone() }
+    }
+
+    pub(super) fn ignoring_space(&self, on: bool) -> Self {
+        Self { ignore_space: on, ..self.clone() }
+    }
+
     pub fn new(runtime: GitRuntime) -> Self {
         Self {
             runner: GitCommandRunner::new(runtime),
+            ignore_space: false,
+            skip_hooks: false,
         }
     }
 
@@ -62,7 +78,7 @@ impl CliGitBackend {
     }
 
     pub fn with_runner(runner: GitCommandRunner) -> Self {
-        Self { runner }
+        Self { runner, ignore_space: false, skip_hooks: false }
     }
 
     pub fn show(&self, repository: &Path, revision: &str) -> GitResult<String> {
@@ -434,28 +450,21 @@ impl CliGitBackend {
         let full = untracked != "no";
         let refs = full && keep.is_none();
         // None of these depends on another, so they run side by side.
-        let (output, index_stats, worktree_stats, tags, worktrees) = std::thread::scope(|scope| {
-            let index = full.then(|| scope.spawn(|| self.diff_stats(root, true)));
-            let worktree = full.then(|| scope.spawn(|| self.diff_stats(root, false)));
+        let (output, stats, tags, worktrees) = std::thread::scope(|scope| {
+            let stats = full.then(|| scope.spawn(|| self.diff_stats(root)));
             let tags = refs.then(|| scope.spawn(|| self.tags(root)));
             let worktrees = refs.then(|| scope.spawn(|| self.worktrees(root)));
             (
                 self.runner.run(status),
-                index.map(|read| read.join().expect("index stats")),
-                worktree.map(|read| read.join().expect("worktree stats")),
+                stats.map(|read| read.join().expect("line stats")),
                 tags.map(|read| read.join().expect("tags")),
                 worktrees.map(|read| read.join().expect("worktrees")),
             )
         });
         let mut parsed = parse_porcelain_v2(&output?.stdout)?;
-        for (path, stat) in index_stats.and_then(Result::ok).unwrap_or_default() {
+        for (path, stat) in stats.and_then(Result::ok).unwrap_or_default() {
             if let Some(file) = parsed.files.get_mut(&path) {
-                file.index_stat = Some(stat);
-            }
-        }
-        for (path, stat) in worktree_stats.and_then(Result::ok).unwrap_or_default() {
-            if let Some(file) = parsed.files.get_mut(&path) {
-                file.worktree_stat = Some(stat);
+                file.stat = Some(stat);
             }
         }
         let repository_state = repository_state(repository, &parsed.head);
@@ -494,21 +503,8 @@ impl CliGitBackend {
         })
     }
 
-    fn diff_stats(
-        &self,
-        repository: &Path,
-        staged: bool,
-    ) -> GitResult<std::collections::BTreeMap<PathBuf, DiffStat>> {
-        let mut args = vec![
-            OsString::from("diff"),
-            OsString::from("--numstat"),
-            OsString::from("-z"),
-            OsString::from("--no-ext-diff"),
-        ];
-        if staged {
-            args.push(OsString::from("--cached"));
-        }
-        args.push(OsString::from("--"));
+    fn diff_stats(&self, repository: &Path) -> GitResult<std::collections::BTreeMap<PathBuf, DiffStat>> {
+        let args = ["diff", "--numstat", "-z", "--no-ext-diff", "HEAD", "--"].map(OsString::from).to_vec();
         let output = self
             .runner
             .run(GitCommand::new().cwd(repository).args(args).read_only())?;
@@ -580,6 +576,33 @@ fn repository_state(repository: &DiscoveredRepository, head: &HeadState) -> Repo
             HeadState::Branch(_) => RepositoryState::Normal,
         }
     }
+}
+
+/// A revision with `..` names a comparison rather than one commit: `a..b`,
+/// `a...b` from where the two parted, `a..` for `a` against the working
+/// tree, and `..a` for the working tree against `a`.
+pub fn is_comparison(revision: &str) -> bool {
+    revision.contains("..")
+}
+
+/// The command that prints what `revision` changed.
+fn changes_of(revision: &str, options: &[&str]) -> Vec<OsString> {
+    let mut args: Vec<OsString> = if is_comparison(revision) {
+        vec!["diff".into(), "--no-ext-diff".into()]
+    } else {
+        // `--diff-merges=first-parent` is Git 2.31; this spelling is understood by all.
+        ["show", "--format=", "--no-ext-diff", "-m", "--first-parent"].map(OsString::from).to_vec()
+    };
+    args.extend(options.iter().map(OsString::from));
+    let to_worktree = revision.strip_suffix("..").filter(|from| !from.ends_with('.'));
+    let from_worktree = revision.strip_prefix("..").filter(|to| !to.starts_with('.'));
+    // Git compares only a commit with the working tree; the other way round
+    // is that, reversed.
+    args.extend(from_worktree.map(|_| OsString::from("-R")));
+    let named = to_worktree.or(from_worktree).unwrap_or(revision);
+    args.push(named.into());
+    args.push("--".into());
+    args
 }
 
 fn validate_ref(value: &str) -> GitResult<()> {

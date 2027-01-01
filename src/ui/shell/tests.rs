@@ -682,8 +682,13 @@ fn a_change_is_read_as_a_diff_and_committed() {
     assert!(shell.copy_diff().is_some_and(|text| text.contains("three")));
     click(&mut shell, Hit::DiffStep(pane, true));
     frame(&mut view, &mut shell);
-    // A file folds under its heading.
-    click(&mut shell, Hit::DiffHeading(pane, 0));
+    // A file folds under its heading, pressed at its path: the buttons of a
+    // narrow pane reach the middle.
+    let heading = shell.hits.rect_of(&Hit::DiffHeading(pane, 0)).expect("a heading");
+    let (x, y) = (heading.x + 90.0, heading.y + heading.h * 0.5);
+    shell.event(Event::press(x, y));
+    shell.event(Event::release(x, y));
+    frame(&mut view, &mut shell);
     // The frame the fold ends on shows it shut: nothing asks for another.
     let at = TIME.get() + 1.0;
     view.frame(&mut shell, at).unwrap();
@@ -700,6 +705,49 @@ fn a_change_is_read_as_a_diff_and_committed() {
     frame(&mut view, &mut shell);
     assert!(shell.git.choices.takes_block(Path::new("notes.txt"), false, &first_block(&shell)));
     click(&mut shell, Hit::DiffLayout(true));
+    frame(&mut view, &mut shell);
+    // One line of a block alone: the block is then taken in part.
+    let state = |shell: &Shell| {
+        shell.git.choices.block_state(Path::new("notes.txt"), false, &first_block(shell))
+    };
+    click(&mut shell, Hit::DiffLine(pane, 0, 0, 0));
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    assert_eq!(state(&shell), crate::features::git::commit_selection::CheckState::Partial);
+    shot(&view, "diff-lines-split");
+    click(&mut shell, Hit::DiffLayout(false));
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    shot(&view, "diff-lines-inline");
+    click(&mut shell, Hit::DiffLayout(true));
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::DiffLine(pane, 0, 0, 0));
+    frame(&mut view, &mut shell);
+    assert_eq!(state(&shell), crate::features::git::commit_selection::CheckState::Checked);
+    // Held and drawn across, the press does the same to each line it passes.
+    let [from, to] = [0, 1].map(|line| shell.hits.rect_of(&Hit::DiffLine(pane, 0, 0, line)).unwrap());
+    shell.event(Event::press(from.x + 4.0, from.y + 4.0));
+    shell.event(Event::PointerMove { x: to.x + 4.0, y: to.y + 4.0 });
+    shell.event(Event::release(to.x + 4.0, to.y + 4.0));
+    frame(&mut view, &mut shell);
+    assert_eq!(state(&shell), crate::features::git::commit_selection::CheckState::Unchecked);
+    click(&mut shell, Hit::DiffTick(pane, 0, 0));
+    frame(&mut view, &mut shell);
+    // A change of spacing alone is gone once spacing is ignored, and nothing
+    // is chosen from a diff read that way.
+    std::fs::write(folder.0.join("notes.txt"), "  one\nthree\n").unwrap();
+    shell.git.refresh();
+    wait(&mut shell, &|s| read_diff(s).is_some_and(|d| d.sections.as_ref().is_some_and(|f| f[0].document.additions() == 2)));
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::DiffSpace);
+    wait(&mut shell, &|s| read_diff(s).is_some_and(|d| d.sections.as_ref().is_some_and(|f| f[0].document.additions() == 1)));
+    frame(&mut view, &mut shell);
+    assert!(shell.hits.rect_of(&Hit::DiffTick(pane, 0, 0)).is_none());
+    shot(&view, "diff-ignore-space");
+    click(&mut shell, Hit::DiffSpace);
+    std::fs::write(folder.0.join("notes.txt"), "one\nthree\n").unwrap();
+    shell.git.refresh();
+    wait(&mut shell, &|s| read_diff(s).is_some_and(|d| d.sections.as_ref().is_some_and(|f| f[0].document.additions() == 1)));
     frame(&mut view, &mut shell);
 
     // Dragged to the edge of a pane, a change opens beside it on its own.
@@ -823,6 +871,10 @@ fn a_change_is_read_as_a_diff_and_committed() {
     wait(&mut shell, &|s| read_diff(s).is_some_and(|d| d.revision.is_none() && d.sections.as_ref().is_some_and(|f| f.len() == 2)));
     frame(&mut view, &mut shell);
     let front = shell.workspace.active_pane();
+    // A card the resting pointer left open takes the press over what it covers.
+    shell.event(Event::PointerLeave);
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
     click(&mut shell, Hit::DiffDiscard(front, 0, 0));
     frame(&mut view, &mut shell);
     click(&mut shell, Hit::DialogButton(1));
@@ -3656,7 +3708,7 @@ fn keys_move_about_the_window_outside_text() {
 fn moving_about_a_question_does_not_answer_it() {
     use crate::features::keys::actions::Action as A;
     let mut shell = shell();
-    shell.dialog = Some(Dialog { title: String::new().into(), message: String::new(), buttons: Vec::new(), selected: 0 });
+    shell.dialog = Some(Dialog::new(String::new(), String::new(), Vec::new(), 0));
     assert_eq!(shell.navigating(), Some("over"));
     shell.run(Command::Do(A::NavigateDown));
     shell.run(Command::Do(A::FocusLeft));
@@ -4108,8 +4160,14 @@ fn each_repository_keeps_its_own_and_is_picked_by_tab_or_list() {
     frame(&mut view, &mut shell);
     shot(&view, "repositories");
 
-    // The list is the last word until another tab is gone to.
-    click(&mut shell, Hit::Repository(0));
+    // A repository chosen from the menu holds until another tab is gone to.
+    let head = shell.hits.rect_of(&Hit::Repositories).unwrap();
+    click(&mut shell, Hit::Repositories);
+    let list = shell.popup.as_ref().expect("the repositories").area(shell.window);
+    assert!(list.y >= head.y + head.h, "the list {list:?} covers {head:?}");
+    frame(&mut view, &mut shell);
+    shot(&view, "repositories-menu");
+    click(&mut shell, Hit::MenuRow(0));
     frame(&mut view, &mut shell);
     frame(&mut view, &mut shell);
     assert_eq!((shell.git.entries.len(), shell.git.message.text()), (1, "for a"));
@@ -4125,12 +4183,6 @@ fn each_repository_keeps_its_own_and_is_picked_by_tab_or_list() {
     click(&mut shell, Hit::DialogButton(1));
     until(&mut shell, &mut view, "the discard", &|_| std::fs::read_to_string(&a).unwrap() == "one\n");
     assert_eq!(std::fs::read_to_string(&b).unwrap(), "two\n");
-
-    click(&mut shell, Hit::Repositories);
-    for _ in 0..3 {
-        frame(&mut view, &mut shell);
-    }
-    shot(&view, "repositories-folded");
 }
 
 #[test]
@@ -4429,4 +4481,889 @@ fn the_tree_follows_the_tab_in_front() {
     shell.open_path(file.clone(), OpenMode::Permanent);
     frame(&mut view, &mut shell);
     assert!(!shown(&shell, &file));
+}
+
+#[test]
+fn the_branch_hub_lists_creates_and_deletes() {
+    use super::branch_hub::HubHit;
+    let folder = Folder::new("hub");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&folder.0)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "no-hooks"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    git(&["branch", "old-work"]);
+    git(&["remote", "add", "origin", "https://example.invalid/x.git"]);
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(vec![folder.0.clone()], None);
+    let wait = |shell: &mut Shell, done: &dyn Fn(&Shell) -> bool| {
+        let limit = Instant::now() + std::time::Duration::from_secs(20);
+        while !done(shell) {
+            shell.event(Event::Woken);
+            assert!(Instant::now() < limit, "git did not answer: {:?}", shell.git.error);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    wait(&mut shell, &|s| s.git.repository().is_some());
+    frame(&mut view, &mut shell);
+    click(&mut shell, Hit::Branch);
+    frame(&mut view, &mut shell);
+    shot(&view, "hub");
+    // The checked-out branch comes first, under its heading.
+    assert!(shell.hits.rect_of(&Hit::Hub(HubHit::Row(1))).is_some());
+
+    // A menu of the other branch offers to delete it, and asks first.
+    let other = shell.hits.rect_of(&Hit::Hub(HubHit::More(2))).unwrap();
+    click(&mut shell, Hit::Hub(HubHit::More(2)));
+    frame(&mut view, &mut shell);
+    shot(&view, "hub-menu");
+    let menu = shell.popup.as_ref().unwrap_or_else(|| panic!("no menu at {other:?}")).area(shell.window);
+    // Under its button, or over it with no room under; never on it.
+    assert!(menu.y >= other.y + other.h || menu.y + menu.h <= other.y, "the menu {menu:?} covers {other:?}");
+    chord(&mut shell, Key::Escape, false, false);
+
+    // A name that is no branch is one to create.
+    for c in "feature one".chars() {
+        shell.event(Event::Text(c));
+    }
+    frame(&mut view, &mut shell);
+    shot(&view, "hub-create");
+    chord(&mut shell, Key::Enter, false, false);
+    wait(&mut shell, &|s| !s.git.busy && s.branch().as_deref() == Some("feature-one"));
+    assert!(shell.hub.is_none());
+    assert_eq!(git(&["branch", "--show-current"]).trim(), "feature-one");
+}
+
+#[test]
+fn a_merge_is_previewed_made_and_undone() {
+    use super::git_ops::PreviewKind;
+    use super::git_panel::GitAct;
+    let folder = Folder::new("merge");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&folder.0)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "no-hooks"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    git(&["switch", "-qc", "feature"]);
+    std::fs::write(folder.0.join("notes.txt"), "one\nfeature\n").unwrap();
+    git(&["commit", "-qam", "Change the second note"]);
+    git(&["switch", "-q", "main"]);
+    // One file staged by hand, one not: only the first starts ticked.
+    std::fs::write(folder.0.join("staged.txt"), "staged\n").unwrap();
+    git(&["add", "staged.txt"]);
+    std::fs::write(folder.0.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let before = git(&["rev-parse", "HEAD"]);
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(vec![folder.0.clone()], None);
+    let wait = |shell: &mut Shell, done: &dyn Fn(&Shell) -> bool| {
+        let limit = Instant::now() + std::time::Duration::from_secs(20);
+        while !done(shell) {
+            shell.event(Event::Woken);
+            assert!(Instant::now() < limit, "git did not answer: {:?}", shell.git.error);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    wait(&mut shell, &|s| s.git.entries.len() == 2);
+    let ticked: Vec<(String, bool)> = shell
+        .git
+        .entries
+        .iter()
+        .map(|e| {
+            let whole = shell.git.choice(e) == crate::features::git::commit_selection::CommitChoice::Included;
+            (e.request.path.display().to_string().replace('\\', "/"), whole)
+        })
+        .collect();
+    assert!(ticked.contains(&("staged.txt".into(), true)), "{ticked:?}");
+    assert!(ticked.contains(&("src/main.rs".into(), false)), "{ticked:?}");
+    chord(&mut shell, Key::Char('G'), true, true);
+    frame(&mut view, &mut shell);
+    shot(&view, "staged-note");
+    // With the drawer shut again the history has room for its lists.
+    chord(&mut shell, Key::Char('G'), true, true);
+
+    shell.git_act(GitAct::Preview(PreviewKind::Merge, "feature".into()));
+    frame(&mut view, &mut shell);
+    shot(&view, "preview-merge");
+    assert!(shell.dialog.is_some());
+    click(&mut shell, Hit::DialogButton(1));
+    wait(&mut shell, &|s| !s.git.busy && !s.git.operations.is_empty());
+    assert_ne!(git(&["rev-parse", "HEAD"]), before);
+    assert_eq!(std::fs::read_to_string(folder.0.join("notes.txt")).unwrap().replace('\r', ""), "one\nfeature\n");
+
+    shell.show_history_of("main".into());
+    shell.history.nav_view = super::history_nav::NavView::Operations;
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    shot(&view, "operations");
+    let id = shell.git.operations[0].id;
+    click(&mut shell, Hit::History(super::history::HistoryHit::Undo(id)));
+    wait(&mut shell, &|s| !s.git.busy && s.git.operations.is_empty());
+    assert_eq!(git(&["rev-parse", "HEAD"]), before);
+    // What was uncommitted before the merge is as it was.
+    assert_eq!(git(&["status", "--porcelain"]).lines().count(), 2);
+}
+
+#[test]
+fn the_history_widens_searches_changes_and_stashes_what_is_ticked() {
+    use super::git_panel::GitAct;
+    use super::history::{HistoryHit, Scope};
+    let folder = Folder::new("history");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&folder.0)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "no-hooks"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    git(&["tag", "v1"]);
+    git(&["switch", "-qc", "side"]);
+    std::fs::write(folder.0.join("side.txt"), "needle\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "only on the side"]);
+    git(&["switch", "-q", "main"]);
+    std::fs::write(folder.0.join("notes.txt"), "changed\n").unwrap();
+    std::fs::write(folder.0.join("new.txt"), "new\n").unwrap();
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(vec![folder.0.clone()], None);
+    // The log reads on its own thread, which is looked at as frames are drawn.
+    let mut until = |shell: &mut Shell, done: &dyn Fn(&Shell) -> bool| {
+        let limit = Instant::now() + std::time::Duration::from_secs(20);
+        while !done(shell) {
+            shell.event(Event::Woken);
+            frame(&mut view, shell);
+            assert!(Instant::now() < limit, "git did not answer: {:?}", shell.git.error);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        frame(&mut view, shell);
+        view.pixels().unwrap();
+    };
+    until(&mut shell, &|s| s.git.entries.len() == 2);
+    shell.show_dock(super::dock::Dock::Commits);
+    let listed = |s: &Shell| s.history.oid_at(0).is_some() && s.history.oid_at(1).is_none();
+    until(&mut shell, &listed);
+    // Every branch's commits, then only the one that put a word in.
+    click(&mut shell, Hit::History(HistoryHit::Scope(Scope::All)));
+    until(&mut shell, &|s| s.history.oid_at(1).is_some());
+    click(&mut shell, Hit::History(HistoryHit::ByContent));
+    for c in "needle".chars() {
+        shell.event(Event::Text(c));
+    }
+    chord(&mut shell, Key::Enter, false, false);
+    until(&mut shell, &|s| listed(s) && s.history.subject_at(0) == Some("only on the side"));
+    click(&mut shell, Hit::History(HistoryHit::Side(false)));
+    until(&mut shell, &|s| s.hits.rect_of(&Hit::History(HistoryHit::NavArea)).is_none());
+    click(&mut shell, Hit::History(HistoryHit::Side(false)));
+    until(&mut shell, &|s| s.hits.rect_of(&Hit::History(HistoryHit::NavArea)).is_some());
+
+    // A tag's menu shows it, compares it and deletes it.
+    click(&mut shell, Hit::History(HistoryHit::View(super::history_nav::NavView::Tags)));
+    until(&mut shell, &|s| s.hits.rect_of(&Hit::History(HistoryHit::NavArea)).is_some());
+    let tag = (0..8).find(|&at| shell.history.ref_at(at).is_some_and(|r| r.1 == "v1")).unwrap();
+    let spot = shell.hits.rect_of(&Hit::History(HistoryHit::Ref(tag))).unwrap();
+    shell.ref_menu(spot.x + 20.0, spot.y, tag);
+    let shots = |name: &str, shell: &mut Shell, view: &mut Offscreen| {
+        frame(view, shell);
+        shot(view, name);
+    };
+    let mut other = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shots("tag-menu", &mut shell, &mut other);
+    chord(&mut shell, Key::Escape, false, false);
+
+    // Only what is ticked goes into the stash.
+    let at = shell.git.entries.iter().position(|e| e.request.path.ends_with("new.txt")).unwrap();
+    let untracked = shell.git.entries[at].request.path.clone();
+    assert!(shell.git.choices.choice(&untracked, true) == crate::features::git::commit_selection::CommitChoice::Excluded);
+    shell.git_act(GitAct::StashTicked);
+    let limit = Instant::now() + std::time::Duration::from_secs(20);
+    while shell.git.busy {
+        shell.event(Event::Woken);
+        assert!(Instant::now() < limit);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(git(&["status", "--porcelain"]), "?? new.txt");
+    assert_eq!(git(&["stash", "list"]).lines().count(), 1);
+
+    // A file new to Git is listed with the rest of what a stash holds.
+    git(&["stash", "push", "-q", "--include-untracked"]);
+    let newest = git(&["rev-parse", "stash@{0}"]);
+    shell.history.forget();
+    let limit = Instant::now() + std::time::Duration::from_secs(20);
+    let mut picked = false;
+    while !shell.history.files_of(&newest).iter().any(|(_, path)| path.ends_with("new.txt")) {
+        shell.event(Event::Woken);
+        frame(&mut other, &mut shell);
+        if !picked && let Some(at) = (0..12).find(|&at| shell.history.ref_at(at).is_some_and(|r| r.2 == newest)) {
+            shell.history_click(HistoryHit::Ref(at), 1);
+            picked = true;
+        }
+        assert!(Instant::now() < limit, "the stash was not read");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_commit_starts_from_an_earlier_message_or_the_template_and_may_skip_hooks() {
+    use super::git_panel::GitAct;
+    let folder = Folder::new("messages");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&folder.0)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "hooks"]);
+    // A hook that refuses every commit.
+    std::fs::create_dir_all(folder.0.join("hooks")).unwrap();
+    std::fs::write(folder.0.join("hooks/pre-commit"), "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::write(folder.0.join("message.txt"), "# a comment\nscope: summary\n").unwrap();
+    git(&["config", "commit.template", "message.txt"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "an earlier change", "--no-verify"]);
+    std::fs::write(folder.0.join("notes.txt"), "changed\n").unwrap();
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(vec![folder.0.clone()], None);
+    frame(&mut view, &mut shell);
+    chord(&mut shell, Key::Char('G'), true, true);
+    let wait = |shell: &mut Shell, done: &dyn Fn(&Shell) -> bool| {
+        let limit = Instant::now() + std::time::Duration::from_secs(20);
+        while !done(shell) {
+            shell.event(Event::Woken);
+            assert!(Instant::now() < limit, "git did not answer: {:?}", shell.git.error);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    wait(&mut shell, &|s| s.git.entries.len() == 1);
+    // The box opens, and its button lists what to start from.
+    let at = TIME.get() + 1.0;
+    view.frame(&mut shell, at).unwrap();
+    view.frame(&mut shell, at + 1.0).unwrap();
+    TIME.set(at + 2.0);
+    // Read ahead, so the press opens the list there and then.
+    wait(&mut shell, &|s| s.git.starts().is_some());
+    click(&mut shell, Hit::CommitHistory);
+    assert!(shell.popup.is_some(), "the list waited for Git");
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    shot(&view, "message-menu");
+    chord(&mut shell, Key::Escape, false, false);
+    frame(&mut view, &mut shell);
+    // With nothing read yet, it opens once Git has answered.
+    shell.git.starts = None;
+    click(&mut shell, Hit::CommitHistory);
+    assert!(shell.popup.is_none());
+    wait(&mut shell, &|s| s.popup.is_some());
+    chord(&mut shell, Key::Escape, false, false);
+    shell.git_act(GitAct::UseMessage("scope: summary".into()));
+    let backend = crate::infrastructure::git::service().unwrap().backend().clone();
+    assert_eq!(backend.commit_template(&folder.0).unwrap().as_deref(), Some("scope: summary"));
+    assert_eq!(backend.recent_messages(&folder.0, 6).unwrap(), ["an earlier change"]);
+
+    // Skipping the hooks lets it through, for this commit alone.
+    shell.git_act(GitAct::ToggleSkipHooks);
+    shell.commit();
+    wait(&mut shell, &|s| !s.git.busy && s.git.entries.is_empty());
+    assert_eq!(git(&["log", "-1", "--format=%s"]), "scope: summary");
+    assert!(!shell.git.skip_hooks);
+}
+
+#[test]
+fn a_conflict_is_merged_with_both_sides_beside_the_file() {
+    use crate::features::git::conflict::Resolution;
+    let folder = Folder::new("merge-view");
+    let notes = folder.0.join("notes.txt");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git").arg("-C").arg(&folder.0).args(args).output().expect("git runs");
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    let write = |word: &str| {
+        let mut lines: Vec<String> = (1..=30).map(|n| format!("line {n}")).collect();
+        lines[14] = word.to_owned();
+        std::fs::write(&notes, lines.join("\n") + "\n").unwrap();
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "no-hooks"]);
+    git(&["config", "core.autocrlf", "false"]);
+    write("base");
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    git(&["switch", "-qc", "feature"]);
+    write("from the feature");
+    git(&["commit", "-qam", "theirs"]);
+    git(&["switch", "-q", "main"]);
+    write("from main");
+    git(&["commit", "-qam", "ours"]);
+    git(&["merge", "feature"]);
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(vec![folder.0.clone()], None);
+    frame(&mut view, &mut shell);
+    chord(&mut shell, Key::Char('G'), true, true);
+    let mut until = |shell: &mut Shell, done: &dyn Fn(&Shell) -> bool| {
+        let limit = Instant::now() + std::time::Duration::from_secs(20);
+        while !done(shell) {
+            shell.event(Event::Woken);
+            frame(&mut view, shell);
+            assert!(Instant::now() < limit, "git did not answer: {:?}", shell.git.error);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        frame(&mut view, shell);
+        frame(&mut view, shell);
+    };
+    until(&mut shell, &|s| s.git.entries.iter().any(|e| e.group == crate::features::git::ChangeGroup::Conflicts));
+    // Let the panel finish sliding in before pressing in it.
+    let at = TIME.get() + 1.0;
+    TIME.set(at);
+    until(&mut shell, &|_| true);
+    click(&mut shell, Hit::Change(0));
+    until(&mut shell, &|s| s.hits.rect_of(&Hit::MergeDone).is_some() && !s.code.conflicts.is_empty());
+    let pane = shell.workspace.active_pane();
+    let start = shell.code.conflicts[0].start;
+    let mut other = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    assert!(shell.workspace.editor(pane).unwrap().cursor() > 0, "the caret went to the conflict");
+    shell.event(Event::PointerMove { x: 100.0, y: 400.0 });
+    frame(&mut other, &mut shell);
+    frame(&mut other, &mut shell);
+    shot(&other, "merge-view");
+    // Markers left behind keep the file from being marked resolved.
+    click(&mut shell, Hit::MergeDone);
+    assert!(shell.hits.rect_of(&Hit::MergeDone).is_some());
+    assert!(!git(&["ls-files", "-u"]).is_empty());
+    click(&mut shell, Hit::Conflict(pane, start, Resolution::Incoming));
+    until(&mut shell, &|s| s.code.conflicts.is_empty());
+    frame(&mut other, &mut shell);
+    shot(&other, "merge-resolved");
+    // Starting over brings the conflict back, and closed to the text alone
+    // it offers the three columns again.
+    click(&mut shell, Hit::MergeAgain);
+    until(&mut shell, &|s| !s.code.conflicts.is_empty());
+    click(&mut shell, Hit::MergeClose);
+    until(&mut shell, &|s| s.hits.rect_of(&Hit::OpenThreeWay(pane)).is_some());
+    click(&mut shell, Hit::OpenThreeWay(pane));
+    until(&mut shell, &|s| s.hits.rect_of(&Hit::MergeDone).is_some() && !s.code.conflicts.is_empty());
+    let start = shell.code.conflicts[0].start;
+    click(&mut shell, Hit::Conflict(pane, start, Resolution::Incoming));
+    until(&mut shell, &|s| s.code.conflicts.is_empty());
+    click(&mut shell, Hit::MergeDone);
+    until(&mut shell, &|s| !s.git.busy && s.hits.rect_of(&Hit::MergeDone).is_none());
+    assert!(git(&["ls-files", "-u"]).is_empty());
+    assert!(std::fs::read_to_string(&notes).unwrap().contains("from the feature"));
+}
+
+#[test]
+fn a_rebase_is_arranged_in_the_history_by_keys_and_dragging() {
+    use super::git_panel::GitAct;
+    use crate::features::git::types::RebaseAction;
+    let folder = Folder::new("rebase");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git").arg("-C").arg(&folder.0).args(args).output().expect("git runs");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "no-hooks"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    for name in ["second", "third", "fourth"] {
+        std::fs::write(folder.0.join(format!("{name}.txt")), name).unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", name]);
+    }
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(vec![folder.0.clone()], None);
+    let wait = |shell: &mut Shell, view: &mut Offscreen, done: &dyn Fn(&Shell) -> bool| {
+        let limit = Instant::now() + std::time::Duration::from_secs(20);
+        while !done(shell) {
+            shell.event(Event::Woken);
+            frame(view, shell);
+            assert!(Instant::now() < limit, "git did not answer: {:?}", shell.git.error);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    wait(&mut shell, &mut view, &|s| s.git.repository().is_some());
+    let second = git(&["rev-parse", "HEAD~2"]);
+    shell.git_act(GitAct::OpenTodo(second));
+    // Let the panel finish sliding in.
+    let at = TIME.get() + 1.0;
+    view.frame(&mut shell, at).unwrap();
+    view.frame(&mut shell, at + 1.0).unwrap();
+    TIME.set(at + 2.0);
+    frame(&mut view, &mut shell);
+    assert!(shell.hits.rect_of(&Hit::TodoRow(2)).is_some());
+
+    // The focus starts at the oldest, which nothing can be folded into.
+    shell.set_todo_action(0, RebaseAction::Fixup);
+    shell.event(Event::Text('p'));
+    // Up is towards the newer: the newest is dropped, then moved down one.
+    chord(&mut shell, Key::Up, false, false);
+    chord(&mut shell, Key::Up, false, false);
+    shell.event(Event::Text('d'));
+    shell.event(Event::Text('r'));
+    for c in " again".chars() {
+        shell.event(Event::Text(c));
+    }
+    chord(&mut shell, Key::Enter, false, false);
+    frame(&mut view, &mut shell);
+    // The newest, held and carried to the bottom, becomes the oldest.
+    let from = shell.hits.rect_of(&Hit::TodoRow(2)).unwrap();
+    let to = shell.hits.rect_of(&Hit::TodoRow(0)).unwrap();
+    shell.event(Event::press(from.x + 12.0, from.y + from.h * 0.5));
+    shell.event(Event::PointerMove { x: to.x + 12.0, y: to.y + to.h * 0.5 });
+    shell.event(Event::release(to.x + 12.0, to.y + to.h * 0.5));
+    // A drag ends with the subject shown, not typed over.
+    chord(&mut shell, Key::Enter, false, false);
+    frame(&mut view, &mut shell);
+    shot(&view, "rebase-list");
+    click(&mut shell, Hit::TodoStart);
+    wait(&mut shell, &mut view, &|s| !s.git.busy && git(&["log", "-1", "--format=%s"]) == "third");
+    assert_eq!(git(&["log", "--format=%s"]), "third\nsecond\nfourth again\nfirst");
+}
+
+#[test]
+fn the_blame_column_names_each_run_and_shows_its_commit() {
+    let folder = Folder::new("blame");
+    let notes = folder.0.join("notes.txt");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git").arg("-C").arg(&folder.0).args(args).output().expect("git runs");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "no-hooks"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "the first two lines"]);
+    let first = git(&["rev-parse", "HEAD"]);
+    std::fs::write(&notes, "one\ntwo\nthree\nfour\n").unwrap();
+    git(&["commit", "-qam", "two more"]);
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(vec![folder.0.clone()], None);
+    shell.open_path(notes, OpenMode::Permanent);
+    let pane = shell.workspace.active_pane();
+    shell.run(Command::Do(Action::GitToggleBlame));
+    let limit = Instant::now() + std::time::Duration::from_secs(20);
+    while shell.hits.rect_of(&Hit::BlameLine(pane, 2)).is_none() {
+        shell.event(Event::Woken);
+        frame(&mut view, &mut shell);
+        assert!(Instant::now() < limit, "no blame: {:?}", shell.git.error);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    frame(&mut view, &mut shell);
+    shot(&view, "blame-column");
+    click(&mut shell, Hit::BlameLine(pane, 1));
+    assert!(shell.terminals.open);
+    assert_eq!(shell.history.picked(), Some(first.as_str()));
+    // The bar over the file holds the same column, and its history.
+    let head = |act| Hit::EditorHead(pane, act);
+    frame(&mut view, &mut shell);
+    click(&mut shell, head(super::editor_head::EditorAct::Blame));
+    frame(&mut view, &mut shell);
+    assert!(shell.hits.rect_of(&Hit::BlameLine(pane, 1)).is_none());
+    click(&mut shell, head(super::editor_head::EditorAct::Blame));
+    click(&mut shell, head(super::editor_head::EditorAct::History));
+    frame(&mut view, &mut shell);
+    assert!(shell.terminals.open);
+    // Unsaved edits are not what Git blames.
+    shell.run(Command::Do(Action::ToggleOutput));
+    shell.workspace.editor_mut(pane).unwrap().set_selection(Selection::caret(0));
+    shell.focus = Focus::Text;
+    shell.event(Event::Text('x'));
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    assert!(shell.hits.rect_of(&Hit::BlameLine(pane, 1)).is_none());
+}
+
+#[test]
+fn a_folder_added_to_the_workspace_shows_its_repository_unprompted() {
+    let folders = [Folder::new("woken-one"), Folder::new("woken-two")];
+    for folder in &folders {
+        let init = std::process::Command::new("git").arg("-C").arg(&folder.0).args(["init", "-q"]).status();
+        assert!(init.expect("git runs").success());
+    }
+    let mut shell = shell();
+    // As at start-up: a folder is open before there is a window to wake.
+    shell.open_path(folders[0].0.clone(), OpenMode::Permanent);
+    let woken = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let told = woken.clone();
+    shell.waker = Some(loog_render::Waker::new(move || told.store(true, std::sync::atomic::Ordering::SeqCst)));
+    shell.watch_git();
+    // Nothing is looked at unless the window is woken for it.
+    let until = |shell: &mut Shell, count: usize| {
+        let limit = Instant::now() + std::time::Duration::from_secs(20);
+        while shell.git.repositories().len() != count {
+            if woken.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                shell.event(Event::Woken);
+            }
+            assert!(Instant::now() < limit, "never woken for {count}: {:?}", shell.git.error);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    until(&mut shell, 1);
+    shell.add_folder(folders[1].0.clone());
+    until(&mut shell, 2);
+}
+
+#[test]
+fn the_project_menu_switches_between_repositories() {
+    use super::git_panel::GitAct;
+    let folders = [Folder::new("repo-one"), Folder::new("repo-two")];
+    for folder in &folders {
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git").arg("-C").arg(&folder.0).args(args).output().expect("git runs");
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["config", "user.email", "test@example.invalid"]);
+    }
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folders[0].0.clone(), OpenMode::Permanent);
+    shell.git.watch(folders.iter().map(|folder| folder.0.clone()).collect(), None);
+    let limit = Instant::now() + std::time::Duration::from_secs(20);
+    while shell.git.repositories().len() < 2 {
+        shell.event(Event::Woken);
+        frame(&mut view, &mut shell);
+        assert!(Instant::now() < limit, "no repositories: {:?}", shell.git.error);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    shell.project_menu();
+    frame(&mut view, &mut shell);
+    frame(&mut view, &mut shell);
+    shot(&view, "project-menu");
+    chord(&mut shell, Key::Escape, false, false);
+    let other = shell.git.repositories()[1].worktree_root.clone();
+    shell.git_act(GitAct::ShowRepository(other.clone()));
+    assert_eq!(shell.git.repository().map(|r| r.worktree_root.clone()), Some(other));
+}
+
+#[test]
+fn what_the_remote_refuses_is_answered_and_the_rest_of_the_menus_work() {
+    use super::git_ops::PreviewKind;
+    use super::git_panel::GitAct;
+    let (hub, folder, theirs) = (Folder::new("ways-hub"), Folder::new("ways"), Folder::new("ways-theirs"));
+    let run = |at: &Path, args: &[&str]| {
+        let output = std::process::Command::new("git").arg("-C").arg(at).args(args).output().expect("git runs");
+        assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    let git = |args: &[&str]| run(&folder.0, args);
+    let lines = |first: &str, last: &str| {
+        let middle = (2..10).map(|n| format!("line {n}\n")).collect::<String>();
+        format!("{first}\n{middle}{last}\n")
+    };
+    let bare = hub.0.join("bare.git");
+    let address = bare.display().to_string().replace('\\', "/");
+    let clone = theirs.0.join("clone");
+    let identify = |at: &Path| {
+        run(at, &["config", "user.name", "Test"]);
+        run(at, &["config", "user.email", "test@example.invalid"]);
+        run(at, &["config", "commit.gpgsign", "false"]);
+        run(at, &["config", "core.hooksPath", "no-hooks"]);
+        run(at, &["config", "core.autocrlf", "false"]);
+    };
+    run(&hub.0, &["init", "-q", "--bare", "-b", "main", &address]);
+    git(&["init", "-q", "-b", "main"]);
+    identify(&folder.0);
+    // Divergence is refused, whatever the machine is set to do.
+    git(&["config", "pull.ff", "only"]);
+    git(&["config", "pull.rebase", "false"]);
+    std::fs::write(folder.0.join("notes.txt"), lines("one", "ten")).unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    git(&["remote", "add", "origin", &address]);
+    git(&["push", "-q", "-u", "origin", "main"]);
+    run(&theirs.0, &["clone", "-q", "-c", "core.autocrlf=false", &address, "clone"]);
+    identify(&clone);
+    let push_from_there = |name: &str, text: &str| {
+        run(&clone, &["pull", "-q", "--rebase"]);
+        std::fs::write(clone.join(name), text).unwrap();
+        run(&clone, &["add", "."]);
+        run(&clone, &["commit", "-qm", "theirs"]);
+        run(&clone, &["push", "-q"]);
+    };
+    push_from_there("theirs.txt", "theirs\n");
+    std::fs::write(folder.0.join("ours.txt"), "ours\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "ours"]);
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(vec![folder.0.clone()], None);
+    let mut wait = |shell: &mut Shell, what: &str, done: &dyn Fn(&Shell) -> bool| {
+        let limit = Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            shell.event(Event::Woken);
+            frame(&mut view, shell);
+            if !shell.git.busy && done(shell) {
+                break;
+            }
+            assert!(Instant::now() < limit, "{what}: {:?}", shell.git.error);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        frame(&mut view, shell);
+        frame(&mut view, shell);
+    };
+    // A refusal with a way round it says so on the notification line.
+    let says = |shell: &Shell, title: &str| shell.notices.current().is_some_and(|n| n.title == title);
+    let answer = |shell: &mut Shell, label: &str| {
+        let told = shell.notices.current().expect("a notification");
+        let at = told.actions.iter().position(|action| action.label == label).expect(label);
+        let hit = Hit::Notice(super::notices::NoticeHit::Run(told.id, at));
+        click(shell, hit);
+    };
+    wait(&mut shell, "status", &|s| s.git.repository().is_some_and(|r| r.upstream.is_some()));
+
+    shell.git_sync(Sync::Push);
+    wait(&mut shell, "rejected push", &|s| says(s, "The remote has commits you do not"));
+    let told = shell.notices.current().unwrap().id;
+    click(&mut shell, Hit::Notice(super::notices::NoticeHit::Dismiss(told)));
+    shell.git_sync(Sync::Pull);
+    wait(&mut shell, "diverged pull", &|s| says(s, "Both sides have new commits"));
+    answer(&mut shell, "Rebase");
+    wait(&mut shell, "rebasing pull", &|s| {
+        !says(s, "Both sides have new commits") && folder.0.join("theirs.txt").exists()
+    });
+    git(&["push", "-q"]);
+
+    // An edit in the way is stashed, and comes back after the pull.
+    push_from_there("notes.txt", &lines("ONE", "ten"));
+    std::fs::write(folder.0.join("notes.txt"), lines("one", "TEN")).unwrap();
+    shell.git_sync(Sync::Pull);
+    wait(&mut shell, "blocked pull", &|s| says(s, "Pull is blocked by your changes"));
+    answer(&mut shell, "Stash, Pull and Restore");
+    wait(&mut shell, "pull around the edit", &|_| {
+        std::fs::read_to_string(folder.0.join("notes.txt")).is_ok_and(|text| text == lines("ONE", "TEN"))
+    });
+    assert_eq!(git(&["stash", "list"]), "");
+    git(&["commit", "-qam", "both ends"]);
+
+    // A remote is added, renamed, given another address and removed.
+    let answer = |shell: &mut Shell, text: &str| {
+        for c in text.chars() {
+            shell.event(Event::Text(c));
+        }
+        chord(shell, Key::Enter, false, false);
+    };
+    shell.run(Command::Name(files::Naming::AddRemote));
+    answer(&mut shell, "up");
+    answer(&mut shell, &address);
+    wait(&mut shell, "add remote", &|_| git(&["remote"]).contains("up"));
+    shell.run(Command::Name(files::Naming::RemoteName("up".into())));
+    answer(&mut shell, "mirror");
+    wait(&mut shell, "rename remote", &|_| git(&["remote"]).contains("mirror"));
+    shell.run(Command::Name(files::Naming::RemoteUrl("mirror".into())));
+    answer(&mut shell, "x");
+    wait(&mut shell, "address", &|_| git(&["remote", "get-url", "mirror"]).ends_with('x'));
+    shell.git_act(GitAct::AskRemoveRemote("mirror".into()));
+    wait(&mut shell, "remove question", &|s| s.dialog.is_some());
+    click(&mut shell, Hit::DialogButton(1));
+    wait(&mut shell, "remove remote", &|_| git(&["remote"]) == "origin");
+
+    // A commit is checked out on its own, and the branch returned to.
+    let earlier = git(&["rev-parse", "HEAD~1"]);
+    shell.git_act(GitAct::Checkout(earlier.clone()));
+    wait(&mut shell, "detach", &|_| git(&["branch", "--show-current"]).is_empty());
+    shell.open_hub();
+    wait(&mut shell, "hub", &|_| true);
+    shell.hub = None;
+    shell.git_act(GitAct::SwitchBack);
+    wait(&mut shell, "back to the branch", &|_| git(&["branch", "--show-current"]) == "main");
+
+    shell.log_commit_menu(300.0, 100.0, earlier.clone());
+    wait(&mut shell, "commit menu", &|s| s.popup.is_some());
+    chord(&mut shell, Key::Escape, false, false);
+
+    // Two versions side by side.
+    shell.git_act(GitAct::Compare(format!("{earlier}..main")));
+    wait(&mut shell, "compare", &|s| read_diff(s).is_some_and(|d| d.sections.as_ref().is_some_and(|f| !f.is_empty())));
+
+    // Looking at what a merge would bring leaves a way back to the question.
+    git(&["switch", "-qc", "feature", "HEAD~1"]);
+    std::fs::write(folder.0.join("feature.txt"), "feature\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "feature"]);
+    git(&["switch", "-q", "main"]);
+    shell.git_act(GitAct::Preview(PreviewKind::Merge, "feature".into()));
+    wait(&mut shell, "preview", &|s| s.dialog.is_some());
+    click(&mut shell, Hit::DialogLink);
+    wait(&mut shell, "changes", &|s| {
+        s.dialog.is_none() && read_diff(s).is_some_and(|d| d.revision.as_deref() == Some("HEAD...feature"))
+    });
+    let pane = shell.workspace.active_pane();
+    click(&mut shell, Hit::DiffHead(pane, super::diff_head::HeadAct::Back));
+    wait(&mut shell, "the preview again", &|s| s.dialog.is_some());
+    click(&mut shell, Hit::DialogButton(0));
+
+    // The other previewed operations, each made.
+    let confirm = |shell: &mut Shell| {
+        let last = shell.dialog.as_ref().expect("a question").buttons.len() - 1;
+        click(shell, Hit::DialogButton(last));
+    };
+    let subject = || git(&["log", "-1", "--format=%s"]);
+    let made = git(&["rev-parse", "HEAD"]);
+    shell.git_act(GitAct::Preview(PreviewKind::CherryPick, "feature".into()));
+    wait(&mut shell, "cherry-pick preview", &|s| s.dialog.is_some());
+    confirm(&mut shell);
+    wait(&mut shell, "cherry-pick", &|_| subject() == "feature");
+    shell.git_act(GitAct::Preview(PreviewKind::Reset, made.clone()));
+    wait(&mut shell, "reset preview", &|s| s.dialog.is_some());
+    confirm(&mut shell);
+    wait(&mut shell, "reset", &|_| git(&["rev-parse", "HEAD"]) == made);
+    // The reset left the picked file behind, which would be in the way.
+    std::fs::remove_file(folder.0.join("feature.txt")).unwrap();
+    shell.git_act(GitAct::Preview(PreviewKind::Rebase, "feature".into()));
+    wait(&mut shell, "rebase preview", &|s| s.dialog.is_some());
+    confirm(&mut shell);
+    wait(&mut shell, "rebase", &|_| git(&["merge-base", "HEAD", "feature"]) == git(&["rev-parse", "feature"]));
+    // The rebased branch no longer follows on, and replaces the remote's.
+    shell.git_act(GitAct::AskForcePush);
+    wait(&mut shell, "force push question", &|s| s.dialog.is_some());
+    confirm(&mut shell);
+    wait(&mut shell, "force push", &|_| git(&["rev-parse", "origin/main"]) == git(&["rev-parse", "HEAD"]));
+}
+
+#[test]
+fn two_versions_are_chosen_and_swapped_on_the_comparison_bar() {
+    use super::git_panel::GitAct;
+    let folder = Folder::new("compare");
+    let notes = folder.0.join("notes.txt");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git").arg("-C").arg(&folder.0).args(args).output().expect("git runs");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["config", "user.name", "Test"]);
+    git(&["config", "user.email", "test@example.invalid"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "core.hooksPath", "no-hooks"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    git(&["switch", "-qc", "feature"]);
+    std::fs::write(&notes, "one\nfeature\n").unwrap();
+    git(&["commit", "-qam", "Change the second note"]);
+    git(&["switch", "-q", "main"]);
+
+    let mut shell = shell();
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.open_path(folder.0.clone(), OpenMode::Permanent);
+    shell.git.watch(vec![folder.0.clone()], None);
+    let mut wait = |shell: &mut Shell, what: &str, done: &dyn Fn(&Shell) -> bool| {
+        let limit = Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            shell.event(Event::Woken);
+            frame(&mut view, shell);
+            if done(shell) {
+                break;
+            }
+            assert!(Instant::now() < limit, "{what}: {:?}", shell.git.error);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        frame(&mut view, shell);
+        frame(&mut view, shell);
+        shot(&view, what);
+    };
+    // The number of lines added and removed by what is shown.
+    let shows = |s: &Shell, range: &str| {
+        read_diff(s).is_some_and(|d| d.revision.as_deref() == Some(range) && d.additions() + d.deletions() > 0)
+    };
+    wait(&mut shell, "status", &|s| s.git.repository().is_some());
+    shell.git_act(GitAct::Compare("main..feature".into()));
+    wait(&mut shell, "compare-bar", &|s| shows(s, "main..feature"));
+    let pane = shell.workspace.active_pane();
+
+    click(&mut shell, Hit::CompareSwap(pane));
+    wait(&mut shell, "compare-swapped", &|s| shows(s, "feature..main"));
+    // The commits only one side has stand above the files.
+    click(&mut shell, Hit::DiffHead(pane, super::diff_head::HeadAct::Show(0)));
+    wait(&mut shell, "compare-commit-shown", &|s| s.history.selected.is_some());
+    click(&mut shell, Hit::CompareSide(pane, true));
+    wait(&mut shell, "compare-sides", &|s| s.popup.is_some());
+    chord(&mut shell, Key::Escape, false, false);
+
+    // The working tree changes places too, read the other way round.
+    std::fs::write(&notes, "one\ntwo\nthree\n").unwrap();
+    shell.git_act(GitAct::Compare("main..".into()));
+    wait(&mut shell, "compare-worktree", &|s| shows(s, "main.."));
+    let forth = read_diff(&shell).map(|d| (d.additions(), d.deletions())).unwrap();
+    click(&mut shell, Hit::CompareSwap(pane));
+    wait(&mut shell, "compare-worktree-swapped", &|s| shows(s, "..main"));
+    let back = read_diff(&shell).map(|d| (d.additions(), d.deletions())).unwrap();
+    assert_eq!(back, (forth.1, forth.0));
+
+    shell.git_act(GitAct::Compare("main...feature".into()));
+    wait(&mut shell, "compare-only", &|s| shows(s, "main...feature"));
+    click(&mut shell, Hit::CompareBoth(pane));
+    wait(&mut shell, "compare-both", &|s| shows(s, "main..feature"));
 }

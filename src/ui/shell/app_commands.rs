@@ -139,12 +139,13 @@ impl Shell {
             A::GitFetch => self.git_sync(Sync::Fetch),
             A::GitPull => self.git_sync(Sync::Pull),
             A::GitPush => self.git_sync(Sync::Push),
-            A::GitSwitchBranch => self.open_branches(),
+            A::GitSwitchBranch => self.open_hub(),
             A::GitSwitchRepository => self.open_repositories(),
             A::GitStash => self.git_act(GitAct::StashAll),
             A::GitUndoCommit => self.git_act(GitAct::Undo),
             A::GitToggleAmend => self.git_act(GitAct::ToggleAmend),
             A::GitToggleAll => self.tick_all(),
+            A::GitToggleBlame => self.blame_column = !self.blame_column,
             A::GitToggleFile
             | A::GitDiscard
             | A::GitOpenChanges

@@ -29,7 +29,6 @@ pub(crate) enum Choice {
     Path(PathBuf, std::ops::Range<usize>),
     /// One of the code actions on offer.
     Action(usize),
-    Branch { name: String, remote: bool },
     /// A repository of the workspace, by the root of its working tree.
     Repository(PathBuf),
     /// A command of an extension.

@@ -270,6 +270,8 @@ impl Shell {
         self.dialog = Some(Dialog {
             title: tr_with("A link wants to use {extension}", &[("extension", &shown(&next.extension))]),
             message: shown(&next.label),
+            parts: Vec::new(),
+            link: None,
             buttons: vec![
                 (tr("Cancel"), Command::Dismiss),
                 (tr("Allow"), Command::AllowLink(next.id, next.route, next.params)),

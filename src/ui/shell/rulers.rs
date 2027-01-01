@@ -40,10 +40,14 @@ impl Shell {
     /// the right, where the text of a marker rarely reaches.
     pub(super) fn draw_conflict_actions(&mut self, canvas: &mut Canvas<'_>, pane: PaneId, area: Rect) {
         let regions = self.code.conflicts.clone();
-        if regions.is_empty() {
+        if regions.is_empty() || self.merging(pane) {
             return;
         }
         let row = self.code.line_height;
+        // Where the merge view would fit; a narrow pane has room for the
+        // sides' names alone.
+        let three_way = area.w >= super::merge_view::NARROWEST && self.conflicted_file(pane).is_some();
+        let narrow = area.w < 640.0;
         for region in regions.iter() {
             let Some(editor) = self.workspace.editor(pane) else { return };
             let buffer = editor.buffer();
@@ -57,17 +61,23 @@ impl Shell {
                 continue;
             }
             let mut right = area.x + area.w - LANE - 8.0;
-            let actions = [
-                (Resolution::Both, tr("Accept Both")),
-                (Resolution::Incoming, tr("Accept Incoming")),
-                (Resolution::Current, tr("Accept Current")),
+            let accept = |resolution| Hit::Conflict(pane, region.start, resolution);
+            let pick = |long: &'static str, short: &'static str| if narrow { short } else { long };
+            let mut actions = vec![
+                (accept(Resolution::Both), pick(tr("Accept Both"), tr("Both"))),
+                (accept(Resolution::Incoming), pick(tr("Accept Incoming"), tr("Incoming"))),
+                (accept(Resolution::Current), pick(tr("Accept Current"), tr("Current"))),
             ];
-            for (resolution, label) in actions {
+            // Drawn from the right, so this stands after the three.
+            if three_way {
+                actions.insert(0, (Hit::OpenThreeWay(pane), pick(tr("Open Three-Way View"), tr("Three-Way"))));
+            }
+            for (hit, label) in actions {
                 let wide = canvas.text_width(UI_SIZE, label) + 16.0;
                 right -= wide;
                 let button = Rect::new(right, top + 1.0, wide, row - 2.0);
                 canvas.fill(button, c().surface);
-                self.control(canvas, button, label, Variant::Secondary, Hit::Conflict(pane, region.start, resolution));
+                self.control(canvas, button, label, Variant::Secondary, hit);
                 right -= 4.0;
             }
         }

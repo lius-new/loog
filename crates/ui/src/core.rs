@@ -227,6 +227,10 @@ pub struct Ui {
     pub time: f64,
     pub screen: Rect,
     nodes: Vec<Node>,
+    /// The controls of the frame before, which say what is still to be drawn
+    /// over what this one draws.
+    last: Vec<Node>,
+    overlaid: Vec<Rect>,
     focus: Focus,
     popups: Overlays,
     /// Popups that stay until answered or closed.
@@ -293,6 +297,8 @@ impl Ui {
             time: 0.0,
             screen: Rect::default(),
             nodes: Vec::new(),
+            last: Vec::new(),
+            overlaid: Vec::new(),
             focus: Focus::default(),
             popups: Overlays::default(),
             modal: HashSet::new(),
@@ -608,7 +614,9 @@ impl Ui {
         }
         self.high_contrast = info.preferences.contrast.is_some();
         self.screen = Rect::new(0.0, 0.0, info.width, info.height);
+        std::mem::swap(&mut self.last, &mut self.nodes);
         self.nodes.clear();
+        self.overlaid.clear();
         self.regions.clear();
         self.shortcuts.clear();
         self.scope = 0;
@@ -881,6 +889,39 @@ impl Ui {
     /// Whether a control takes the pointer at this place.
     pub fn covers(&self, x: f32, y: f32) -> bool {
         self.hit((x, y)).is_some()
+    }
+
+    /// The surfaces the components put over the window by themselves, hover
+    /// cards and toasts, once the frame that drew them has ended: a window with
+    /// hit testing of its own keeps the pointer off what is under them.
+    pub fn overlaid(&self) -> &[Rect] {
+        &self.overlaid
+    }
+
+    /// Keeps the pointer off what lies under a surface of the library's own.
+    pub(crate) fn overlay(&mut self, id: Id, r: Rect) {
+        if !self.ghost {
+            self.overlaid.push(r);
+        }
+        self.add(Node::new(id, Role::Group, "", r, Behaviour::Block));
+    }
+
+    /// Whether the pointer is on `r` with no surface over it. Whatever lights
+    /// up by where the pointer is, rather than as a control of its own, asks
+    /// this, so that a menu or a card over it keeps it dark.
+    pub fn points_at(&self, r: Rect) -> bool {
+        let (x, y) = self.hover_at();
+        r.contains(x, y) && !self.shielded((x, y))
+    }
+
+    /// Whether a surface lies over what is drawn now at this place. One already
+    /// drawn in this frame is under it; one of the frame before that is yet to
+    /// be drawn is over it.
+    fn shielded(&self, (x, y): (f32, f32)) -> bool {
+        self.last
+            .iter()
+            .filter(|n| n.behaviour == Behaviour::Block && n.rect.contains(x, y))
+            .any(|over| !self.nodes.iter().any(|n| n.behaviour == Behaviour::Block && n.id == over.id))
     }
 
     // ---- acting -----------------------------------------------------------

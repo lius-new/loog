@@ -154,8 +154,7 @@ impl Shell {
     fn strip_at(&self, x: f32, y: f32) -> Option<PaneId> {
         let panes: Vec<PaneId> = self.workspace.core.layout().leaves().to_vec();
         panes.into_iter().find(|pane| {
-            let area = self.pane_area_of(*pane);
-            area.is_some_and(|area| Rect::new(area.x, area.y - TABS_H, area.w, TABS_H).contains(x, y))
+            self.strip_of(*pane).is_some_and(|strip| strip.contains(x, y))
         })
     }
 

@@ -297,6 +297,8 @@ impl Shell {
                 tr("Trusting it lets extensions run programs for this folder, such as language servers."),
                 tr("Without trust you can still open and edit files; those programs stay off."),
             ),
+            parts: Vec::new(),
+            link: None,
             buttons: vec![
                 (tr("Don't Trust"), Command::Trust(root.clone(), false)),
                 (tr("Trust"), Command::Trust(root, true)),

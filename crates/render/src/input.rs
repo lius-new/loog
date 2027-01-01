@@ -177,7 +177,9 @@ impl Key {
 pub struct Waker(Arc<dyn Fn() + Send + Sync>);
 
 impl Waker {
-    pub(crate) fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+    /// A waker that calls `wake`: the window's, or a stand-in where there is
+    /// no window.
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
         Waker(Arc::new(wake))
     }
 

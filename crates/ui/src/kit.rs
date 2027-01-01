@@ -220,8 +220,8 @@ pub fn hot(ui: &mut Ui, id: Id, name: &str, r: Rect) -> Look {
 /// pointer is on any of them, which would otherwise take the hover from it.
 pub fn hot_row(ui: &mut Ui, id: Id, name: &str, r: Rect) -> Look {
     let mut look = hot(ui, id, name, r);
-    let (x, y) = ui.hover_at();
-    look.glow = ui.fade(crate::core::part(id, 1), channel::HOVER, r.contains(x, y), HOVER);
+    let over = ui.points_at(r);
+    look.glow = ui.fade(crate::core::part(id, 1), channel::HOVER, over, HOVER);
     look
 }
 

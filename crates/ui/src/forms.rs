@@ -73,6 +73,18 @@ pub struct ButtonStyle {
     pub ink: Option<Color>,
     /// The corners, when not the theme's: none for a face against an edge.
     pub radius: Option<f32>,
+    pub joined: Joined,
+}
+
+/// Where a button stands in a pair made into one shape, as a button and the
+/// arrow of its options. Each is placed against the other and keeps only the
+/// corners of the whole; the last draws the line between them.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Joined {
+    #[default]
+    Alone,
+    First,
+    Last,
 }
 
 pub fn button_width(c: &mut Canvas<'_>, label: &str, style: ButtonStyle) -> f32 {
@@ -123,7 +135,21 @@ pub fn face_with(c: &mut Canvas<'_>, ui: &mut Ui, r: Rect, label: &str, style: B
     let fade = if style.disabled { 0.5 } else { 1.0 };
     c.opacity(fade, |c| {
         // Pressing pushes the face in; the words stay put.
-        c.outline(r.inset(look.down), radius, 1.0, fill, if border == Color::TRANSPARENT { fill } else { border });
+        let edge = if border == Color::TRANSPARENT { fill } else { border };
+        if style.joined == Joined::Alone {
+            c.outline(r.inset(look.down), radius, 1.0, fill, edge);
+        } else {
+            // Drawn on past the side it joins and cut off there, so that side
+            // is square. It does not push in, which would part the two.
+            let first = (style.joined == Joined::First) != ui.rtl;
+            let past = radius + 1.0;
+            let whole = Rect::new(if first { r.x } else { r.x - past }, r.y, r.w + past, r.h);
+            c.clip(r, |c| c.outline(whole, radius, 1.0, fill, edge));
+        }
+        if style.joined == Joined::Last {
+            let x = if ui.rtl { r.x + r.w - 1.0 } else { r.x };
+            c.fill(Rect::new(x, r.y, 1.0, r.h), ink.fade(0.25));
+        }
         let size = style.text.unwrap_or(if style.size == Size::Md { ui.theme.text } else { style.size.text() });
         let marked = style.loading || style.icon.is_some() || drawn.is_some();
         let spot = if marked { style.mark.unwrap_or(14.0) } else { 0.0 };

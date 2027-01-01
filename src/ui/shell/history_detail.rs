@@ -7,7 +7,10 @@ use loog_render::{Font, Rect};
 use loog_ui::forms::icon_button;
 use loog_ui::kit::disclosure_of;
 
-use super::controls::mark_row;
+use super::controls::{link, mark_row};
+use super::files::Naming;
+use super::git_ops::PreviewKind;
+use super::git_panel::GitAct;
 use super::history::{relative_time, HistoryHit, RefKind};
 use super::*;
 use super::super::git::{tree_rows, ChangeRow};
@@ -24,6 +27,8 @@ const HEAD_H: f32 = 34.0;
 const MIN_SUMMARY_H: f32 = 48.0;
 const MAX_SUMMARY_H: f32 = 120.0;
 const MIN_FILES_H: f32 = 60.0;
+/// One line of the actions under a commit.
+const ACT_H: f32 = 20.0;
 
 /// Words kept to `width`, a word too long for it cut where it must be.
 pub(super) fn wrap(canvas: &mut Canvas<'_>, text: &str, width: f32) -> Vec<String> {
@@ -67,13 +72,17 @@ impl Shell {
         let stash = self.history.picked_stash();
         let commit = self.history.commit_of(&oid);
 
+        // What can be done with a commit stays at the foot; a stash has its
+        // buttons beside its number.
+        let acts_h = if commit.is_some() && stash.is_none() { self.draw_commit_acts(canvas, area) } else { 0.0 };
         // What it says about itself, the message first.
+        let tall = area.h - acts_h;
         let summary_h = self
             .history
             .summary_h
-            .map_or((area.h * 0.30).min(MAX_SUMMARY_H), |h| h.clamp(MIN_SUMMARY_H, (area.h - HEAD_H - MIN_FILES_H).max(MIN_SUMMARY_H)))
+            .map_or((tall * 0.30).min(MAX_SUMMARY_H), |h| h.clamp(MIN_SUMMARY_H, (tall - HEAD_H - MIN_FILES_H).max(MIN_SUMMARY_H)))
             .floor();
-        let summary = Rect::new(area.x, area.y + area.h - summary_h, area.w, summary_h);
+        let summary = Rect::new(area.x, area.y + tall - summary_h, area.w, summary_h);
         let mut lines: Vec<(Vec<(String, Color)>, f32)> = Vec::new();
         let mut body = false;
         for line in wrap(canvas, &details.message.replace('\t', "    "), inner) {
@@ -207,6 +216,42 @@ impl Shell {
         self.history.rows_shown = rows;
     }
 
+    /// The commit's actions as words along the foot of `area`, wrapped to its
+    /// width; says how much of the area they took.
+    fn draw_commit_acts(&mut self, canvas: &mut Canvas<'_>, area: Rect) -> f32 {
+        let again = if self.history.in_head {
+            (tr("Revert"), HistoryHit::Revert)
+        } else {
+            (tr("Cherry-pick"), HistoryHit::CherryPick)
+        };
+        let acts = [
+            (tr("Open changes"), HistoryHit::OpenChanges),
+            (tr("Branch from here"), HistoryHit::BranchFrom),
+            again,
+            (tr("More…"), HistoryHit::More),
+        ];
+        let inner = (area.w - PAD * 2.0).max(1.0);
+        let (mut x, mut row) = (0.0, 0);
+        let spots: Vec<_> = acts
+            .into_iter()
+            .map(|(words, hit)| {
+                let wide = canvas.text_width(12.0, words).min(inner);
+                if x > 0.0 && x + wide > inner {
+                    (x, row) = (0.0, row + 1);
+                }
+                let at = (x, row, wide);
+                x += wide + 12.0;
+                (at, words, hit)
+            })
+            .collect();
+        let height = (row + 1) as f32 * ACT_H + 8.0;
+        for ((x, row, wide), words, hit) in spots {
+            let spot = Rect::new(area.x + PAD + x, area.y + area.h - height + row as f32 * ACT_H + 2.0, wide, ACT_H);
+            self.styled_control(canvas, spot, words, link(), Hit::History(hit));
+        }
+        height
+    }
+
     fn draw_detail_files(&mut self, canvas: &mut Canvas<'_>, list: Rect, rows: &[ChangeRow], files: &[(ChangeKind, PathBuf)]) {
         let tall = rows.len() as f32 * FILE_H;
         self.history.detail_tall = tall;
@@ -277,6 +322,14 @@ impl Shell {
         let message = self.history.refs.iter().find(|r| r.kind == RefKind::Stash && r.revision == oid).map(|r| r.name.clone());
         match hit {
             HistoryHit::CopyHash => self.copied = Some(oid),
+            HistoryHit::OpenChanges => self.git_act(GitAct::CommitChanges(oid)),
+            HistoryHit::BranchFrom => self.prompt_name(Naming::BranchAt(oid)),
+            HistoryHit::Revert => self.git_act(GitAct::Revert(oid)),
+            HistoryHit::CherryPick => self.git_act(GitAct::Preview(PreviewKind::CherryPick, oid)),
+            HistoryHit::More => {
+                let (x, y) = self.pointer;
+                self.log_commit_menu(x, y, oid);
+            }
             HistoryHit::ApplyStash(pop) => self.git_act(super::git_panel::GitAct::ApplyStash(oid, pop)),
             HistoryHit::DropStash => {
                 self.git_act(super::git_panel::GitAct::AskDropStash(oid, message.unwrap_or_default()))

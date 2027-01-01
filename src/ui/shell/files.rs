@@ -19,12 +19,39 @@ pub(crate) enum Naming {
     Clone,
     /// A branch made from the current commit.
     Branch,
+    /// A branch made from this revision.
+    BranchAt(String),
+    /// Another name for this branch.
+    RenameBranch(String),
+    /// A remote to add: its name first, then its address.
+    AddRemote,
+    AddRemoteUrl(String),
+    /// Another address, or another name, for this remote.
+    RemoteUrl(String),
+    RemoteName(String),
     /// A tag on this commit, or on the current one.
     Tag(Option<String>),
     /// The text of an extension's setting.
     Setting(Box<crate::features::extensions::settings::Shown>),
     /// The line of the file to go to.
     Line,
+}
+
+impl Naming {
+    /// Whether the name is one Git is given.
+    fn is_of_git(&self) -> bool {
+        matches!(
+            self,
+            Naming::Branch
+                | Naming::Tag(_)
+                | Naming::BranchAt(_)
+                | Naming::RenameBranch(_)
+                | Naming::AddRemote
+                | Naming::AddRemoteUrl(_)
+                | Naming::RemoteUrl(_)
+                | Naming::RemoteName(_)
+        )
+    }
 }
 
 #[derive(Clone)]
@@ -40,6 +67,7 @@ impl Shell {
         let mut field = Field::default();
         let current = match &naming {
             Naming::Rename(path) => Some(file_name(path)),
+            Naming::RenameBranch(name) | Naming::RemoteName(name) => Some(name.clone()),
             Naming::Setting(shown) => shown.value.as_str().map(str::to_owned),
             _ => None,
         };
@@ -84,14 +112,14 @@ impl Shell {
             return;
         }
         let naming = prompt.naming.clone();
-        if matches!(naming, Naming::Branch | Naming::Tag(_)) {
+        if naming.is_of_git() {
             self.accept_ref_name(naming, name);
             return;
         }
         let target = match &naming {
             Naming::File(folder) | Naming::Folder(folder) => folder.join(&name),
             Naming::Rename(path) => path.with_file_name(&name),
-            Naming::Clone | Naming::Branch | Naming::Tag(_) | Naming::Setting(_) | Naming::Line => return,
+            _ => return,
         };
         let unchanged = matches!(&naming, Naming::Rename(path) if *path == target);
         // A rename that only changes the case of a letter finds itself.
@@ -111,7 +139,7 @@ impl Shell {
             Naming::File(_) => files.create_file(&target),
             Naming::Folder(_) => files.create_folder(&target),
             Naming::Rename(path) => files.rename(path, &target),
-            Naming::Clone | Naming::Branch | Naming::Tag(_) | Naming::Setting(_) | Naming::Line => return,
+            _ => return,
         };
         self.prompt = None;
         if let Err(error) = done {
@@ -179,6 +207,8 @@ impl Shell {
             } else {
                 tr("It can be restored from the Recycle Bin.").into()
             },
+            parts: Vec::new(),
+            link: None,
             buttons: vec![(tr("Cancel"), Command::Dismiss), (tr("Move to Recycle Bin"), Command::ConfirmDelete(path))],
             selected: 0,
         });
@@ -223,14 +253,22 @@ impl Shell {
             Naming::Folder(_) => tr("Name of the new folder"),
             Naming::Rename(_) => tr("New name"),
             Naming::Clone => tr("Clone Repository..."),
-            Naming::Branch => tr("Name of the new branch"),
+            Naming::Branch | Naming::BranchAt(_) => tr("Name of the new branch"),
+            Naming::RenameBranch(_) | Naming::RemoteName(_) => tr("New name"),
+            Naming::AddRemote => tr("Name of the new remote"),
+            Naming::AddRemoteUrl(_) => tr("Address of the remote"),
+            Naming::RemoteUrl(_) => tr("New address"),
             Naming::Tag(_) => tr("Name of the new tag"),
             Naming::Setting(shown) => shown.decl.title.as_deref().unwrap_or(&shown.decl.key),
             Naming::Line => tr("Go to line, or line:column"),
         };
         canvas.text(area.x + 12.0, area.y + 10.0, 12.0, c().text_dim, title);
         let field = Rect::new(area.x + 8.0, area.y + 32.0, width - 16.0, 30.0);
-        let hint = if prompt.naming == Naming::Clone { "https://…" } else { "" };
+        let hint = match &prompt.naming {
+            Naming::Clone | Naming::AddRemoteUrl(_) | Naming::RemoteUrl(_) => "https://…",
+            Naming::AddRemote => "origin",
+            _ => "",
+        };
         prompt.field.draw(canvas, &mut shell.controls.ui, field, hint);
         if let Some(error) = &prompt.error {
             canvas.text_fit(area.x + 12.0, area.y + 68.0, width - 24.0, 12.0, c().error, error);

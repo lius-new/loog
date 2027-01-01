@@ -758,7 +758,7 @@ three
             .push(repository, Some(("origin", "main")), false)
             .unwrap();
         backend.fetch(repository, Some("origin"), true).unwrap();
-        backend.pull(repository, false).unwrap();
+        backend.pull(repository, crate::features::git::types::PullMode::Default).unwrap();
         let remotes = backend.remotes(repository).unwrap();
         assert!(remotes.iter().any(|remote| remote.name == "origin"));
 

@@ -30,7 +30,7 @@ use std::sync::Arc;
 const BAR_H: f32 = 34.0;
 const HEADING_H: f32 = 40.0;
 /// The room of a line number, and of the sign of an inline row.
-const NUMBER_W: f32 = 44.0;
+const NUMBER_W: f32 = 56.0;
 const MARKER_W: f32 = 20.0;
 /// The room between the numbers of two sides, where their blocks are joined.
 const BRIDGE_W: f32 = 56.0;
@@ -415,7 +415,8 @@ impl Shell {
 
     fn diff_body(&self, pane: PaneId) -> Option<Rect> {
         let area = self.pane_area_of(pane)?;
-        Some(Rect::new(area.x, area.y + BAR_H, area.w, (area.h - BAR_H).max(0.0)))
+        let top = BAR_H + self.diff_head_height(pane, area.h);
+        Some(Rect::new(area.x, area.y + top, area.w, (area.h - top).max(0.0)))
     }
 
     fn diff_view(&mut self, view: ViewId) -> &mut DiffView {
@@ -425,8 +426,12 @@ impl Shell {
     pub(super) fn draw_diff(&mut self, canvas: &mut Canvas<'_>, pane: PaneId, area: Rect) -> bool {
         let Some(tab) = self.diff_tab_of(pane) else { return false };
         self.hits.push(area, Hit::Diff(pane));
+        self.read_diff_head(pane);
         self.draw_diff_bar(canvas, pane, &tab, Rect::new(area.x, area.y, area.w, BAR_H));
         let Some(body) = self.diff_body(pane) else { return true };
+        if body.y > area.y + BAR_H {
+            self.draw_diff_head(canvas, pane, Rect::new(area.x, area.y + BAR_H, area.w, body.y - area.y - BAR_H));
+        }
         if let Some(note) = self.diff_note(&tab) {
             canvas.text(body.x + 24.0, body.y + 24.0, UI_SIZE, c().text_dim, &note);
             return true;
@@ -524,6 +529,21 @@ impl Shell {
             });
             self.hits.push(spot, Hit::DiffLink);
         }
+        // In words where they fit, beside the layouts.
+        if narrow {
+            let spot = take(22.0);
+            let id = loog_ui::core::id(&format!("diff space {pane:?}"));
+            let on = self.git.ignore_space;
+            icon_button(canvas, &mut self.controls.ui, id, spot, tr("Ignore Spacing"), on, |canvas, x, y, ink| {
+                icons::draw(canvas, icondata::VsWhitespace, x, y, 14.0, ink.fade(if on { 1.0 } else { 0.5 }));
+            });
+            self.hits.push(spot, Hit::DiffSpace);
+        } else {
+            let label = tr("Ignore Spacing");
+            let spot = take(canvas.text_width(UI_SIZE, label) + 16.0);
+            super::controls::pressed_face(canvas, &mut self.controls.ui, spot, label, self.git.ignore_space);
+            self.hits.push(spot, Hit::DiffSpace);
+        }
         for (down, icon, name) in [
             (true, icondata::VsArrowDown, tr("Next Change")),
             (false, icondata::VsArrowUp, tr("Previous Change")),
@@ -556,9 +576,83 @@ impl Shell {
             left -= 4.0;
         }
         let room = left - bar.x - 16.0;
-        if room >= 48.0 {
-            canvas.text_fit(bar.x + 12.0, text_top(bar, UI_SIZE), room, UI_SIZE, c().text, &title);
+        let compared = document.revision.as_deref().filter(|_| overview).and_then(super::compare::ends);
+        // What the diff holds, said after its title where there is room.
+        let said = match &document.revision {
+            _ if !overview => None,
+            None => self.lines_ticked(document),
+            Some(_) if compared.is_some() => {
+                let files = document.sections.as_deref().map_or(0, <[_]>::len);
+                Some(match files {
+                    1 => tr("1 file differs").into(),
+                    files => tr_with("{count} files differ", &[("count", &files.to_string())]),
+                })
+            }
+            Some(_) => self.commit_byline(pane),
+        };
+        let mut x = bar.x + 12.0;
+        if let Some(ends) = compared.filter(|_| room >= 200.0) {
+            x = self.draw_compare_picks(canvas, pane, &ends, Rect::new(bar.x + 8.0, top, room, 22.0)) + 8.0;
+        } else if room >= 48.0 {
+            canvas.text_fit(x, text_top(bar, UI_SIZE), room, UI_SIZE, c().text, &title);
+            x += canvas.text_width(UI_SIZE, &title).min(room) + 12.0;
         }
+        if let Some(said) = said.filter(|said| x + canvas.text_width(12.0, said) <= left) {
+            canvas.text(x, text_top(bar, 12.0), 12.0, c().text_dim, &said);
+        }
+    }
+
+    /// How much of the uncommitted lines the next commit takes.
+    fn lines_ticked(&self, document: &DiffDocument) -> Option<String> {
+        let (mut taken, mut total) = (0, 0);
+        for section in document.sections.as_deref()? {
+            let file = &section.document;
+            let lines = file.additions() + file.deletions();
+            total += lines;
+            let choices = self.git.choices_of(&file.repository_root);
+            let untracked = self.is_untracked(&file.path);
+            taken += match choices.map(|choices| choices.choice(&file.path, untracked).check_state()) {
+                None | Some(CheckState::Checked) => lines,
+                Some(CheckState::Unchecked) => 0,
+                Some(CheckState::Partial) => choices.map_or(0, |choices| {
+                    file.blocks
+                        .iter()
+                        .flat_map(|block| {
+                            crate::features::git::commit_selection::lines_of(block).map(move |line| (block, line))
+                        })
+                        .filter(|(block, line)| choices.takes_line(&file.path, untracked, block, line))
+                        .count()
+                }),
+            };
+        }
+        (total > 0).then(|| {
+            tr_with("{taken} of {total} lines ticked", &[("taken", &taken.to_string()), ("total", &total.to_string())])
+        })
+    }
+
+    fn is_untracked(&self, path: &std::path::Path) -> bool {
+        self.git.entries.iter().any(|e| e.request.path == path && e.group == ChangeGroup::Untracked)
+    }
+
+    /// Ticks or unticks the whole file of a heading.
+    pub(super) fn tick_diff_file(&mut self, pane: PaneId, section: usize) {
+        let Some(path) = self.heading_path(pane, section) else { return };
+        if let Some(entry) = self.git.entries.iter().position(|e| e.request.path == path) {
+            self.tick_change(entry);
+        }
+    }
+
+    pub(super) fn discard_diff_file(&mut self, pane: PaneId, section: usize) {
+        if let Some(path) = self.heading_path(pane, section) {
+            self.git_act(GitAct::Discard(vec![path]));
+        }
+    }
+
+    /// The file of a heading, with its repository made the one shown.
+    fn heading_path(&mut self, pane: PaneId, section: usize) -> Option<PathBuf> {
+        let path = self.diff_tab_of(pane)?.document.sections.as_deref()?.get(section)?.document.path.clone();
+        self.choose_repository_of(pane)?;
+        Some(path)
     }
 
     fn draw_diff_rows(&mut self, canvas: &mut Canvas<'_>, pane: PaneId, tab: &Tab, body: Rect) {
@@ -685,7 +779,7 @@ impl Shell {
     fn band_at(&self, plan: &Plan<'_>, spots: &[Column], body: Rect, scroll: f32) -> Option<Band> {
         let (x, y) = self.controls.ui.hover_at();
         let line_height = self.code.line_height;
-        if !body.contains(x, y) {
+        if !self.controls.ui.points_at(body) {
             return None;
         }
         bands(&place(plan, body, scroll, line_height), line_height).into_iter().find(|band| {
@@ -718,6 +812,7 @@ impl Shell {
             self.draw_joins(canvas, shown, &places, body);
         }
         self.draw_blocks(canvas, shown, &places, body);
+        self.draw_line_ticks(canvas, shown, &places, body);
         self.draw_headings(canvas, shown, body);
     }
 
@@ -931,6 +1026,10 @@ impl Shell {
 
     /// What each block of the working tree's own diff can have done to it.
     fn draw_blocks(&mut self, canvas: &mut Canvas<'_>, shown: &Shown<'_>, places: &[Placed<'_, '_>], body: Rect) {
+        // Blocks read without the spacing cannot be cut out of the files.
+        if self.git.ignore_space {
+            return;
+        }
         let &Shown { pane, plan, spots, scroll, .. } = shown;
         let line_height = self.code.line_height;
         // The place of each block that acts: its file, itself, the button and the box.
@@ -985,13 +1084,66 @@ impl Shell {
                 }
                 // The boxes are those of the diff's own repository, shown or not.
                 let choices = self.git.choices_of(&file.repository_root);
-                let taken = choices.is_none_or(|choices| choices.takes_block(&file.path, false, block));
+                let state = choices.map_or(CheckState::Checked, |choices| choices.block_state(&file.path, false, block));
                 let id = loog_ui::core::id(&format!("diff block {key}"));
-                let name = if taken { tr("Leave out of commit") } else { tr("Include in commit") };
-                let state = if taken { CheckState::Checked } else { CheckState::Unchecked };
+                let name = if state == CheckState::Checked { tr("Leave out of commit") } else { tr("Include in commit") };
                 super::git_panel::tick(canvas, &mut self.controls.ui, id, tick, name, state, true);
                 self.controls.named(id, Hit::DiffTick(pane, section, at));
                 self.hits.push(tick, Hit::DiffTick(pane, section, at));
+            }
+        });
+    }
+
+    /// A box on each changed line, beside its number: shown under the
+    /// pointer, and all down a block that is taken in part.
+    fn draw_line_ticks(&mut self, canvas: &mut Canvas<'_>, shown: &Shown<'_>, places: &[Placed<'_, '_>], body: Rect) {
+        let &Shown { pane, plan, spots, .. } = shown;
+        let line_height = self.code.line_height;
+        let mut ticks = Vec::new();
+        if self.git.ignore_space {
+            return;
+        }
+        for placed in places {
+            let file = placed.part.document;
+            if file.target != DiffTarget::HeadToWorktree || file.revision.is_some() {
+                continue;
+            }
+            let choices = self.git.choices_of(&file.repository_root);
+            let starts = file.change_starts(plan.split);
+            let seen = placed.clip;
+            for (at, (&start, block)) in starts.iter().zip(&file.blocks).enumerate() {
+                let state = choices.map_or(CheckState::Checked, |choices| choices.block_state(&file.path, false, block));
+                for (nth, line) in crate::features::git::commit_selection::lines_of(block).enumerate() {
+                    // Removed lines stand in the old column, added in the new.
+                    let added = line.new_lines == 1;
+                    let (cell, top) = if plan.split {
+                        let side = if added { DiffSide::New } else { DiffSide::Old };
+                        let row = (start + nth - if added { block.old_lines } else { 0 }) as f32;
+                        let top = placed.origin[side_index(side)] + file.split_projection().position(side, row) * line_height;
+                        (spots[side_index(side)].numbers, top)
+                    } else {
+                        let x = body.x + if added { NUMBER_W } else { 0.0 };
+                        (Rect::new(x, body.y, NUMBER_W, body.h), placed.origin[0] + (start + nth) as f32 * line_height)
+                    };
+                    if top < seen.y || top + line_height > seen.y + seen.h + 1.0 {
+                        continue;
+                    }
+                    let taken = choices.is_none_or(|choices| choices.takes_line(&file.path, false, block, &line));
+                    let spot = Rect::new(cell.x, top, cell.w.min(18.0), line_height);
+                    ticks.push((placed.part.index, at, nth, spot, taken, state == CheckState::Partial));
+                }
+            }
+        }
+        canvas.clip(body, |canvas| {
+            for (section, at, nth, spot, taken, part) in ticks {
+                let id = loog_ui::core::id(&format!("diff line {pane:?} {section} {at} {nth}"));
+                let name = if taken { tr("Leave line out of commit") } else { tr("Include line in commit") };
+                let look = loog_ui::kit::hot(&mut self.controls.ui, id, name, spot);
+                if look.hover || part {
+                    let state = if taken { CheckState::Checked } else { CheckState::Unchecked };
+                    super::git_panel::tick_face(canvas, &mut self.controls.ui, id, spot, state, true, look);
+                }
+                self.hits.push(spot, Hit::DiffLine(pane, section, at, nth));
             }
         });
     }
@@ -1027,20 +1179,42 @@ impl Shell {
                 let name = loog_ui::core::id(&format!("diff arrow {pane:?} {}", file.document.path.display()));
                 disclosure_of(canvas, &mut self.controls.ui, name, arrow, 13.0, c().text_muted, open);
                 let mut right = bar.x + bar.w - 4.0;
+                let uncommitted = file.document.target == DiffTarget::HeadToWorktree && file.document.revision.is_none();
+                // Where the path starts: after the box that takes the file.
+                let mut from = bar.x + 32.0;
+                if uncommitted {
+                    let untracked = self.is_untracked(&file.document.path);
+                    let choices = self.git.choices_of(&file.document.repository_root);
+                    let state = choices
+                        .map_or(CheckState::Checked, |choices| choices.choice(&file.document.path, untracked).check_state());
+                    let id = loog_ui::core::id(&format!("diff file {pane:?} {}", file.document.path.display()));
+                    let name = if state == CheckState::Checked { tr("Leave out of commit") } else { tr("Include in commit") };
+                    let spot = Rect::new(from - 2.0, middle - 10.0, 20.0, 20.0);
+                    super::git_panel::tick(canvas, &mut self.controls.ui, id, spot, name, state, true);
+                    self.controls.named(id, Hit::DiffFileTick(pane, part.index));
+                    self.hits.push(spot, Hit::DiffFileTick(pane, part.index));
+                    from += 24.0;
+                }
                 {
                     let compact = bar.w < 360.0;
                     for (label, width, hit) in [
                         (
                             if compact { tr("File") } else { tr("Open File") },
                             if compact { 44.0 } else { 76.0 },
-                            Hit::DiffOpenFile(pane, part.index),
+                            Some(Hit::DiffOpenFile(pane, part.index)),
                         ),
                         (
                             if compact { tr("Changes") } else { tr("Open Changes") },
                             if compact { 66.0 } else { 100.0 },
-                            Hit::DiffOpenChanges(pane, part.index),
+                            Some(Hit::DiffOpenChanges(pane, part.index)),
+                        ),
+                        (
+                            tr("Discard"),
+                            64.0,
+                            (uncommitted && !compact).then_some(Hit::DiffFileDiscard(pane, part.index)),
                         ),
                     ] {
+                        let Some(hit) = hit else { continue };
                         right -= width;
                         let spot = Rect::new(right, middle - 11.0, width, 22.0);
                         self.control(canvas, spot, label, Variant::Ghost, hit);
@@ -1058,9 +1232,9 @@ impl Shell {
                     right -= canvas.text_width(11.0, &stats) + 8.0;
                     canvas.text(right, text_top(bar, 11.0), 11.0, c().text_dim, &stats);
                 }
-                let room = (right - bar.x - 40.0).max(0.0);
+                let room = (right - from - 8.0).max(0.0);
                 let path = file.document.path.display().to_string();
-                canvas.text_fit(bar.x + 32.0, text_top(bar, UI_SIZE), room, UI_SIZE, c().text, &path);
+                canvas.text_fit(from, text_top(bar, UI_SIZE), room, UI_SIZE, c().text, &path);
             }
         });
     }
@@ -1362,6 +1536,48 @@ impl Shell {
         self.git.choices.toggle_block(path, false, block, &all);
     }
 
+    /// Reads every open diff again with the spacing left out, or back in.
+    pub(super) fn toggle_ignore_space(&mut self) {
+        self.git.ignore_space = !self.git.ignore_space;
+        if let Ok(service) = crate::infrastructure::git::service() {
+            service.set_ignore_space(self.git.ignore_space);
+        }
+        let tabs: Vec<(ViewId, DiffRequest, Option<String>)> = self
+            .workspace
+            .diff_tabs()
+            .into_iter()
+            .map(|(view, held)| {
+                let request = DiffRequest {
+                    repository_root: held.repository_root.clone(),
+                    path: held.path.clone(),
+                    target: held.target,
+                };
+                (view, request, held.revision.clone())
+            })
+            .collect();
+        for (view, request, revision) in tabs {
+            let mut blank =
+                DiffDocument::from_unified(request.repository_root.clone(), request.path.clone(), request.target, Default::default());
+            blank.revision = revision.clone();
+            if request.path.as_os_str().is_empty() {
+                blank.sections = Some(Vec::new());
+            }
+            self.workspace.set_diff_tab(view, blank);
+            self.load_diff(view, request, revision, None);
+        }
+        self.git.refresh();
+    }
+
+    /// Takes or leaves a changed line, and returns which of the two it did.
+    pub(super) fn tick_line(&mut self, pane: PaneId, section: usize, at: usize, nth: usize, take: Option<bool>) -> Option<bool> {
+        self.choose_repository_of(pane)?;
+        let (path, block, all) = self.block_of(pane, section, at)?;
+        let line = crate::features::git::commit_selection::lines_of(&block).nth(nth)?;
+        let take = take.unwrap_or_else(|| !self.git.choices.takes_line(&path, false, &block, &line));
+        self.git.choices.set_line(path, false, block, line, take, &all);
+        Some(take)
+    }
+
     pub(super) fn ask_discard_block(&mut self, pane: PaneId, section: usize, at: usize) {
         let Some(root) = self.choose_repository_of(pane) else { return };
         let Some((path, block, _)) = self.block_of(pane, section, at) else { return };
@@ -1377,6 +1593,8 @@ impl Shell {
         self.dialog = Some(Dialog {
             title: tr("Discard this change?").into(),
             message,
+            parts: Vec::new(),
+            link: None,
             buttons: vec![
                 (tr("Cancel"), Command::Dismiss),
                 (tr("Discard"), Command::Git(GitAct::In(root, Box::new(GitAct::DiscardBlock(path, block))))),

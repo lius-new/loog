@@ -32,11 +32,12 @@ impl CliGitBackend {
         context: Option<usize>,
     ) -> GitResult<String> {
         self.runner
-            .run(Self::diff_command(repository, target, paths, context)?)?
+            .run(self.diff_command(repository, target, paths, context)?)?
             .stdout_text()
     }
 
     fn diff_command(
+        &self,
         repository: &Path,
         target: DiffTarget,
         paths: &[PathBuf],
@@ -45,6 +46,9 @@ impl CliGitBackend {
         let mut args = vec![OsString::from("diff"), OsString::from("--no-ext-diff")];
         if let Some(context) = context {
             args.push(OsString::from(format!("--unified={context}")));
+        }
+        if self.ignore_space && context != Some(0) {
+            args.push("--ignore-all-space".into());
         }
         match target {
             DiffTarget::HeadToIndex => args.push("--cached".into()),
@@ -71,7 +75,7 @@ impl CliGitBackend {
         paths: &[PathBuf],
         context: Option<usize>,
     ) -> GitResult<Option<Vec<crate::features::git::diff_document::StreamedFile>>> {
-        let files = self.stream(Self::diff_command(repository, target, paths, context)?)?;
+        let files = self.stream(self.diff_command(repository, target, paths, context)?)?;
         Ok(files.iter().all(|file| file.plain).then_some(files))
     }
 
@@ -83,14 +87,8 @@ impl CliGitBackend {
         commit: &str,
     ) -> GitResult<Vec<crate::features::git::diff_document::StreamedFile>> {
         validate_ref(commit)?;
-        self.stream(
-            GitCommand::new()
-                .cwd(repository)
-                .args(["show", "--format=", "--no-ext-diff", "-m", "--first-parent"])
-                .arg(commit)
-                .arg("--")
-                .read_only(),
-        )
+        let options: &[&str] = if self.ignore_space { &["--ignore-all-space"] } else { &[] };
+        self.stream(GitCommand::new().cwd(repository).args(changes_of(commit, options)).read_only())
     }
 
     fn stream(
@@ -188,21 +186,8 @@ impl CliGitBackend {
         commit: &str,
     ) -> GitResult<Vec<(ChangeKind, PathBuf)>> {
         validate_ref(commit)?;
-        let output = self.runner.run(
-            GitCommand::new()
-                .cwd(repository)
-                .args([
-                    "show",
-                    "--format=",
-                    "--name-status",
-                    // `--diff-merges=first-parent` is Git 2.31; this spelling is understood by all.
-                    "-m",
-                    "--first-parent",
-                    "-z",
-                    commit,
-                ])
-                .read_only(),
-        )?;
+        let args = changes_of(commit, &["--name-status", "-z"]);
+        let output = self.runner.run(GitCommand::new().cwd(repository).args(args).read_only())?;
         // `<status>\0<path>\0`, or `<status>\0<old>\0<new>\0` for renames
         // and copies, which list the new path.
         let mut fields = output
@@ -282,27 +267,22 @@ impl CliGitBackend {
             }
             return Ok(result);
         }
-        if let Some(diff) = crate::infrastructure::git::encoded_diff::compare(
-            &self.runner,
-            repository,
-            DiffTarget::Commit,
-            paths,
-            Some(commit),
-            context,
-        )? {
+        // A comparison is read as Git prints it; only a commit's own files are
+        // decoded by their encoding.
+        if !is_comparison(commit)
+            && let Some(diff) = crate::infrastructure::git::encoded_diff::compare(
+                &self.runner,
+                repository,
+                DiffTarget::Commit,
+                paths,
+                Some(commit),
+                context,
+            )?
+        {
             return Ok(diff);
         }
-        let mut args = vec![
-            OsString::from("show"),
-            OsString::from("--format="),
-            OsString::from("--no-ext-diff"),
-        ];
-        if let Some(context) = context {
-            args.push(OsString::from(format!("--unified={context}")));
-        }
-        args.extend([OsString::from("-m"), OsString::from("--first-parent")]);
-        args.push(OsString::from(commit));
-        args.push(OsString::from("--"));
+        let unified = context.map(|context| format!("--unified={context}"));
+        let mut args = changes_of(commit, &unified.iter().map(String::as_str).collect::<Vec<_>>());
         args.extend(paths.iter().map(|path| path.as_os_str().to_owned()));
         let text = self
             .runner
@@ -321,17 +301,8 @@ impl CliGitBackend {
         context: Option<usize>,
         paths: &[PathBuf],
     ) -> GitResult<std::collections::HashMap<PathBuf, FileDiff>> {
-        let mut args = vec![
-            OsString::from("show"),
-            OsString::from("--format="),
-            OsString::from("--no-ext-diff"),
-        ];
-        if let Some(context) = context {
-            args.push(OsString::from(format!("--unified={context}")));
-        }
-        args.extend([OsString::from("-m"), OsString::from("--first-parent")]);
-        args.push(OsString::from(commit));
-        args.push(OsString::from("--"));
+        let unified = context.map(|context| format!("--unified={context}"));
+        let mut args = changes_of(commit, &unified.iter().map(String::as_str).collect::<Vec<_>>());
         args.extend(paths.iter().map(|path| path.as_os_str().to_owned()));
         let output = self
             .runner

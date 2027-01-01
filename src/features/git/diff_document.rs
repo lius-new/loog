@@ -429,6 +429,7 @@ impl DiffDocument {
                 .unwrap_or_default()
                 .to_string_lossy();
             return match &self.revision {
+                Some(revision) if revision.contains("..") => range_title(revision),
                 Some(revision) => format!("Commit {} ({repository})", short_oid(revision)),
                 None => format!("Changes ({repository})"),
             };
@@ -439,6 +440,8 @@ impl DiffDocument {
             .map(|value| value.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.path.to_string_lossy().into_owned());
         match &self.revision {
+            // A comparison is named whole; a commit by its short hash.
+            Some(revision) if revision.contains("..") => format!("{name} ({})", range_title(revision)),
             Some(revision) => format!("{name} ({})", short_oid(revision)),
             None => format!("{name} ({})", self.source_label()),
         }
@@ -535,6 +538,24 @@ pub struct ChangeBlock {
 /// The abbreviated commit id shown in titles.
 pub fn short_oid(oid: &str) -> &str {
     &oid[..oid.len().min(8)]
+}
+
+/// A comparison such as `a..b` with its object names shortened; an end left
+/// out is the working tree.
+/// The name of a comparison's tab: its two ends, or the newer alone when
+/// only what it brings is shown.
+fn range_title(range: &str) -> String {
+    let dots = if range.contains("...") { "..." } else { ".." };
+    let (from, to) = range.split_once(dots).unwrap_or((range, ""));
+    let name = |end: &str| match end {
+        "" => "Working Tree".to_owned(),
+        oid if oid.len() >= 40 && oid.bytes().all(|b| b.is_ascii_hexdigit()) => short_oid(oid).to_owned(),
+        name => name.to_owned(),
+    };
+    match dots {
+        "..." => format!("Only in {}", name(to)),
+        _ => format!("{} vs {}", name(from), name(to)),
+    }
 }
 
 /// The line numbers the next row of a hunk has on each side.

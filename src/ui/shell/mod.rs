@@ -1,6 +1,7 @@
 //! The window: what is open, and how input reaches it.
 
 mod ambient;
+mod branch_hub;
 mod git_gutter;
 mod rulers;
 mod save_steps;
@@ -9,6 +10,13 @@ mod hover;
 mod pick;
 mod text_links;
 mod app_commands;
+mod git_ops;
+mod merge_view;
+mod rebase;
+mod blame_column;
+mod compare;
+mod diff_head;
+mod editor_head;
 mod code_commands;
 mod commands;
 mod extension_input;
@@ -126,6 +134,8 @@ pub(crate) enum Focus {
     Commit,
     /// The field that filters the log.
     LogFilter,
+    /// The list of an interactive rebase.
+    Todo,
     /// The messages of the Output panel, for selecting and copying.
     Output,
     OutputFilter,
@@ -320,12 +330,44 @@ pub(crate) enum Hit {
     TerminalFindField,
     TerminalRenameField,
     GitArea,
-    /// The header of the list of repositories, and a row of it.
+    Hub(branch_hub::HubHit),
+    /// The repository shown in Source Control, which lists the others.
     Repositories,
-    Repository(usize),
+    /// Starts a branch at a detached HEAD.
+    BranchHere,
+    /// Gives up the operation in progress.
+    AbortOperation,
     CommitField,
     Commit,
     CommitOptions,
+    /// The messages a commit can start from.
+    CommitHistory,
+    /// A side column of the merge view, over the pane of its editor.
+    MergeSide(PaneId),
+    MergeDone,
+    MergeClose,
+    /// Puts the merged text back as it was in conflict.
+    MergeAgain,
+    /// Sets the sides of a conflicted file beside it.
+    OpenThreeWay(PaneId),
+    /// A line of the blame column: its pane and line.
+    BlameLine(PaneId, usize),
+    EditorHead(PaneId, editor_head::EditorAct),
+    /// One side of a comparison's bar; true for the newer.
+    CompareSide(PaneId, bool),
+    CompareSwap(PaneId),
+    CompareBoth(PaneId),
+    /// The head over a diff's files: its commits and what it offers.
+    DiffHead(PaneId, diff_head::HeadAct),
+    /// The box and the button of a file's heading in the diff of what is
+    /// uncommitted.
+    DiffFileTick(PaneId, usize),
+    DiffFileDiscard(PaneId, usize),
+    TodoArea,
+    TodoRow(usize),
+    TodoAction(usize),
+    TodoStart,
+    TodoCancel,
     /// Finishes the operation Git is in the middle of.
     Continue,
     Sync(Sync),
@@ -346,6 +388,8 @@ pub(crate) enum Hit {
     DiffHeading(PaneId, usize),
     DiffFoldAll(PaneId),
     DiffLink,
+    /// Whether changes of spacing are left out.
+    DiffSpace,
     /// Side by side, or in one column.
     DiffLayout(bool),
     /// To the next change, or the one before.
@@ -360,6 +404,8 @@ pub(crate) enum Hit {
     DiffChange(PaneId),
     DiffDiscard(PaneId, usize, usize),
     DiffTick(PaneId, usize, usize),
+    /// A changed line's box: pane, file, block and line.
+    DiffLine(PaneId, usize, usize, usize),
     /// A surface that takes clicks so that they do not fall through.
     Panel,
     PaletteRow(usize),
@@ -382,6 +428,9 @@ pub(crate) enum Hit {
     Highlighting(HighlightHit),
     Services(language_panel::ServiceHit),
     DialogButton(usize),
+    /// A choice, or the rest of a list, by its place among the dialog's parts.
+    DialogPart(usize),
+    DialogLink,
     Gutter(PaneId),
     /// A header pinned over a pane, and its line.
     Pinned(PaneId, usize),
@@ -394,6 +443,10 @@ pub(crate) enum Hit {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Drag {
     Text(PaneId),
+    /// Ticking, or with `false` unticking, the changed lines passed over.
+    Ticks(PaneId, bool),
+    /// A commit of the rebase list, carried to another place in it.
+    Todo(usize),
     /// Selecting among the words of the card over the code.
     CardText,
     /// Selecting in a document being read.
@@ -450,8 +503,34 @@ pub(crate) enum HighlightHit {
 pub(crate) struct Dialog {
     pub(crate) title: String,
     pub(crate) message: String,
+    /// What the question shows to be answered by, under its message.
+    pub(crate) parts: Vec<DialogPart>,
+    /// A way to look at what is asked about, beside the buttons.
+    pub(crate) link: Option<(&'static str, Command)>,
     pub(crate) buttons: Vec<(&'static str, Command)>,
     pub(crate) selected: usize,
+}
+
+impl Dialog {
+    /// A question with nothing but its message and buttons.
+    pub(crate) fn new(title: String, message: String, buttons: Vec<(&'static str, Command)>, selected: usize) -> Dialog {
+        Dialog { title, message, parts: Vec::new(), link: None, buttons, selected }
+    }
+}
+
+/// A piece of a dialog's body.
+#[derive(Clone)]
+pub(crate) enum DialogPart {
+    /// Whether it will go well, and what that rests on.
+    Verdict { good: bool, head: String, more: String },
+    /// Rows of an identifier and what it is, under a heading, and a way to
+    /// see the rest.
+    List { heading: String, rows: Vec<(String, String)>, more: Option<(String, Command)> },
+    Note(String),
+    /// A note of what stands to be lost or moved.
+    Warning(String),
+    /// A tick, or with `radio` one of the several that follow each other.
+    Choice { label: String, why: String, on: bool, radio: bool, command: Command },
 }
 
 #[derive(Default)]
@@ -602,6 +681,25 @@ pub(crate) struct Shell {
     popup_leaving: Option<menus::Popup>,
     /// The panels over the window as last shown, drawn while they go.
     dialog_leaving: Option<Dialog>,
+    pub(crate) hub: Option<branch_hub::Hub>,
+    /// Where the hub was last drawn, until it has gone.
+    hub_area: Option<Rect>,
+    /// The folder of a worktree Git is making, to join the workspace.
+    adding_worktree: Option<PathBuf>,
+    /// The operation the dialog is about.
+    preview_op: Option<git_ops::Preview>,
+    /// The heads of the diffs of a revision, as last read.
+    diff_heads: Vec<diff_head::DiffHead>,
+    /// The conflicted file shown with both sides beside it.
+    merge: Option<merge_view::MergeView>,
+    /// The interactive rebase being arranged in the history.
+    todo: Option<rebase::Todo>,
+    /// A column beside each editor names who last changed every line.
+    blame_column: bool,
+    /// Where that column lies, and all of the room of its pane.
+    blamed: Vec<(PaneId, Rect)>,
+    /// The bar over each editor that has one, as it was placed.
+    headed: Vec<(PaneId, Rect)>,
     prompt_leaving: Option<files::Prompt>,
     highlighting_leaving: Option<highlighting::Highlighting>,
     /// The guides of the list of changes being drawn.
@@ -712,6 +810,16 @@ impl Shell {
             tree_pinned: Vec::new(),
             popup_leaving: None,
             dialog_leaving: None,
+            hub: None,
+            hub_area: None,
+            adding_worktree: None,
+            preview_op: None,
+            diff_heads: Vec::new(),
+            merge: None,
+            todo: None,
+            blame_column: false,
+            blamed: Vec::new(),
+            headed: Vec::new(),
             prompt_leaving: None,
             highlighting_leaving: None,
             change_guides: Default::default(),
@@ -909,6 +1017,7 @@ impl Shell {
             || self.language_panel
             || self.dialog.is_some()
             || self.prompt.is_some()
+            || self.hub.is_some()
     }
 
     fn wheel(&mut self, x: f32, y: f32, across: f32, down: f32) -> bool {
@@ -928,6 +1037,16 @@ impl Shell {
         }
         match self.hits.at(x, y) {
             Some(Hit::Surface(pane)) => self.surface_wheel(pane, across, down),
+            Some(Hit::TodoArea | Hit::TodoRow(_) | Hit::TodoAction(_)) => self.todo_wheel(down),
+            Some(Hit::BlameLine(pane, _)) => {
+                let (x, y) = self.workspace.scroll(pane);
+                self.scroll_pane(pane, x, y + down * self.code.line_height * 3.0)
+            }
+            // The sides keep level with the editor, which is what scrolls.
+            Some(Hit::MergeSide(pane)) => {
+                let (x, y) = self.workspace.scroll(pane);
+                self.scroll_pane(pane, x, y + down * self.code.line_height * 3.0)
+            }
             Some(Hit::Widget(spot)) => self.wheel_widget(spot, across, down),
             Some(Hit::Settings(..)) => {
                 // The drawing keeps both within their pages.
@@ -956,16 +1075,16 @@ impl Shell {
                 | Hit::DiffChange(pane)
                 | Hit::DiffDiscard(pane, ..)
                 | Hit::DiffTick(pane, ..)
+                | Hit::DiffLine(pane, ..)
                 | Hit::DiffHeading(pane, _)
+                | Hit::DiffFileTick(pane, _)
+                | Hit::DiffFileDiscard(pane, _)
                 | Hit::DiffOpenFile(pane, _)
                 | Hit::DiffOpenChanges(pane, _),
             ) => self.diff_wheel(pane, across, down),
+            Some(Hit::DiffHead(pane, _)) => self.scroll_diff_head(pane, down),
             Some(Hit::DiffSash) => self.diff_wheel(self.workspace.active_pane(), across, down),
             
-            Some(Hit::Repositories | Hit::Repository(_)) => {
-                let next = (self.git.repos_scroll + down * ROW_H * 3.0).max(0.0);
-                std::mem::replace(&mut self.git.repos_scroll, next) != next
-            }
             Some(
                 Hit::GitArea
                 | Hit::CommitFile(_)
@@ -1215,6 +1334,8 @@ impl App for Shell {
         self.dialog = Some(Dialog {
             title: tr("There are unsaved files").into(),
             message: tr("Save them before quitting?").into(),
+            parts: Vec::new(),
+            link: None,
             buttons: vec![
                 (tr("Save All"), Command::SaveAllAndQuit),
                 (tr("Don't Save"), Command::QuitUnsaved),
@@ -1282,6 +1403,11 @@ impl App for Shell {
         // The notices components raise; nothing when there are none.
         loog_ui::surfaces::toaster(canvas, &mut self.controls.ui);
         self.controls.end(canvas);
+        // Hover cards and toasts are drawn last, over whatever the window
+        // hit-tests.
+        for &area in self.controls.ui.overlaid() {
+            self.hits.push(area, Hit::Panel);
+        }
         if let Some(text) = self.copied.take() {
             canvas.set_clipboard(&text);
         }
@@ -1401,7 +1527,14 @@ impl Shell {
                 self.poll_clone();
                 // Only failures are told, by `report_git_failure`.
                 self.git.take();
+                self.open_wanted_messages();
                 self.report_git_failure();
+                self.report_operations();
+                if !self.git.busy {
+                    if let Some(path) = self.adding_worktree.take().filter(|path| path.is_dir()) {
+                        self.add_folder(path);
+                    }
+                }
                 self.apply_diffs();
                 self.apply_disk();
                 self.apply_loads();

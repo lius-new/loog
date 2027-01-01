@@ -23,6 +23,8 @@ impl Shell {
         self.dialog = Some(Dialog {
             title: tr("Replace all?").into(),
             message,
+            parts: Vec::new(),
+            link: None,
             buttons: vec![(tr("Replace"), Command::ReplaceEverywhere), (tr("Cancel"), Command::Dismiss)],
             selected: 1,
         });

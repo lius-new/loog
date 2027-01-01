@@ -10,7 +10,7 @@ impl CliGitBackend {
                 .args([
                     "for-each-ref",
                     "--sort=-committerdate",
-                    "--format=%(refname)%00%(refname:short)%00%(HEAD)%00%(objectname)%00%(upstream:short)%00%(worktreepath)%00",
+                    "--format=%(refname)%00%(refname:short)%00%(HEAD)%00%(objectname)%00%(upstream:short)%00%(worktreepath)%00%(committerdate:unix)%00%(upstream:track,nobracket)%00",
                     "refs/heads",
                     "refs/remotes",
                 ])
@@ -23,6 +23,20 @@ impl CliGitBackend {
             }
         }
         Ok(branches)
+    }
+
+    /// The local branches whose tips HEAD already holds.
+    pub fn merged_branches(&self, repository: &Path) -> GitResult<Vec<String>> {
+        let text = self
+            .runner
+            .run(
+                GitCommand::new()
+                    .cwd(repository)
+                    .args(["for-each-ref", "--merged=HEAD", "--format=%(refname:short)", "refs/heads"])
+                    .read_only(),
+            )?
+            .stdout_text()?;
+        Ok(text.lines().map(str::to_owned).collect())
     }
 
     pub fn tags(&self, repository: &Path) -> GitResult<Vec<TagInfo>> {
@@ -124,6 +138,12 @@ impl CliGitBackend {
         Ok(())
     }
 
+    /// Back to what was checked out before this.
+    pub fn switch_previous(&self, repository: &Path) -> GitResult<()> {
+        self.runner.run(GitCommand::new().cwd(repository).args(["switch", "-"]))?;
+        Ok(())
+    }
+
     /// Create a local branch tracking `remote` (e.g. `origin/feature`) and
     /// switch to it. Git derives the local name from the remote's refspec.
     pub fn switch_tracking(&self, repository: &Path, remote: &str) -> GitResult<()> {
@@ -216,6 +236,23 @@ impl CliGitBackend {
         skip: usize,
         limit: usize,
     ) -> GitResult<Vec<CommitSummary>> {
+        self.history_matching(repository, revision.as_slice(), path, false, None, skip, limit)
+    }
+
+    /// [`Self::history`] of all of `revisions`, or of HEAD with none; of every
+    /// branch with `all`, and with `containing` only the commits that add or
+    /// remove that text.
+    #[allow(clippy::too_many_arguments)]
+    pub fn history_matching(
+        &self,
+        repository: &Path,
+        revisions: &[&str],
+        path: Option<&Path>,
+        all: bool,
+        containing: Option<&str>,
+        skip: usize,
+        limit: usize,
+    ) -> GitResult<Vec<CommitSummary>> {
         let mut args = vec![
             OsString::from("log"),
             OsString::from("--date-order"),
@@ -224,7 +261,14 @@ impl CliGitBackend {
             OsString::from("--decorate=full"),
             OsString::from("--format=%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s%x1f%D"),
         ];
-        if let Some(revision) = revision {
+        if let Some(text) = containing {
+            args.push(format!("-S{text}").into());
+        }
+        if all {
+            // Stashes are listed on their own, not as commits of a branch.
+            args.extend(["--exclude=refs/stash".into(), "--all".into()]);
+        }
+        for revision in revisions {
             validate_ref(revision)?;
             args.push(revision.into());
         }

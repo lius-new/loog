@@ -6,6 +6,7 @@ use loog_extension_host::{PaletteActivity, PaletteChoice, PaletteMode};
 use loog_ui::core::Ui;
 use loog_ui::kit::disclosure_of;
 use super::controls::inks;
+use super::history_detail::wrap;
 use loog_ui::thread::tree_rows_guided;
 use super::sticky::guides_pointed;
 use loog_ui::surfaces::{hover_panel, tab_strip_with};
@@ -30,6 +31,8 @@ use crate::ui::palette::Choice;
 use loog_extension_host::PaletteIcon;
 
 const WINDOW_BUTTON: f32 = 36.0;
+/// A further line of a dialog's verdict.
+const VERDICT_LINE: f32 = 18.0;
 /// The source control drawer at the right.
 const MENU_WIDTH: f32 = 220.0;
 const TAB_PADDING: f32 = 12.0;
@@ -110,6 +113,9 @@ impl Shell {
                 (pane, Rect::new(r.left, r.top + TABS_H, r.right - r.left, height))
             })
             .collect();
+        self.place_merge();
+        self.place_editor_heads();
+        self.place_blame();
     }
 
     pub(super) fn paint(&mut self, canvas: &mut Canvas<'_>, info: &FrameInfo<'_>) {
@@ -188,6 +194,7 @@ impl Shell {
         self.controls.ui.cover(false);
         self.controls.floor = if self.covered() { self.controls.ui.nodes().len() } else { 0 };
         // Asked for only while open, so that each opening arrives anew.
+        self.draw_hub(canvas);
         self.draw_popup(canvas);
         self.draw_highlighting(canvas);
         self.draw_language_panel(canvas);
@@ -682,7 +689,10 @@ impl Shell {
 
     fn draw_pane(&mut self, canvas: &mut Canvas<'_>, pane: PaneId) {
         let Some(area) = self.pane_area_of(pane) else { return };
-        let strip = Rect::new(area.x, area.y - TABS_H, area.w, TABS_H);
+        // The tabs run over all of a pane the merge view takes the sides of.
+        let merged = self.merge.as_ref().and_then(|merge| merge.placed).filter(|(held, _)| *held == pane);
+        let blamed = self.blamed.iter().find(|(held, _)| *held == pane).map(|(_, full)| *full);
+        let Some(strip) = self.strip_of(pane) else { return };
         // A pane with nothing open has no tabs, so it has no strip either.
         if self.workspace.pane(pane).is_none_or(|state| state.items().is_empty()) {
             canvas.fill(strip, c().bg);
@@ -726,6 +736,13 @@ impl Shell {
                 error,
             );
             return;
+        }
+        if merged.is_some() {
+            self.draw_merge(canvas, pane);
+        }
+        self.draw_editor_head(canvas, pane);
+        if blamed.is_some() {
+            self.draw_blame(canvas, pane);
         }
         let Some(mut map) = self.display_map(pane) else { return };
         let unfolding = self.unfolding(pane, &map);
@@ -1140,7 +1157,11 @@ impl Shell {
         }
         let Some(dialog) = self.dialog_leaving.clone() else { return };
         // A question with something to read is wider.
-        let wide = if dialog.message.contains('\n') { 540.0_f32 } else { 420.0 };
+        let wide = match (dialog.message.contains('\n'), dialog.parts.is_empty()) {
+            (true, _) => 540.0_f32,
+            (false, false) => 500.0,
+            (false, true) => 420.0,
+        };
         let width = wide.min(self.window.0 - 32.0);
         // A link's question also lists what it would hand over.
         let lines = dialog
@@ -1154,7 +1175,9 @@ impl Shell {
         // A long message, such as one naming a deep folder, makes the box taller.
         let measure = Rect::new(0.0, 0.0, width - 40.0, 0.0);
         let said = canvas.paragraph(measure, UI_SIZE, c().text_muted, Default::default(), &dialog.message);
-        let tall = (said + 108.0).max(140.0) + lines.len() as f32 * 18.0;
+        let parts = part_heights(canvas, &dialog.parts, width - 40.0);
+        let body: f32 = parts.iter().sum();
+        let tall = (said + 108.0 + body).max(140.0) + lines.len() as f32 * 18.0;
         let area = Rect::new((self.window.0 - width) * 0.5, (self.window.1 - tall) * 0.4, width, tall);
         let there = self.draw_modal(canvas, "dialog", area, true, open, |shell, canvas| {
             shell.hits.push(area, Hit::Palette);
@@ -1165,6 +1188,16 @@ impl Shell {
             for (at, line) in lines.iter().enumerate() {
                 let y = area.y + 58.0 + said.max(18.0) + at as f32 * 18.0;
                 canvas.text_fit(area.x + 20.0, y, width - 40.0, 12.0, c().text_muted, line);
+            }
+            let mut top = area.y + 58.0 + said.max(18.0);
+            for (index, (part, height)) in dialog.parts.iter().zip(&parts).enumerate() {
+                shell.draw_dialog_part(canvas, Rect::new(area.x + 20.0, top, width - 40.0, *height), part, index);
+                top += height;
+            }
+            if let Some((label, _)) = &dialog.link {
+                let w = canvas.text_width(12.0, label) + 20.0;
+                let r = Rect::new(area.x + 10.0, area.y + area.h - 42.0, w, 24.0);
+                shell.styled_control(canvas, r, label, super::controls::link(), Hit::DialogLink);
             }
             let mut right = area.x + width - 16.0;
             for (index, (label, _)) in dialog.buttons.iter().enumerate().rev() {
@@ -1179,6 +1212,97 @@ impl Shell {
             self.dialog_leaving = None;
         }
     }
+}
+
+impl Shell {
+    fn draw_dialog_part(&mut self, canvas: &mut Canvas<'_>, r: Rect, part: &DialogPart, index: usize) {
+        match part {
+            // Set off by a rule above and below: it is what to decide by.
+            DialogPart::Verdict { good, head, more } => {
+                let rule = |canvas: &mut Canvas<'_>, y: f32| loog_ui::display::rule(canvas, Rect::new(r.x, y, r.w, 1.0), c().border);
+                rule(canvas, r.y);
+                let mut line = Rect::new(r.x, r.y + 8.0, r.w, 20.0);
+                let (icon, ink) = match good {
+                    true => (icondata::VsPass, c().git.added_text),
+                    false => (icondata::VsWarning, c().warning),
+                };
+                icons::draw(canvas, icon, r.x + 7.0, line.y + 10.0, 14.0, ink);
+                let wide = canvas.text_width(UI_SIZE, head).min(r.w - 22.0);
+                canvas.text_fit(r.x + 22.0, text_top(line, UI_SIZE), wide.ceil(), UI_SIZE, c().text, head);
+                if canvas.text_width(12.0, more) <= r.w - 30.0 - wide {
+                    canvas.text(r.x + 30.0 + wide, text_top(line, 12.0), 12.0, c().text_muted, more);
+                } else {
+                    for words in wrap(canvas, more, r.w - 22.0) {
+                        line.y += VERDICT_LINE;
+                        canvas.text(r.x + 22.0, text_top(line, 12.0), 12.0, c().text_muted, &words);
+                    }
+                }
+                rule(canvas, line.y + 27.0);
+            }
+            DialogPart::List { heading, rows, more } => {
+                let mut line = Rect::new(r.x, r.y, r.w, 20.0);
+                canvas.text_fit(line.x, text_top(line, 11.0), line.w, 11.0, c().text_faint, heading);
+                for (id, what) in rows {
+                    line.y += 20.0;
+                    canvas.text(line.x, text_top(line, 12.0), 12.0, c().text_dim, id);
+                    canvas.text_fit(line.x + 68.0, text_top(line, 12.0), line.w - 68.0, 12.0, c().text_soft, what);
+                }
+                if let Some((words, _)) = more {
+                    let spot = Rect::new(r.x - 8.0, line.y + 20.0, canvas.text_width(12.0, words) + 20.0, 20.0);
+                    self.styled_control(canvas, spot, words, super::controls::link(), Hit::DialogPart(index));
+                }
+            }
+            DialogPart::Note(words) => {
+                canvas.paragraph(Rect::new(r.x, r.y, r.w, r.h), 12.0, c().text_muted, Default::default(), words);
+            }
+            DialogPart::Warning(words) => {
+                canvas.paragraph(Rect::new(r.x, r.y, r.w, r.h), 12.0, c().warning, Default::default(), words);
+            }
+            DialogPart::Choice { label, why, on, radio, .. } => {
+                let line = Rect::new(r.x, r.y, r.w, 24.0);
+                let wide = canvas.text_width(UI_SIZE, label) + 28.0;
+                if *radio {
+                    let id = loog_ui::core::id(&format!("dialog choice {index}"));
+                    let mark = Rect::new(line.x, line.y + 4.0, 16.0, 16.0);
+                    loog_ui::forms::radio_mark(canvas, &mut self.controls.ui, id, mark, *on, Default::default());
+                    canvas.text(line.x + 24.0, text_top(line, UI_SIZE), UI_SIZE, c().text, label);
+                } else {
+                    super::controls::tick_face(canvas, &mut self.controls.ui, Rect::new(line.x, line.y, wide, line.h), label, *on);
+                }
+                let from = line.x + wide + 8.0;
+                canvas.text_fit(from, text_top(line, 12.0), (line.x + line.w - from).max(0.0), 12.0, c().text_faint, why);
+                self.hits.push(line, Hit::DialogPart(index));
+            }
+        }
+    }
+}
+
+/// How tall each part of a dialog is, with the space after it.
+fn part_heights(canvas: &mut Canvas<'_>, parts: &[DialogPart], wide: f32) -> Vec<f32> {
+    parts
+        .iter()
+        .enumerate()
+        .map(|(at, part)| match part {
+            DialogPart::Verdict { head, more, .. } => {
+                let taken = canvas.text_width(UI_SIZE, head).min(wide - 22.0);
+                let below = match canvas.text_width(12.0, more) <= wide - 30.0 - taken {
+                    true => 0,
+                    false => wrap(canvas, more, wide - 22.0).len(),
+                };
+                46.0 + below as f32 * VERDICT_LINE
+            }
+            DialogPart::List { rows, more, .. } => 20.0 * (rows.len() + 1 + usize::from(more.is_some())) as f32 + 10.0,
+            DialogPart::Note(words) | DialogPart::Warning(words) => {
+                let measure = Rect::new(0.0, 0.0, wide, 0.0);
+                canvas.paragraph(measure, 12.0, c().text_muted, Default::default(), words) + 10.0
+            }
+            // Choices that follow each other stand together.
+            DialogPart::Choice { .. } => match parts.get(at + 1) {
+                Some(DialogPart::Choice { .. }) => 24.0,
+                _ => 34.0,
+            },
+        })
+        .collect()
 }
 
 /// A colour for a category, the same every time.

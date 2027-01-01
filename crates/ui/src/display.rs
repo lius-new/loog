@@ -407,8 +407,7 @@ pub fn avatar_group(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, x: f32, y: f32, nam
     let shown = names.len().min(most);
     for (i, name) in names.iter().take(shown).enumerate() {
         let at = place(i);
-        let (px, py) = ui.hover_at();
-        let over = Rect::new(at, y, 28.0, 36.0).contains(px, py);
+        let over = ui.points_at(Rect::new(at, y, 28.0, 36.0));
         let lift = -5.0 * ui.fade(part(id, i), channel::HOVER, over, HOVER);
         c.shifted(0.0, lift, |c| {
             c.circle(at + 18.0, y + 18.0, 20.0, t.background);
@@ -689,8 +688,8 @@ pub fn chart(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, labels: &[&str], 
 
 /// The wash behind the row the pointer is on, over one `chosen` as far as that.
 fn under_pointer(c: &mut Canvas<'_>, ui: &mut Ui, row: Id, r: Rect, chosen: f32) {
-    let (x, y) = ui.hover_at();
-    let glow = ui.fade(row, channel::HOVER, r.contains(x, y), HOVER);
+    let over = ui.points_at(r);
+    let glow = ui.fade(row, channel::HOVER, over, HOVER);
     let strength = chosen.max(0.6 * glow);
     if strength > 0.0 {
         c.fill(r, ui.theme.muted.fade(strength));
@@ -1348,8 +1347,8 @@ fn bar_shown(ui: &mut Ui, id: Id, view: Rect) -> f32 {
     // the pointer travels and the view is resized under it.
     let was = part(id, 4);
     if !ui.holding() {
-        let (x, y) = ui.pointer();
-        ui.set_flag(was, view.contains(x, y));
+        let over = ui.points_at(view);
+        ui.set_flag(was, over);
     }
     let wanted = ui.flag(was) || ui.pressed() == Some(id);
     ui.fade(part(id, 3), channel::SHOW, wanted, MOVE)

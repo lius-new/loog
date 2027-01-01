@@ -466,7 +466,7 @@ impl Shell {
     ) {
         let waker = self.waker.clone();
         // Under a menu or a dialog nothing of it lights up.
-        let pointer = if self.covered() { (-1.0, -1.0) } else { self.pointer };
+        let pointer = if self.covered() || !self.controls.ui.points_at(area) { (-1.0, -1.0) } else { self.pointer };
         let Some(reading) = self.preview.readings.get_mut(&place) else { return };
         let tools = Preview::tools(&mut self.preview.snippets, &mut self.preview.images, waker);
         let name = match place {

@@ -127,8 +127,8 @@ fn read_file(
 ) -> GitResult<Arc<DiffDocument>> {
     let paths = std::slice::from_ref(&request.path);
     let diff = match revision {
-        Some(oid) => service.backend().commit_file_diff(&request.repository_root, oid, &request.path)?,
-        None => service.backend().parsed_diff(&request.repository_root, request.target, paths)?,
+        Some(oid) => service.reader().commit_file_diff(&request.repository_root, oid, &request.path)?,
+        None => service.reader().parsed_diff(&request.repository_root, request.target, paths)?,
     };
     let mut document = if untracked && diff.files.is_empty() {
         let content = git::service::read_untracked(&request.repository_root.join(&request.path))?;

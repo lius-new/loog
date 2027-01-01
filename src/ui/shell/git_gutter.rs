@@ -273,6 +273,22 @@ impl Shell {
         if !self.settings.git_inline_blame || self.workspace.active_pane() != pane {
             return None;
         }
+        let (_, lines) = self.blame_of(pane)?;
+        let editor = self.workspace.editor(pane)?;
+        let line = editor.buffer().line_of(editor.cursor());
+        let found = lines.get(line)?;
+        let label = if is_uncommitted(found) {
+            tr("Not committed yet").to_owned()
+        } else {
+            format!("{}, {} · {}", found.author, super::history::relative_time(found.author_time), found.summary)
+        };
+        Some((line, label))
+    }
+
+    /// The repository of the file in `pane` and who last changed each of its
+    /// lines, once that has been read. A file with unsaved edits has none: Git
+    /// blames what is on the disk.
+    pub(super) fn blame_of(&mut self, pane: PaneId) -> Option<(PathBuf, Arc<[crate::features::git::BlameLine]>)> {
         let (file, path) = self.pane_path(pane)?;
         let document = self.workspace.core.documents.get(&file)?;
         if document.is_dirty() {
@@ -286,8 +302,6 @@ impl Shell {
         }
         let key = BlameKey { path, head: repository.head_oid.clone(), revision: (loog_ui::core::id(&format!("{file:?}")), version) };
         let root = repository.worktree_root.clone();
-        let editor = self.workspace.editor(pane)?;
-        let line = editor.buffer().line_of(editor.cursor());
         let Some(lines) = self.git_gutter.blame.lines(&key) else {
             if self.git_gutter.blame.begin(&key) {
                 self.in_background(move || {
@@ -301,13 +315,8 @@ impl Shell {
             }
             return None;
         };
-        let found = lines.get(line)?;
-        let label = if is_uncommitted(found) {
-            tr("Not committed yet").to_owned()
-        } else {
-            format!("{}, {} · {}", found.author, super::history::relative_time(found.author_time), found.summary)
-        };
-        Some((line, label))
+        let lines = lines.clone();
+        Some((self.git.snapshot.as_ref()?.repository_for_path(&self.pane_path(pane)?.1)?.worktree_root.clone(), lines))
     }
 
     fn in_background(&self, work: impl FnOnce() -> Arrival + Send + 'static) {
@@ -392,7 +401,7 @@ impl Shell {
             })
             .collect();
         let (x, y) = self.pointer;
-        let under = shown.iter().any(|run| run.2.contains(x, y)).then(|| {
+        let under = shown.iter().any(|run| self.controls.ui.points_at(run.2)).then(|| {
             let line = map.source_line(self.code.row_at(map, View { area, scroll: (0.0, scroll) }, y));
             self.on_changed_line(pane, x, line, headers).then_some(line)
         });
@@ -503,6 +512,8 @@ impl Shell {
                 "The changed lines ({count}) in {name} will be lost. This cannot be undone.",
                 &[("count", &count.to_string()), ("name", &name)],
             ),
+            parts: Vec::new(),
+            link: None,
             buttons: vec![(tr("Discard"), Command::DiscardHunk), (tr("Cancel"), Command::Dismiss)],
             selected: 1,
         });

@@ -3,7 +3,7 @@
 
 use crate::features::localization::{tr, tr_with};
 use super::kit::Field;
-use crate::features::git::commit_selection::{CommitChoice, CommitSelection, CommitTargets};
+use crate::features::git::commit_selection::{CommitChoice, CommitSelection, CommitTargets, Staged};
 use crate::features::git::diff_document::DiffDocument;
 use crate::features::git::diff_selection::DiffSelection;
 use crate::features::git::operation::{operation_text, OperationText};
@@ -14,8 +14,11 @@ use crate::features::git::{
     RepositorySnapshot,
 };
 use super::diff_loading::{self, DiffLoad, ReadDiff};
+use crate::features::git::error::GitError;
+use crate::features::git::types::{ResetMode, Undo};
+use crate::infrastructure::git::command::record_commands;
 use crate::infrastructure::git::{self, CliGitBackend, PollControl, PollingHandle};
-use loog_render::Waker;
+use loog_render::{Rect, Waker};
 use crate::domain::identity::ViewId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -58,16 +61,32 @@ impl Hidden {
     }
 }
 
+/// How a command ended: what to say and how to take it back, or why it failed.
+type Ran = Result<(String, Option<Undo>), GitError>;
+
+/// What a commit's message can start from: the user's recent messages and the
+/// repository's template.
+pub(crate) struct Starts {
+    pub(crate) recent: Vec<String>,
+    pub(crate) template: Option<String>,
+}
+
+/// The repository, and the commit it was on, that something was read for.
+type Stamp = (PathBuf, Option<String>);
+
 /// What other threads have to say since the last look.
 #[derive(Default)]
 struct Inbox {
     status: Option<GitResult<GitStoreSnapshot>>,
+    starts: Option<(Stamp, GitResult<Starts>)>,
     /// How a command ended: what to say, or why it failed, and the writes
     /// counted once it had.
-    done: Option<(Result<String, String>, u64)>,
+    done: Option<(Ran, u64, Vec<String>)>,
     diffs: Vec<ReadDiff>,
     /// The message of a commit that was just undone.
     undone: Option<String>,
+    /// Wakes the window for what the poller finds.
+    waker: Option<Waker>,
 }
 
 pub(crate) struct Git {
@@ -89,9 +108,6 @@ pub(crate) struct Git {
     hidden: Option<Hidden>,
     /// The repository of the running command.
     running: Option<PathBuf>,
-    /// The list of repositories is folded down to the shown one.
-    pub(crate) repos_shut: bool,
-    pub(crate) repos_scroll: f32,
     pub(crate) entries: Vec<ChangeEntry>,
     /// The next commit replaces the last one.
     pub(crate) amend: bool,
@@ -123,23 +139,43 @@ pub(crate) struct Git {
     /// The remote operation the running command is, if it is one.
     pub(crate) syncing: Option<crate::ui::shell::Sync>,
     /// What the last command that failed said, until it has been reported.
-    pub(crate) failure: Option<String>,
+    pub(crate) failure: Option<GitError>,
     /// The running command is a commit: its message goes once it succeeds.
     committing: bool,
     /// Counts the commands that have ended, so that what they changed is read again.
     pub(crate) finished: u64,
+    /// What has been done, newest first.
+    pub(crate) operations: Vec<Operation>,
+    /// The commands run since they were last taken.
+    pub(crate) ran: Vec<String>,
+    /// An operation just done that can be undone, to offer that once.
+    pub(crate) offer: Option<u64>,
+    /// The running command takes back this operation and those after it.
+    undoing: Option<(PathBuf, u64)>,
+    /// Counts the operations remembered.
+    made: u64,
     /// The list of a commit's files, shown while its diff is read.
     pub(crate) commit: CommitList,
     /// The diff tabs that are open.
     pub(crate) views: HashMap<ViewId, DiffView>,
     /// Diffs are read side by side.
     pub(crate) split: bool,
+    /// Diffs leave changes of spacing out, and nothing is chosen from them.
+    pub(crate) ignore_space: bool,
+    /// The next commit runs no hooks.
+    pub(crate) skip_hooks: bool,
     /// The share of the old side of a side-by-side diff.
     pub(crate) ratio: f32,
     /// The sides of a split diff light up together under the pointer.
     pub(crate) link: bool,
     /// Counts the reads of diffs.
     pub(crate) reads: u64,
+    /// Read ahead, as each takes a run of Git too long to wait for on a press.
+    pub(crate) starts: Option<(Stamp, GitResult<Starts>)>,
+    /// What is being read of them.
+    starting: Option<Stamp>,
+    /// The button whose menu waits for them.
+    pub(crate) starts_wanted: Option<Rect>,
 }
 
 impl Default for Git {
@@ -151,8 +187,6 @@ impl Default for Git {
             followed_front: None,
             hidden: None,
             running: None,
-            repos_shut: false,
-            repos_scroll: 0.0,
             control: PollControl::default(),
             followed: PollTarget::default(),
             polling: None,
@@ -161,6 +195,8 @@ impl Default for Git {
             entries: Vec::new(),
             amend: false,
             signoff: false,
+            ignore_space: false,
+            skip_hooks: false,
             choices: CommitSelection::default(),
             tree: false,
             shut: false,
@@ -178,15 +214,27 @@ impl Default for Git {
             failure: None,
             committing: false,
             finished: 0,
+            operations: Vec::new(),
+            ran: Vec::new(),
+            offer: None,
+            undoing: None,
+            made: 0,
             views: HashMap::new(),
             commit: CommitList::default(),
             split: false,
             ratio: 0.5,
             link: true,
             reads: 0,
+            starts: None,
+            starting: None,
+            starts_wanted: None,
         }
     }
 }
+
+mod operations;
+
+pub(crate) use operations::{moving_head, Operation};
 
 /// A row of the list of changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -290,13 +338,29 @@ impl Git {
         }
         self.followed.roots = roots;
         self.control.set_target(self.followed.clone());
+        // Folders opened before the window was up started the poller with
+        // nothing to wake: it reads the waker afresh each time, and what is
+        // already waiting is announced as soon as there is one.
+        if let Some(waker) = waker {
+            let mut inbox = self.inbox.lock().unwrap();
+            let waiting = inbox.waker.is_none() && inbox.status.is_some();
+            inbox.waker = Some(waker.clone());
+            drop(inbox);
+            if waiting {
+                waker.wake();
+            }
+        }
         if self.polling.is_some() {
             return;
         }
         let inbox = self.inbox.clone();
         self.polling = Some(git::start_polling(self.control.clone(), INTERVAL, move |result| {
-            inbox.lock().unwrap().status = Some(result);
-            if let Some(waker) = &waker {
+            let waker = {
+                let mut inbox = inbox.lock().unwrap();
+                inbox.status = Some(result);
+                inbox.waker.clone()
+            };
+            if let Some(waker) = waker {
                 waker.wake();
             }
         }));
@@ -305,7 +369,8 @@ impl Git {
     /// Drops everything about repositories, keeping how they are looked at.
     fn forget(&mut self) {
         let (tree, split, link, ratio, signoff) = (self.tree, self.split, self.link, self.ratio, self.signoff);
-        *self = Self { tree, split, link, ratio, signoff, ..Self::default() };
+        let ignore_space = self.ignore_space;
+        *self = Self { tree, split, link, ratio, signoff, ignore_space, ..Self::default() };
     }
 
     /// The files on screen, whose text is compared with what was committed.
@@ -381,7 +446,49 @@ impl Git {
         (self.turning, self.selected) = (None, None);
         self.rows.clear();
         self.list(panel.selected);
+        self.keep_starts();
         true
+    }
+
+    fn stamp(&self) -> Option<Stamp> {
+        self.repository().map(|repository| (repository.worktree_root.clone(), repository.head_oid.clone()))
+    }
+
+    /// The commit starts of the repository shown, as it is now; `None` while
+    /// they are still to be read.
+    pub(crate) fn starts(&self) -> Option<&GitResult<Starts>> {
+        let stamp = self.stamp()?;
+        self.starts.as_ref().filter(|read| read.0 == stamp).map(|read| &read.1)
+    }
+
+    /// Reads them unless what is held, or on its way, is still for this commit.
+    fn keep_starts(&mut self) {
+        let Some(stamp) = self.stamp() else { return };
+        if self.starts.as_ref().is_none_or(|read| read.0 != stamp) && self.starting.as_ref() != Some(&stamp) {
+            self.read_starts();
+        }
+    }
+
+    /// Reads them on another thread, and wakes the window with them.
+    pub(crate) fn read_starts(&mut self) {
+        let Some(stamp) = self.stamp() else { return };
+        self.starting = Some(stamp.clone());
+        let inbox = self.inbox.clone();
+        std::thread::spawn(move || {
+            let read = git::service().and_then(|service| {
+                let backend = service.backend();
+                let recent = backend.recent_messages(&stamp.0, 6)?;
+                Ok(Starts { recent, template: backend.commit_template(&stamp.0)? })
+            });
+            let waker = {
+                let mut inbox = inbox.lock().unwrap();
+                inbox.starts = Some((stamp, read));
+                inbox.waker.clone()
+            };
+            if let Some(waker) = waker {
+                waker.wake();
+            }
+        });
     }
 
     /// What the next commit of the repository at `root` takes.
@@ -395,6 +502,8 @@ impl Git {
 
     /// Lists the changes of the shown repository, with `selected` marked.
     fn list(&mut self, selected: Option<PathBuf>) {
+        let staged = self.repository().and_then(|shown| self.staged_in(&shown.worktree_root));
+        self.choices.mirror(staged);
         let hidden = self.hidden.as_ref();
         let shown = self.repository();
         let mut listed = shown.map_or_else(Vec::new, entries);
@@ -405,6 +514,11 @@ impl Git {
         self.selected = selected.and_then(|path| self.entries.iter().position(|e| e.request.path == path));
         let paths: BTreeSet<&Path> = self.entries.iter().map(|e| e.request.path.as_path()).collect();
         self.picked.retain(|path| paths.contains(path.as_path()));
+    }
+
+    /// What is staged in the repository at `root`.
+    fn staged_in(&self, root: &Path) -> Option<Arc<Staged>> {
+        self.snapshot.as_ref()?.staged.get(root).cloned()
     }
 
     fn selected_path(&self) -> Option<PathBuf> {
@@ -427,10 +541,14 @@ impl Git {
 
     /// Takes in what arrived; returns what a finished command has to say.
     pub(crate) fn take(&mut self) -> Option<String> {
-        let (status, done, undone) = {
+        let (status, done, undone, starts) = {
             let mut inbox = self.inbox.lock().unwrap();
-            (inbox.status.take(), inbox.done.take(), inbox.undone.take())
+            (inbox.status.take(), inbox.done.take(), inbox.undone.take(), inbox.starts.take())
         };
+        if let Some(read) = starts {
+            self.starting = None;
+            self.starts = Some(read);
+        }
         if let Some(message) = undone {
             let field = match &self.running {
                 Some(root) if self.current.as_ref() != Some(root) => &mut self.kept.entry(root.clone()).or_default().message,
@@ -458,6 +576,11 @@ impl Git {
                 self.snapshot = Some(snapshot);
                 self.fresh = true;
                 self.error = None;
+                // The ones put away follow their index too.
+                let snapshot = &self.snapshot;
+                for (root, panel) in &mut self.kept {
+                    panel.choices.mirror(snapshot.as_ref().and_then(|all| all.staged.get(root).cloned()));
+                }
                 let shown = self.repository().map(|repository| repository.worktree_root.clone());
                 match (&shown, &self.current) {
                     // The first scan, or the shown repository has gone.
@@ -468,18 +591,28 @@ impl Git {
                     }
                     _ => self.list(selected),
                 }
+                self.keep_starts();
             }
             Some(Err(error)) => self.error = Some(error.user_message()),
             None => {}
         }
-        let (done, writes) = done?;
+        let (done, writes, commands) = done?;
+        let changed = !commands.is_empty();
+        let pushed = commands.iter().any(|line| line.split_whitespace().nth(1) == Some("push"));
+        self.ran.extend(commands);
         self.finished += 1;
         self.busy = false;
         let committing = std::mem::take(&mut self.committing);
-        let elsewhere = self.running.take().filter(|root| self.current.as_ref() != Some(root));
+        let ran_in = self.running.take();
+        let elsewhere = ran_in.clone().filter(|root| self.current.as_ref() != Some(root));
         match done {
-            Ok(message) => {
+            Ok((message, undo)) => {
                 self.syncing = None;
+                if self.undoing.is_some() {
+                    self.forget_undone();
+                } else if let Some(root) = ran_in.filter(|_| changed) {
+                    self.remember(message.clone(), root, undo, pushed);
+                }
                 if let Some(hidden) = &mut self.hidden {
                     hidden.until = Some(writes);
                 }
@@ -509,12 +642,14 @@ impl Git {
                 Some(message)
             }
             Err(error) => {
+                self.undoing = None;
                 // What was to be taken away is still there.
                 if self.hidden.take().is_some() {
                     let selected = self.selected_path();
                     self.list(selected);
                 }
                 self.failure = Some(error.clone());
+                let error = error.user_message();
                 match elsewhere {
                     Some(root) => self.kept.entry(root).or_default().error = Some(error),
                     None => self.error = Some(error),
@@ -617,6 +752,7 @@ impl Git {
         }
         let message = self.message.text().trim().to_owned();
         let (amend, signoff) = (self.amend, self.signoff);
+        let skip_hooks = std::mem::take(&mut self.skip_hooks);
         let targets = self.targets();
         let count = targets.whole.len() + targets.blocks.len();
         let done: String = if amend {
@@ -632,9 +768,13 @@ impl Git {
         };
         let whole: BTreeSet<PathBuf> = targets.whole.iter().cloned().collect();
         let started = self.run_saying(waker, move |backend, root| {
-            backend.commit_selection(root, &targets.whole, &targets.blocks, &message, amend, signoff)?;
+            let backend = &backend.skipping_hooks(skip_hooks);
+            // The commit is taken back with its changes staged.
+            let undo = moving_head(backend, root, ResetMode::Soft, None, || {
+                backend.commit_selection(root, &targets.whole, &targets.blocks, &message, amend, signoff).map(drop)
+            })?;
             if !push {
-                return Ok(done);
+                return Ok((done, undo));
             }
             // A rejected push must not make the commit look as if it failed.
             let pushed = match branch.filter(|_| publish) {
@@ -648,8 +788,9 @@ impl Git {
                 None => backend.push(root, None, false),
             };
             Ok(match pushed {
-                Ok(()) => done,
-                Err(error) => format!("{done}. {}", error.user_message()),
+                // What has been sent is not taken back here.
+                Ok(()) => (done, None),
+                Err(error) => (format!("{done}. {}", error.user_message()), undo),
             })
         });
         self.committing = started;
@@ -681,14 +822,24 @@ impl Git {
         done: String,
         command: impl FnOnce(&CliGitBackend, &Path) -> GitResult<()> + Send + 'static,
     ) -> bool {
-        self.run_saying(waker, move |backend, root| command(backend, root).map(|()| done))
+        self.run_saying(waker, move |backend, root| command(backend, root).map(|()| (done, None)))
+    }
+
+    /// [`Self::run`] for a command that says how it is taken back.
+    pub(crate) fn run_undoable(
+        &mut self,
+        waker: Option<Waker>,
+        done: String,
+        command: impl FnOnce(&CliGitBackend, &Path) -> GitResult<Option<Undo>> + Send + 'static,
+    ) -> bool {
+        self.run_saying(waker, move |backend, root| command(backend, root).map(|undo| (done, undo)))
     }
 
     /// [`Self::run`] for a command that says itself how it went.
     fn run_saying(
         &mut self,
         waker: Option<Waker>,
-        command: impl FnOnce(&CliGitBackend, &Path) -> GitResult<String> + Send + 'static,
+        command: impl FnOnce(&CliGitBackend, &Path) -> GitResult<(String, Option<Undo>)> + Send + 'static,
     ) -> bool {
         let Some(root) = self.repository().map(|r| r.worktree_root.clone()) else { return false };
         if self.busy {
@@ -701,11 +852,12 @@ impl Git {
         let control = self.control.clone();
         control.begin_write();
         std::thread::spawn(move || {
-            let result = git::service()
-                .and_then(|service| service.write(&root, |backend| command(backend, &root)))
-                .map_err(|error| error.user_message());
+            let (result, commands) = record_commands(|| {
+                git::service()
+                    .and_then(|service| service.write(&root, |backend| command(backend, &root)))
+            });
             let writes = control.end_write();
-            inbox.lock().unwrap().done = Some((result, writes));
+            inbox.lock().unwrap().done = Some((result, writes, commands));
             if let Some(waker) = waker {
                 waker.wake();
             }

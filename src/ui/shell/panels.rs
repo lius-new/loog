@@ -33,6 +33,9 @@ impl Shell {
         if let Some(prompt) = &mut self.prompt {
             return Some(&mut prompt.field);
         }
+        if let Some(hub) = &mut self.hub {
+            return Some(&mut hub.query);
+        }
         match self.focus {
             Focus::Find => self.find.as_mut().map(|find| &mut find.query),
             Focus::Replace => self.find.as_mut().map(|find| &mut find.replacement),
@@ -42,6 +45,7 @@ impl Shell {
             Focus::SearchExclude => Some(&mut self.search.exclude),
             Focus::Commit => Some(&mut self.git.message),
             Focus::LogFilter => Some(&mut self.history.filter),
+            Focus::Todo => self.todo.as_mut().filter(|todo| todo.editing).map(|todo| &mut todo.input),
             Focus::OutputFilter => Some(&mut self.dock.filter),
             Focus::Widget => self.widgets.field(),
             Focus::TerminalFind => self.terminals.find.as_mut().map(|find| &mut find.field),
@@ -72,6 +76,9 @@ impl Shell {
         if let Some(palette) = &mut self.palette {
             palette.filter();
             return;
+        }
+        if self.hub.is_some() {
+            return self.hub_typed();
         }
         if self.language.picker.is_some() {
             self.picker_typed();

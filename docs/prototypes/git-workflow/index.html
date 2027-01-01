@@ -1,0 +1,1785 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loog Git workflow prototype</title>
+<style>
+  /* The window copies the gpu-ui build: Aura Dark (src/ui/theme.rs), mono UI, flat surfaces,
+     hairlines, background-only selection. The strip above it is prototype furniture. */
+  :root {
+    color-scheme: dark;
+    --page:#0a0b0e; --bg:#14161b; --side:#111216; --surface:#1c1f26; --border:#2c313e; --line:#1a1d24;
+    --sel:#273449; --accent:#818cf8; --accent-h:#a5b4fc; --on-accent:#101223;
+    --bright:#f4f4f5; --text:#e4e4e7; --soft:#d4d4d8; --muted:#a1a1aa; --dim:#7f7f88; --faint:#64646f; --ghost:#3f3f46;
+    --error:#f43f5e; --error-t:#fda4af; --warn:#fbbf24;
+    --add:#38bdf8; --add-t:#34d399; --mod:#eab308; --del:#f43f5e;
+    --add-bg:#142a27; --add-fg:#6ee7b7; --del-bg:#2f1b23; --del-fg:#fda4af; --in-bg:#1d2736; --mark-bg:#342e1c;
+    --mono:"JetBrains Mono","Cascadia Mono",Consolas,ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--page);color:var(--text);font:12px/1.4 var(--mono);display:flex;flex-direction:column;overflow:hidden}
+  button,input,textarea{font:inherit;color:inherit}
+  button{background:none;border:0;padding:0;cursor:pointer;text-align:left;white-space:nowrap}
+  button:disabled{cursor:default}
+  :focus-visible{outline:1.5px solid var(--accent);outline-offset:-1.5px}
+  svg.i{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  svg.s{width:12px;height:12px}
+
+  .furn{flex:none;display:flex;align-items:center;gap:2px;padding:6px 12px;font-family:"Segoe UI","Microsoft YaHei",sans-serif;font-size:13px;color:var(--dim);flex-wrap:wrap}
+  .furn button{padding:4px 10px;border-radius:4px;color:var(--muted)}
+  .furn button:hover{background:var(--surface);color:var(--text)}
+  .furn button.on{background:var(--sel);color:var(--bright)}
+  .furn .gap{flex:1}
+  .hint{flex:none;padding:0 14px 8px;font-family:"Segoe UI","Microsoft YaHei",sans-serif;font-size:13px;color:var(--muted);line-height:1.6;min-height:28px}
+
+  .stage{flex:1;min-height:0;overflow:auto;padding:0 10px 10px}
+  .win{position:relative;min-width:1240px;height:100%;min-height:660px;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--border);border-radius:6px;overflow:hidden;user-select:none;color:var(--muted)}
+
+  .tb{flex:none;height:32px;display:flex;align-items:center;gap:10px;background:var(--side);border-bottom:1px solid var(--border);padding-left:6px}
+  .proj{display:flex;align-items:center;gap:7px;height:24px;padding:0 7px 0 3px;border-radius:5px;background:var(--surface);color:var(--bright);font-weight:600}
+  .tile{width:18px;height:18px;border-radius:4px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-weight:700;font-size:11px}
+  .crumb{display:flex;align-items:center;gap:6px;color:var(--soft)}
+  .tb .wc{margin-left:auto;display:flex;height:100%;align-items:center}
+  .tb .wc span{width:38px;height:32px;display:grid;place-items:center;color:var(--soft)}
+
+  .main{flex:1;min-height:0;display:flex}
+  .left{flex:none;width:190px;background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column}
+  .tree{flex:1;overflow:auto;padding-top:3px}
+  .tn{display:flex;align-items:center;gap:6px;height:21px;padding-right:10px;white-space:nowrap;color:var(--soft)}
+  .tn:hover{background:var(--line)}
+  .tn .e{margin-left:auto;font-size:11px}
+  .sect-foot{flex:none;height:24px;border-top:1px solid var(--border);display:flex;align-items:center;gap:6px;padding:0 8px;color:var(--soft)}
+  .cM{color:var(--mod)} .cA,.cU{color:var(--add-t)} .cD{color:var(--del)} .cR{color:var(--mod)} .cC{color:var(--error)}
+
+  .center{flex:1;min-width:0;display:flex;flex-direction:column}
+  .upper{flex:1;min-height:0;display:flex;flex-direction:column}
+  .tabs{flex:none;height:28px;display:flex;background:var(--side);border-bottom:1px solid var(--border)}
+  .tab{display:flex;align-items:center;gap:7px;padding:0 8px 0 10px;border-right:1px solid var(--border);color:var(--dim)}
+  .tab.on{background:var(--bg);color:var(--bright)}
+  .bar{flex:none;height:30px;display:flex;align-items:center;gap:10px;padding:0 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+  .bar .r{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--ghost) transparent}
+
+  .btn{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:4px;color:var(--soft)}
+  .btn:hover:not(:disabled){background:var(--surface);color:var(--bright)}
+  .btn.on{background:var(--sel);color:var(--bright)}
+  .btn:disabled{color:var(--ghost)}
+  .btn.sec{background:var(--surface)}
+  .btn.sec:hover:not(:disabled){background:var(--border)}
+  .btn.pri{background:var(--accent);color:var(--on-accent);font-weight:700}
+  .btn.pri:hover:not(:disabled){background:var(--accent-h);color:var(--on-accent)}
+  .btn.pri:disabled{background:var(--surface);color:var(--faint)}
+  .link{color:var(--accent);cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+  .link:hover{color:var(--accent-h);text-decoration:underline}
+
+  .cb{width:13px;height:13px;flex:none;border-radius:3px;border:1px solid var(--faint);display:grid;place-items:center;cursor:pointer;color:var(--on-accent)}
+  .cb svg{width:11px;height:11px;stroke-width:2.6;visibility:hidden}
+  .cb.on,.cb.part{background:var(--accent);border-color:var(--accent)}
+  .cb.on svg,.cb.part svg{visibility:visible}
+
+  /* diff */
+  .fh{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;height:40px;padding:0 10px;background:var(--side);border-bottom:1px solid var(--border);color:var(--text);white-space:nowrap}
+  .fh .r{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--muted);flex:none}
+  .fh .path{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .fh .tw{display:grid;place-items:center;width:16px;height:16px;color:var(--muted)}
+  .stat{color:var(--dim);font-size:11px;padding:0 4px} .stat.faint{color:var(--faint)}
+  .dbar{height:34px;background:var(--side)} .dbar .r{gap:4px;flex:none} .dbar .t{color:var(--bright);min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .dbar .ticked{overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+  /* what a recorded diff is, and what can be done from it */
+  .chead{flex:none;display:flex;align-items:center;gap:12px;min-height:30px;padding:0 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  .chead .s{color:var(--bright);min-width:0;overflow:hidden;text-overflow:ellipsis;user-select:text}
+  .chead .r{margin-left:auto;display:flex;align-items:center;gap:12px;flex:none}
+  /* Inline: old and new numbers, a marker column, rules between them */
+  .dl.in{position:relative} .dl.in i{width:44px;align-self:stretch;line-height:20px}
+  .dl.in i.o{border-right:1px solid var(--border)} .dl.in b{width:20px;align-self:stretch;line-height:20px;border-right:1px solid var(--border);margin-right:8px}
+  .dl .acts{position:absolute;right:16px;top:0;display:flex;align-items:center;gap:4px} .dl .acts .btn{height:18px}
+  .dl.in.off{opacity:1} .dl.in.off>:not(.acts){opacity:.5} /* the block's controls never dim with their row */
+  /* a line's box waits for the pointer or the keyboard, unless its block is only partly taken */
+  .dl.in .gut .cb{opacity:0} .dl.in:hover .gut .cb,.dl.in.part .gut .cb,.dl.in .gut .cb:focus-visible{opacity:1}
+  /* Split: old text | old numbers, ribbons, new numbers | new text */
+  .sbs{display:flex;align-items:stretch}
+  .sbs .col{flex:1 1 0;min-width:0;overflow:hidden}
+  .dl.sx{padding-left:8px}
+  .sbs .nums{width:44px;flex:none;background:var(--side);border-left:1px solid var(--border);border-right:1px solid var(--border)}
+  .sbs .nums i{display:block;height:20px;line-height:20px;padding-right:8px;text-align:right;font-style:normal;color:var(--faint)}
+  .sbs .nums i[data-line]{cursor:pointer}
+  .sbs .nums i.off{opacity:.45;text-decoration:line-through}
+  .sbs .bridge{position:relative;width:56px;flex:none;background:var(--side)} .sbs .bridge svg{display:block}
+  .rb .f{stroke:none} .rb .e{fill:none;stroke-width:1} .rb.off{opacity:.4}
+  .rb.m .f{fill:#233348} .rb.m .e{stroke:#3b618f} .rb.a .f{fill:var(--add-bg)} .rb.a .e{stroke:#12634b} .rb.d .f{fill:var(--del-bg)} .rb.d .e{stroke:#7e293b}
+  .ctl{position:absolute;left:6px;display:flex;align-items:center;gap:2px;height:20px}
+  .ctl button{display:grid;place-items:center;width:20px;height:20px;color:var(--dim)} .ctl button:hover{color:var(--bright)}
+  .dl.m{background:#233348} .dl.m.off{background:transparent}
+  [data-b].lit{filter:brightness(1.4)}
+  .hh{display:flex;align-items:center;gap:8px;height:22px;padding:0 10px;background:var(--line);color:var(--faint)}
+  .dl{display:flex;align-items:center;height:20px;white-space:pre;color:var(--soft)}
+  .dl .gut{width:30px;flex:none;display:flex;justify-content:center}
+  .dl i{font-style:normal;width:34px;flex:none;text-align:right;padding-right:8px;color:var(--faint)}
+  .dl b{width:18px;flex:none;text-align:center;font-weight:400}
+  .dl.a{background:var(--add-bg)} .dl.a b,.dl.a .code{color:var(--add-fg)}
+  .dl.d{background:var(--del-bg)} .dl.d b,.dl.d .code{color:var(--del-fg)}
+  .dl.off{background:transparent;opacity:.5}
+  .dl.a .gut,.dl.d .gut,.dl.a i,.dl.d i{cursor:pointer}
+
+  /* right: the next commit */
+  .right{flex:none;width:270px;background:var(--side);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+  .to{flex:none;padding:7px 10px 8px;border-bottom:1px solid var(--border);display:grid;gap:3px}
+  .to .l{display:flex;align-items:center;gap:6px;color:var(--bright);white-space:nowrap}
+  .to .u{color:var(--dim);display:flex;gap:10px;white-space:nowrap}
+  .note{flex:none;padding:6px 10px;border-bottom:1px solid var(--border);color:var(--muted);line-height:1.5}
+  .frow{display:flex;align-items:center;gap:7px;height:24px;padding:0 10px;white-space:nowrap}
+  .frow:hover,.frow.on{background:var(--line)}
+  .frow .n{overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .frow .d{color:var(--faint);font-size:11px;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+  .frow .e{margin-left:auto;display:flex;align-items:center;gap:7px;flex:none;font-size:11px}
+  .frow .hov{display:none} .frow:hover .hov{display:flex}
+  .gh{display:flex;align-items:center;gap:7px;height:26px;padding:0 10px;color:var(--muted)}
+  .gh .cb{margin-left:auto}
+  .composer{flex:none;padding:8px 10px 10px;display:grid;gap:7px}
+  /* one line until it is being written in; the buttons below stay put because the block is bottom-anchored */
+  .composer textarea{width:100%;height:28px;line-height:16px;overflow:hidden;resize:none;background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:5px 8px;color:var(--text);user-select:text}
+  .composer textarea:focus{height:92px;overflow:auto;outline:0;border-color:var(--accent)}
+  .composer .row{display:flex;align-items:center;gap:6px}
+  .composer .sum{color:var(--dim);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .split{display:flex;gap:1px}
+  .split .btn:first-child{border-radius:4px 0 0 4px} .split .btn:last-child{border-radius:0 4px 4px 0;padding:0 5px}
+
+  /* bottom panel */
+  .panel{flex:none;height:266px;border-top:1px solid var(--border);display:flex;flex-direction:column;min-height:0;background:var(--bg)}
+  .ptabs{flex:none;height:30px;display:flex;align-items:center;gap:3px;padding:0 8px;border-bottom:1px solid var(--border)}
+  /* the history's controls share the panel's tab row, as they do in the app */
+  .ltools{flex:1;min-width:0;display:flex;align-items:center;gap:2px;white-space:nowrap}
+  .ltools::before{content:"";width:1px;height:16px;background:var(--border);margin:0 7px 0 5px;flex:none}
+  .ltools .field{flex:0 1 280px;min-width:50px;margin:0 6px}
+  .field{display:flex;align-items:center;gap:6px;height:22px;padding:0 7px;border-radius:4px;background:var(--surface);border:1px solid var(--border);color:var(--dim)}
+  .field:focus-within{border-color:var(--accent)}
+  .field input{background:none;border:0;outline:0;width:100%;min-width:0;color:var(--text)}
+  .git{flex:1;min-height:0;display:flex;container-type:inline-size}
+  .nav{flex:none;width:176px;border-right:1px solid var(--border);display:flex;min-height:0}
+  .rail{flex:none;width:28px;display:flex;flex-direction:column;align-items:center;gap:3px;padding-top:4px;border-right:1px solid var(--line)}
+  .rail button{width:22px;height:22px;border-radius:4px;display:grid;place-items:center;color:var(--dim)}
+  .rail button.on{background:var(--sel);color:var(--bright)}
+  .nlist{flex:1;min-width:0;overflow:auto;padding-bottom:6px}
+  .nrow{display:flex;align-items:center;gap:6px;height:21px;padding:0 8px;white-space:nowrap;color:var(--soft);width:100%}
+  .nrow:hover{background:var(--line)} .nrow.on{background:var(--sel);color:var(--bright)}
+  .nrow .n{overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .nrow .e{margin-left:auto;color:var(--faint);font-size:11px;display:flex;gap:5px;align-items:center}
+  .nh{padding:6px 8px 2px;color:var(--faint)}
+  .log{flex:1;min-width:0;display:flex;flex-direction:column;container-type:inline-size}
+  .crow .refs{flex:none;max-width:44%;overflow:hidden}
+  @container (max-width:560px){.who,.when{display:none}}
+  .crow{display:flex;align-items:center;gap:8px;height:22px;padding-right:10px;white-space:nowrap;cursor:pointer}
+  .crow:hover{background:var(--line)} .crow.on{background:var(--sel)}
+  .crow svg.g{flex:none}
+  .crow .m{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--soft)}
+  .crow.on .m{color:var(--bright)}
+  .crow.inc .m{color:var(--dim)}
+  .ref{display:inline-flex;align-items:center;gap:3px;font-size:11px;margin-right:9px;color:var(--accent)}
+  .ref.rm{color:#c084fc} .ref.tg{color:var(--warn)} .ref.head{font-weight:700;color:var(--accent-h)}
+  .dir{width:82px;flex:none;display:flex;align-items:center;gap:4px;font-size:11px;color:var(--faint)}
+  .dir.in{color:var(--warn)} .dir.out{color:var(--add-t)}
+  .who{width:64px;flex:none;color:var(--muted);overflow:hidden} .when{width:62px;flex:none;color:var(--faint);font-size:11px;text-align:right}
+  .detail{flex:none;width:244px;border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
+  @container (max-width:680px){.detail{display:none}}
+  .detail.keep{display:flex} /* asked for by hand: stays even when narrow */
+  .pside{flex:none;margin-left:auto;padding-left:6px;display:flex;gap:2px}
+  .dt{padding:8px 10px;border-top:1px solid var(--border);display:grid;gap:6px}
+  .dt .s{color:var(--bright);line-height:1.5;user-select:text}
+  .dt .acts{display:flex;flex-wrap:wrap;gap:4px 12px}
+  .out{flex:1;overflow:auto;padding:8px 14px;line-height:1.7;user-select:text;color:var(--soft)}
+  .out .c{color:var(--bright)} .out .w{color:var(--faint)}
+
+  .notice{flex:none;display:flex;align-items:center;gap:10px;min-height:28px;padding:3px 10px;border-top:1px solid var(--border);background:var(--side);color:var(--soft)}
+  .notice .t{color:var(--bright);font-weight:700;white-space:nowrap}
+  .notice .m{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .status{flex:none;height:24px;display:flex;align-items:center;gap:4px;padding:0 8px;background:var(--side);border-top:1px solid var(--border);font-size:11px;color:var(--muted)}
+  .status button{height:20px;padding:0 6px;border-radius:4px;display:flex;align-items:center;gap:4px}
+  .status button:hover{background:var(--surface);color:var(--bright)}
+  .status button.on{background:var(--sel)}
+  .status .r{margin-left:auto;display:flex;gap:12px;align-items:center}
+
+  /* floating */
+  .pop{position:absolute;z-index:20;background:var(--surface);border:1px solid var(--border);border-radius:6px;box-shadow:0 14px 34px rgba(0,0,0,.5);color:var(--soft)}
+  .hub{left:34px;bottom:28px;width:470px;display:flex;flex-direction:column;max-height:calc(100% - 44px)}
+  .hub .cur{padding:10px 12px 9px;display:grid;gap:8px;border-bottom:1px solid var(--border)}
+  .hub .cur .l{display:flex;align-items:center;gap:7px;color:var(--bright);font-weight:700;white-space:nowrap}
+  .hub .cur .l span{font-weight:400;color:var(--dim)}
+  .hub .sync{display:flex;gap:6px}
+  .hub .sync .btn{background:var(--bg);height:24px}
+  .hub .sync .btn:hover:not(:disabled){background:var(--border)}
+  .hub .q{padding:8px 10px;border-bottom:1px solid var(--border)}
+  .hub .q .field{height:26px;background:var(--bg)}
+  .hub .list{overflow:auto;padding:4px 0 6px;min-height:60px}
+  .hub .nh{padding-left:12px}
+  .brow{display:flex;align-items:center;gap:8px;height:26px;padding:0 6px 0 12px;white-space:nowrap;cursor:pointer}
+  .brow:hover{background:var(--sel);color:var(--bright)}
+  .brow .n{overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .brow .sub{color:var(--faint);font-size:11px}
+  .brow .e{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--faint);font-size:11px;flex:none}
+  .brow .more{width:22px;height:22px;display:grid;place-items:center;border-radius:4px;color:var(--muted)}
+  .brow .more:hover{background:var(--border);color:var(--bright)}
+  .menu{z-index:40;padding:4px;min-width:220px}
+  .menu button{display:flex;align-items:center;gap:8px;width:100%;height:24px;padding:0 9px;border-radius:4px}
+  .menu button:hover:not(:disabled){background:var(--sel);color:var(--bright)}
+  .menu button:disabled{color:var(--faint)}
+  .menu button .k{margin-left:auto;padding-left:16px;color:var(--faint);font-size:11px}
+  .menu hr{border:0;border-top:1px solid var(--border);margin:4px 2px}
+  .shade{position:absolute;inset:0;z-index:30;background:rgba(0,0,0,.45);display:flex;justify-content:center;align-items:flex-start;padding-top:110px}
+  .dialog{width:430px;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:14px;display:grid;gap:10px;color:var(--soft)}
+  .dialog h3{margin:0;font-size:13px;color:var(--bright)}
+  .dialog .acts{display:flex;justify-content:flex-end;gap:8px}
+  .dialog .field{height:26px;background:var(--bg)}
+
+  /* preview of an operation */
+  .pv{padding:16px 20px 24px;display:grid;gap:16px;max-width:760px}
+  .pv h2{margin:0;font-size:14px;color:var(--bright)}
+  .pv .sub{color:var(--dim)}
+  .pv h4{margin:0 0 4px;font-size:12px;color:var(--muted);font-weight:700}
+  .pv .li{display:flex;gap:10px;height:21px;align-items:center;white-space:nowrap;color:var(--soft)}
+  .pv .li .h{color:var(--faint);width:52px;flex:none}
+  .pv .verdict{display:flex;gap:9px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);line-height:1.6}
+  .pv .verdict.bad svg{color:var(--warn)} .pv .verdict.ok svg{color:var(--add-t)}
+  .pv .opt{display:flex;align-items:center;gap:8px;cursor:pointer;height:22px}
+  .pv .go{display:flex;gap:8px}
+
+  /* three-way merge */
+  .three{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.15fr 1fr}
+  .three>div{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--border)}
+  .three .cap{flex:none;height:26px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line);color:var(--bright);white-space:nowrap}
+  .three pre{margin:0;font:12px/20px var(--mono);overflow:auto;flex:1;padding:4px 0;color:var(--soft)}
+  .three pre span{display:block;padding:0 10px;min-height:20px}
+  .three .x{background:var(--in-bg)} .three .o{background:var(--add-bg)} .three .u{background:var(--mark-bg);color:var(--warn)}
+  .three textarea{flex:1;min-height:0;resize:none;border:0;outline:0;background:transparent;color:var(--soft);font:12px/20px var(--mono);padding:4px 10px;white-space:pre;user-select:text}
+
+  .tabs{overflow:auto hidden;scrollbar-width:none}
+  .tab{white-space:nowrap;flex:none}
+  .tx{display:grid;place-items:center;width:16px;height:16px;border-radius:3px;color:var(--faint)} .tx:hover{background:var(--surface);color:var(--bright)}
+  .dl.ro i{cursor:default}
+
+  .el{display:flex;align-items:center;min-height:20px;white-space:pre;color:var(--soft)}
+  .el.cur{background:var(--line)}
+  .el i{font-style:normal;width:40px;flex:none;text-align:right;padding-right:6px;color:var(--faint)}
+  .el.mk{color:var(--warn);background:var(--mark-bg)} .el.o{background:var(--add-bg)} .el.x{background:var(--in-bg)}
+  .el.acts{gap:16px;padding-left:50px;font-size:11px}
+  .cg{width:10px;flex:none;align-self:stretch;display:flex;justify-content:center}
+  .cg::before{content:"";width:3px}
+  .cg.add::before{background:var(--add-t)} .cg.mod::before{background:#60a5fa} .cg.del::before{background:var(--del);height:5px;align-self:flex-start}
+  .cg[data-act]{cursor:pointer}
+  .bl{width:200px;flex:none;align-self:stretch;display:flex;align-items:center;gap:8px;padding-left:10px;font-size:11px;color:var(--faint);overflow:hidden;border-right:1px solid var(--line)}
+  button.bl:hover{color:var(--bright);background:var(--surface)}
+  .ib{color:var(--faint);font-style:italic;padding-left:28px}
+  .peek{background:var(--side);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+  .peek .ph{display:flex;align-items:center;gap:10px;height:26px;padding:0 10px;color:var(--muted)}
+  .peek .ph .r{margin-left:auto;display:flex;align-items:center;gap:6px}
+
+  .trow{display:flex;align-items:center;gap:8px;height:24px;padding:0 10px 0 6px;white-space:nowrap}
+  .trow:hover{background:var(--line)}
+  .trow .grip{display:grid;place-items:center;width:14px;color:var(--faint);cursor:grab}
+  .trow .act{width:74px;height:18px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 6px;border-radius:4px;background:var(--surface);color:var(--bright)}
+  .trow .m,.trow input{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--soft)}
+  .trow input{height:20px;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:0 6px;user-select:text}
+  .trow .into,.trow .h{color:var(--faint);font-size:11px;flex:none}
+  .trow.fold .m{padding-left:16px;color:var(--dim)}
+  .trow.drop .m{text-decoration:line-through;color:var(--faint)}
+  .trow.base{padding-left:110px} .trow.base .m{color:var(--faint)}
+  .tnote{padding:2px 10px;font-size:11px;color:var(--warn);border-bottom:1px solid var(--line)}
+  .grab{flex:none;height:5px;margin-bottom:-5px;position:relative;z-index:3;cursor:ns-resize}
+  .grab:hover{background:var(--accent)}
+  .brow .url{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--faint);font-size:11px}
+  .dialog.op{width:500px;padding:0}
+  .dialog.op .pv{padding:14px;gap:10px}
+  .dialog.op .pv .li span{overflow:hidden;text-overflow:ellipsis}
+  .dialog.op .pv .li span.h{flex:none}
+  .dialog.op .pv .verdict{padding:7px 0}
+  .repo{display:flex;align-items:center;gap:6px;color:var(--muted);height:18px;width:100%}
+  .repo:hover{color:var(--bright)} .repo .c{margin-left:auto;color:var(--faint);font-size:11px}
+  button.proj{height:24px}
+</style>
+</head>
+<body>
+<div class="furn" id="furn"></div>
+<div class="hint" id="hint"></div>
+<div class="stage"><div class="win" id="win"></div></div>
+<script>
+"use strict";
+
+/* ---------- icons (Lucide outlines) ---------- */
+const P = {
+  branch:'<path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+  down:'<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>', up:'<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  sync:'<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  chev:'<path d="m6 9 6 6 6-6"/>', right:'<path d="m9 18 6-6-6-6"/>', x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  plus:'<path d="M5 12h14"/><path d="M12 5v14"/>', check:'<path d="M20 6 9 17l-5-5"/>', minus:'<path d="M5 12h14"/>',
+  more:'<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  folder:'<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  file:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+  code:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="m10 12-2 3 2 3"/><path d="m14 12 2 3-2 3"/>',
+  tag:'<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r=".5"/>',
+  cloud:'<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z"/>',
+  box:'<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>',
+  history:'<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+  gear:'<path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/>',
+  alert:'<path d="m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  ok:'<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>', err:'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+  panel:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>', square:'<rect width="16" height="16" x="4" y="4" rx="1"/>',
+  diff:'<path d="M12 3v14"/><path d="M5 10h14"/><path d="M5 21h14"/>', bell:'<path d="M10.3 21a2 2 0 0 0 3.4 0"/><path d="M3.3 15.3A1 1 0 0 0 4 17h16a1 1 0 0 0 .7-1.7C19.4 14 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.4 6-2.7 7.3"/>',
+  arrow:'<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  cup:'<path d="m18 15-6-6-6 6"/>',
+  swap:'<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
+  back:'<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  fold:'<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>', unfold:'<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
+  link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  sideleft:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>', sideright:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+  grip:'<circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/>'
+};
+const ic = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name]}</svg>`;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- demo repository ---------- */
+const L = (k, text, on = true) => ({k, text, on});
+/* What each commit changed (first character is the diff sign) and the files as HEAD has them. */
+const DIFF = {
+  '4a6f699':{'README.md':['+# demo'], 'notes.txt':['+line 1','+line 2','+line 3'], 'src/main.rs':['+fn main() {','+    println!("hello");','+}']},
+  'af16f5e':{'README.md':[' # demo','+A repository for trying out Git features.']},
+  '56001b5':{'src/login.rs':['+pub fn login(user: &str) -> bool {','+    !user.is_empty()','+}']},
+  '501882e':{'src/login.rs':[' pub fn login(user: &str) -> bool {','-    !user.is_empty()','+    issue_token(user).is_some()',' }']},
+  '31b516b':{'src/util/math.rs':['+pub fn subtract(a: i32, b: i32) -> i32 {','+    a - b','+}']},
+  '73ec20c':{'src/login.rs':['+pub fn login(user: &str) -> bool {','+    issue_token(user).is_some()','+}']},
+  '9d1f0a2':{'src/util/math.rs':['-    input.first().unwrap()','+    input.first().copied().unwrap_or_default()']},
+  'b7c41d9':{'src/search.rs':['+pub fn parse_args() -> String {','+    std::env::args().skip(1).collect()','+}']},
+  'e02a8f5':{'src/main.rs':['-    println!("hello");','+    let query = search::parse_args();','+    search::print_matches(&query);'], 'src/search.rs':['+pub fn print_matches(query: &str) {','+    println!("{query}");','+}']},
+  '4b0dc2b':{'src/local.rs':['+pub const LOCAL: bool = true;']},
+  'c88d2e1':{'src/settings.rs':['+pub fn load(path: &Path) -> Settings {','+    let text = fs::read_to_string(path).unwrap_or_default();','+    Settings::parse(&text)','+}']},
+  'e5a0c37':{'src/settings.rs':['-    Settings::parse(&text)','+    Settings::parse(text.trim())']},
+  '77ab310':{'CHANGELOG.md':['+## 0.1.0','+- Login and search.']}
+};
+const CONTENT = {
+  'README.md':['# demo','A repository for trying out Git features.'],
+  'notes.txt':Array.from({length:31}, (_, i) => 'line ' + (i + 1)),
+  'src/main.rs':['fn main() {','    println!("hello");','}'],
+  'src/new_name.rs':['pub struct Config {','    pub verbose: bool,','}'],
+  'src/settings.rs':['pub fn load(path: &Path) -> Settings {','    let text = fs::read_to_string(path).unwrap_or_default();','    Settings::parse(text.trim())','}'],
+  'src/util/math.rs':['pub fn subtract(a: i32, b: i32) -> i32 {','    a - b','}','','pub fn first(input: &[i32]) -> i32 {','    input.first().copied().unwrap_or_default()','}']
+};
+let STORE = {};
+function initial() {
+  const commits = {};
+  const add = (id, t, s, who, when, p, files) => commits[id] = {id, t, s, who, when, p, files, diff:DIFF[id] || {}};
+  add('4a6f699', 1, 'chore: initial project', 'Demo Dev', '3 days', [], [['A','README.md'],['A','notes.txt'],['A','src/main.rs']]);
+  add('af16f5e', 2, 'docs: describe the demo', 'Demo Dev', '3 days', ['4a6f699'], [['M','README.md']]);
+  add('56001b5', 3, 'feat(auth): add login entry point', 'Demo Dev', '2 days', ['af16f5e'], [['A','src/login.rs']]);
+  add('501882e', 4, 'feat(auth): issue a token', 'Demo Dev', '2 days', ['56001b5'], [['M','src/login.rs']]);
+  add('31b516b', 5, 'feat: subtract', 'Demo Dev', '2 days', ['af16f5e'], [['M','src/util/math.rs']]);
+  add('73ec20c', 6, "Merge branch 'feature/login'", 'Demo Dev', '1 day', ['31b516b','501882e'], [['A','src/login.rs']]);
+  add('9d1f0a2', 7, 'fix: do not panic on empty input', 'Mei', '1 day', ['73ec20c'], [['M','src/util/math.rs']]);
+  add('b7c41d9', 8, 'feat(search): add query parser', 'Mei', '20 h', ['73ec20c'], [['A','src/search.rs']]);
+  add('e02a8f5', 9, 'feat(search): print matches from main', 'Mei', '18 h', ['b7c41d9'], [['M','src/main.rs'],['M','src/search.rs']]);
+  add('4b0dc2b', 10, 'feat: local only commit', 'Demo Dev', '3 h', ['73ec20c'], [['A','src/local.rs']]);
+  add('c88d2e1', 11, 'feat: read settings from a file', 'Demo Dev', '1 h', ['4b0dc2b'], [['A','src/settings.rs']]);
+  add('e5a0c37', 12, 'fix typo in settings', 'Demo Dev', '50 min', ['c88d2e1'], [['M','src/settings.rs']]);
+  add('77ab310', 13, 'docs: changelog from a teammate', 'Other', '40 min', ['73ec20c'], [['A','CHANGELOG.md']]);
+  return {
+    repo:'demo', detached:null, ignored:[], pushedTags:[], content:JSON.parse(JSON.stringify(CONTENT)),
+    remoteList:{origin:{url:'git@github.com:demo/demo.git'}},
+    branch:'main', commits, clock:14, msg:'', amend:false, signoff:false, noverify:false, op:null,
+    locals:{'main':'e5a0c37','feature/search':'e02a8f5','feature/login':'501882e','fix/crash-on-empty':'9d1f0a2'},
+    remotes:{'origin/main':'77ab310','origin/feature/search':'e02a8f5'},
+    upstream:{'main':'origin/main','feature/search':'origin/feature/search'},
+    worktree:{'feature/search':'../demo-search'},
+    tags:{'v0.1.0':'4a6f699'},
+    staged:true,
+    files:[
+      {path:'notes.txt', st:'M', hunks:[
+        {at:1, lines:[L(' ','line 1'),L(' ','line 2'),L('-','line 3'),L('+','line 3 changed'),L(' ','line 4'),L(' ','line 5')]},
+        {at:14, lines:[L(' ','line 14'),L('-','line 15'),L('+','    line 15'),L(' ','line 16')]},
+        {at:28, lines:[L(' ','line 28'),L(' ','line 29'),L('-','line 30'),L('+','line 30 changed'),L(' ','line 31')]}]},
+      {path:'src/main.rs', st:'M', cli:true, hunks:[
+        {at:1, lines:[L(' ','fn main() {'),L('-','    println!("hello");'),L('+','    println!("hello, git");'),L('+','    println!("unstaged");',false),L(' ','}')]}]},
+      {path:'src/new_name.rs', from:'src/old_name.rs', st:'R', hunks:[]},
+      {path:'obsolete.cfg', st:'D', hunks:[{at:1, lines:[L('-','x=1')]}]},
+      {path:'src/util/new_helper.rs', st:'U', hunks:[{at:1, lines:[L('+','pub fn helper() {}',false)]}], off:true}
+    ],
+    stashes:[{name:'wip: try another readme intro', branch:'main', files:[{path:'README.md', st:'M', hunks:[{at:1, lines:[L(' ','# demo'),L('-','A repository for trying out Git features.'),L('+','A playground for Git.')]}]}]}]
+  };
+}
+
+let S = initial();
+let UI = {view:'diff', preview:null, hub:false, q:'', menu:null, dialog:null, notice:null, panel:'commits', nav:'branches',
+  scope:'branch', filter:'', sel:'77ab310', ops:[], log:[], file:'src/main.rs', resolved:null, scen:'commit'};
+
+/* ---------- graph queries ---------- */
+const head = () => S.detached || S.locals[S.branch];
+const up = () => S.detached ? undefined : S.upstream[S.branch];
+const here = () => S.detached ? 'HEAD' : S.branch;
+function setHead(id) { if (S.detached) S.detached = id; else S.locals[S.branch] = id; }
+function reach(id) {
+  const seen = new Set(), todo = id ? [id] : [];
+  while (todo.length) { const x = todo.pop(); if (seen.has(x)) continue; seen.add(x); todo.push(...S.commits[x].p); }
+  return seen;
+}
+const minus = (a, b) => [...reach(a)].filter(x => !reach(b).has(x)).sort((x, y) => S.commits[y].t - S.commits[x].t);
+function counts(branch) {
+  const u = S.upstream[branch];
+  if (!u) return null;
+  return {ahead:minus(S.locals[branch], S.remotes[u]).length, behind:minus(S.remotes[u], S.locals[branch]).length};
+}
+const newId = () => Math.random().toString(16).slice(2, 9).padEnd(7, '0');
+function makeCommit(s, parents, files, who = 'Demo Dev', diff = {}) {
+  const id = newId();
+  S.commits[id] = {id, t:S.clock++, s, who, when:'now', p:parents, files, diff};
+  return id;
+}
+
+/* ---------- working tree ---------- */
+const changed = f => f.hunks.flatMap(h => h.lines).filter(l => l.k !== ' ');
+function fileState(f) {
+  const c = changed(f);
+  if (!c.length) return f.off ? 'none' : 'all';
+  const on = c.filter(l => l.on).length;
+  return on === 0 ? 'none' : on === c.length ? 'all' : 'part';
+}
+function setFile(f, on) { f.off = !on; f.cli = false; changed(f).forEach(l => l.on = on); }
+const box = (state, attr, label) =>
+  `<span class="cb ${state === 'all' ? 'on' : state === 'part' ? 'part' : ''}" role="checkbox" aria-checked="${state === 'part' ? 'mixed' : state === 'all'}" aria-label="${esc(label)}" title="${esc(label)}" tabindex="0" ${attr}>${ic(state === 'part' ? 'minus' : 'check')}</span>`;
+const picked = () => S.files.filter(f => fileState(f) !== 'none');
+const dirty = () => S.files.length > 0;
+
+/* What is left of a file once its picked lines are taken into a commit or a stash. */
+function takePicked() {
+  const taken = [], left = [];
+  for (const f of S.files) {
+    const st = fileState(f);
+    if (st === 'none') { left.push(f); continue; }
+    taken.push(f);
+    if (st === 'part') {
+      const hunks = f.hunks.map(h => ({at:h.at, lines:h.lines.flatMap(l =>
+        l.k === ' ' || !l.on ? [l] : l.k === '+' ? [L(' ', l.text)] : [])}))
+        .filter(h => h.lines.some(l => l.k !== ' '));
+      left.push({...f, st:'M', cli:false, hunks});
+    }
+  }
+  S.files = left;
+  return taken;
+}
+
+/* ---------- operations, each one undoable ---------- */
+const clone = o => JSON.parse(JSON.stringify(o));
+function run(label, commands, change, opts = {}) {
+  UI.todo = null; UI.pending = null; // the history they were drawn from is about to change
+  const before = clone(S);
+  const result = change();
+  const entry = {label, before, commands, local:opts.local !== false, at:UI.ops.length + 1};
+  UI.ops.unshift(entry);
+  commands.forEach(c => UI.log.push(c));
+  UI.notice = {title:opts.title || 'Done', text:label, undo:entry.local ? entry : null, more:opts.more || []};
+  return result;
+}
+function undo(entry) {
+  const i = UI.ops.indexOf(entry);
+  if (i < 0) return;
+  const keep = S.msg;
+  S = clone(entry.before);
+  S.msg = S.msg || keep;
+  UI.ops.splice(0, i + 1);
+  UI.log.push('# restored the state before: ' + entry.label);
+  UI.notice = {title:'Undone', text:entry.label};
+  UI.view = 'diff'; UI.preview = null; UI.todo = null; UI.peek = null; forgetStash(); UI.look = null; UI.pending = null;
+}
+
+function commit(push) {
+  const taken = picked();
+  if (S.op || (!S.amend && (!taken.length || !S.msg.trim()))) return;
+  const msg = S.msg.trim(), n = taken.length;
+  run(`${S.amend ? 'Amended' : 'Committed'} ${n} file${n === 1 ? '' : 's'} to ${here()}`,
+    [`git commit${S.amend ? ' --amend' : ''}${S.signoff ? ' -s' : ''}${S.noverify ? ' --no-verify' : ''}  # only the ticked lines`], () => {
+    const old = S.commits[head()], diff = {};
+    for (const f of picked()) {
+      diff[f.path] = f.hunks.flatMap(h => h.lines.filter(l => l.k === ' ' || l.on).map(l => l.k + l.text));
+      S.content[f.path] = build(f, l => l.k === ' ' || (l.k === '+') === l.on).map(x => x.t);
+    }
+    const files = takePicked().map(f => [f.st === 'U' ? 'A' : f.st, f.path]);
+    setHead(makeCommit(msg || old.s, S.amend ? old.p : [head()], S.amend ? [...old.files, ...files] : files, 'Demo Dev', S.amend ? joinDiffs([old.diff, diff]) : diff));
+    UI.sel = head(); S.msg = ''; S.amend = false;
+  });
+  if (push) doPush(false);
+}
+function doPush(force) {
+  if (S.detached) return;
+  const u = up(), c = counts(S.branch);
+  if (u && c.behind && !force) {
+    UI.notice = {title:'Push rejected', bad:true, text:`${u} has ${c.behind} commit you do not have.`,
+      more:[['Pull first', 'pull'], ['Force push with lease…', 'askforce']]};
+    return;
+  }
+  const remote = u || 'origin/' + S.branch;
+  run(`${force ? 'Force pushed' : 'Pushed'} ${S.branch} to ${remote}`,
+    [`git push${force ? ' --force-with-lease' : ''}${u ? '' : ' -u'} origin ${S.branch}`], () => {
+    S.remotes[remote] = head(); S.upstream[S.branch] = remote;
+  }, {local:false, title:'Pushed'});
+}
+function replay(onto, ids) {
+  let at = onto;
+  for (const id of [...ids].reverse()) {
+    const c = S.commits[id];
+    if (c.p.length > 1) continue;
+    at = makeCommit(c.s, [at], c.files, c.who, c.diff);
+  }
+  return at;
+}
+function doPull(how, stash) {
+  const u = up(), c = counts(S.branch);
+  if (!u) return;
+  if (!c.behind) { UI.notice = {title:'Up to date', text:`${S.branch} has everything in ${u}.`}; return; }
+  if (dirty() && !stash) {
+    UI.notice = {title:'Pull needs a clean working tree', bad:true, text:`${S.files.length} files have uncommitted changes.`,
+      more:[['Stash, pull, then restore', 'pullstash:' + how]]};
+    return;
+  }
+  const cmds = [stash && 'git stash push -u', how === 'rebase' ? `git pull --rebase` : `git pull --no-rebase`, stash && 'git stash pop'].filter(Boolean);
+  run(`Pulled ${c.behind} commit from ${u}${stash ? '; your changes are back' : ''}`, cmds, () => {
+    const target = S.remotes[u], mine = minus(head(), target);
+    if (!mine.length) S.locals[S.branch] = target;
+    else if (how === 'rebase') S.locals[S.branch] = replay(target, mine);
+    else S.locals[S.branch] = makeCommit(`Merge ${u} into ${S.branch}`, [head(), target], []);
+  }, {title:'Pulled'});
+}
+function switchTo(name, remote) {
+  if (S.op) return;
+  if (!remote && S.worktree[name]) {
+    UI.notice = {title:'Already checked out', bad:true, text:`${name} is open in ${S.worktree[name]}.`, more:[['Open that worktree', 'openwt:' + name]]};
+    return;
+  }
+  const local = remote ? name.slice(name.indexOf('/') + 1) : name;
+  if (remote && S.worktree[local]) return switchTo(local, false);
+  UI.hub = false;
+  const left = S.detached && !Object.values(S.locals).some(tip => reach(tip).has(S.detached)) ? S.detached : null;
+  run(`Switched to ${local}${dirty() ? ', your changes came along' : ''}`,[remote ? `git switch --track ${name}` : `git switch ${name}`], () => {
+    if (remote && !S.locals[local]) { S.locals[local] = S.remotes[name]; S.upstream[local] = name; }
+    S.branch = local; S.detached = null; UI.sel = head();
+  }, {title:'Switched'});
+  if (left) UI.notice.more = [['Keep the commits you left on a branch', 'keep:' + left]];
+}
+function createBranch(name, at, worktree) {
+  name = name.trim().replace(/\s+/g, '-');
+  if (!name || S.locals[name]) { UI.notice = {title:'Not created', bad:true, text:name ? `A branch named ${name} already exists.` : 'Type a name first.'}; return; }
+  run(worktree ? `Created ${name} in ../demo-${name.split('/').pop()}` : `Created ${name} and switched to it`,
+    [worktree ? `git worktree add -b ${name} ../demo-${name.split('/').pop()} ${at.slice(0, 7)}` : `git switch -c ${name} ${at.slice(0, 7)}`], () => {
+    S.locals[name] = at;
+    if (worktree) S.worktree[name] = '../demo-' + name.split('/').pop(); else { S.branch = name; S.detached = null; }
+  }, {title:'Created'});
+}
+
+/* ---------- preview, then do ---------- */
+const sourceId = ref => S.locals[ref] || S.remotes[ref] || S.tags[ref] || ref;
+function facts(p) {
+  const src = sourceId(p.source);
+  const incoming = p.kind === 'reset' ? [] : p.kind === 'cherry' ? [src] : minus(src, head());
+  const mine = p.kind === 'reset' ? minus(head(), src) : minus(head(), src);
+  const files = [...new Set(incoming.flatMap(id => S.commits[id].files.map(f => f[1])))];
+  const overlap = files.filter(f => S.files.some(w => w.path === f));
+  const conflict = p.kind !== 'reset' && files.includes('src/main.rs') && mine.length > 0;
+  // A rebase needs a clean tree; the others only mind the files they rewrite.
+  const aside = p.kind === 'rebase' ? dirty() : p.kind !== 'reset' && overlap.length > 0;
+  return {src, incoming, mine, files, overlap, conflict, aside};
+}
+function openPreview(kind, source) {
+  UI.preview = {kind, source, noff:false, squash:false, keep:true, mode:'mixed'};
+  UI.pending = null; UI.hub = false; UI.menu = null;
+}
+const verb = {merge:'Merge', rebase:'Rebase', reset:'Reset', cherry:'Cherry-pick'};
+function finishOperation(p, f) {
+  const src = f.src, from = head();
+  const incoming = () => joinDiffs([...f.incoming].reverse().map(id => S.commits[id].diff));
+  if (p.kind === 'merge') {
+    if (p.squash) setHead(makeCommit(`Squash ${p.source}`, [from], f.files.map(x => ['M', x]), 'Demo Dev', incoming()));
+    else if (!f.mine.length && !p.noff) setHead(src);
+    else setHead(makeCommit(`Merge branch '${p.source}'`, [from, src], f.files.map(x => ['M', x]), 'Demo Dev', incoming()));
+  } else if (p.kind === 'rebase') {
+    setHead(f.mine.length ? replay(src, f.mine) : src);
+  } else if (p.kind === 'cherry') {
+    const c = S.commits[src];
+    setHead(makeCommit(c.s, [from], c.files, c.who, c.diff));
+  }
+  UI.sel = head();
+}
+function perform() {
+  const p = UI.preview, f = facts(p);
+  if (p.kind === 'reset') {
+    run(`Reset ${S.branch} to ${f.src.slice(0, 7)} (${p.mode})`, [`git reset --${p.mode} ${f.src.slice(0, 7)}`], () => {
+      const back = f.mine.flatMap(id => S.commits[id].files);
+      setHead(f.src);
+      if (p.mode === 'hard') S.files = S.files.filter(f => f.st === 'U'); // reset leaves untracked files
+      else for (const [st, path] of back) if (!S.files.some(w => w.path === path))
+        S.files.push({path, st:st === 'A' ? 'U' : 'M', off:true, hunks:[{at:1, lines:[L('+', '// from a commit that was reset', false)]}]});
+      UI.sel = f.src;
+    }, {title:'Reset'});
+    UI.preview = null; return;
+  }
+  const stash = f.aside && p.keep;
+  const cmd = p.kind === 'merge' ? `git merge${p.noff ? ' --no-ff' : ''}${p.squash ? ' --squash' : ''} ${p.source}` :
+    p.kind === 'rebase' ? `git rebase ${p.source}` : `git cherry-pick ${p.source.slice(0, 7)}`;
+  const cmds = [stash && 'git stash push -u', cmd, stash && !f.conflict && 'git stash pop'].filter(Boolean);
+  const past = {merge:'Merged', rebase:'Rebased onto', cherry:'Cherry-picked'}[p.kind];
+  if (f.conflict) {
+    run(`${verb[p.kind]} of ${p.source} stopped at a conflict`, cmds, () => {
+      let parked = null;
+      if (stash) { parked = S.files; S.files = []; }
+      S.op = {kind:p.kind, source:p.source, result:conflictText(p.source), noff:p.noff, squash:p.squash, parked};
+    }, {title:'Conflict'});
+    UI.view = 'merge'; UI.preview = null; return;
+  }
+  run(`${past} ${p.source.slice(0, 22)}`, cmds, () => finishOperation(p, f), {title:past});
+  UI.preview = null;
+}
+function continueOp() {
+  const o = S.op;
+  if (!resolved()) return;
+  run(`${verb[o.kind]} of ${o.source} finished`, ['git add src/main.rs', `git ${o.kind === 'cherry' ? 'cherry-pick' : o.kind} --continue`], () => {
+    const p = {kind:o.kind, source:o.source, noff:o.noff, squash:o.squash};
+    finishOperation(p, facts(p));
+    S.content['src/main.rs'] = o.result.split('\n');
+    if (o.parked) S.files = o.parked;
+    S.op = null;
+  }, {title:'Finished'});
+  UI.view = 'diff';
+}
+function abortOp() {
+  const entry = UI.ops.find(e => !e.before.op);
+  if (entry) { undo(entry); UI.log.push('git merge --abort'); UI.notice = {title:'Aborted', text:'Everything is as it was before.'}; }
+}
+
+/* ---------- rendering ---------- */
+const win = document.getElementById('win');
+
+function tree() {
+  const st = path => S.files.find(f => f.path === path)?.st;
+  const row = (depth, icon, name, path, dir) => {
+    const s = path && st(path), inside = dir && S.files.some(f => f.path.startsWith(dir));
+    const cls = S.op && path === 'src/main.rs' ? 'cC' : s ? 'c' + s : inside ? 'cM' : '';
+    return `<div class="tn ${cls}" style="padding-left:${8 + depth * 13}px" ${path ? `data-act="open" data-path="${esc(path)}" tabindex="0"` : ''}>${ic(icon, 's')}<span>${esc(name)}</span>${s ? `<span class="e">${s}</span>` : ''}</div>`;
+  };
+  if (S.repo !== 'demo') return row(0,'chev',S.repo) + row(1,'right','.git') + Object.keys(S.content).map(p => row(1,'file',p,p)).join('');
+  return row(0,'chev','demo') + row(1,'right','.git') + row(1,'chev','src',null,'src/') + row(2,'chev','util',null,'src/util/') + row(3,'code','math.rs','src/util/math.rs') +
+    row(2,'code','main.rs','src/main.rs') + row(2,'code','new_name.rs','src/new_name.rs') + row(2,'code','settings.rs','src/settings.rs') +
+    (S.files.some(f => f.path === '.gitignore') || S.content['.gitignore'] ? row(1,'file','.gitignore','.gitignore') : '') +
+    row(1,'file','README.md','README.md') + row(1,'file','notes.txt','notes.txt');
+}
+
+/* With whitespace ignored, a pair that differs only in spacing reads as unchanged. */
+function shown(h) {
+  const rows = h.lines.map((l, li) => ({l, li, k:l.k}));
+  let hidden = 0;
+  if (UI.ws) {
+    const bare = t => t.replace(/\s/g, '');
+    for (const r of rows) {
+      if (r.k !== '-') continue;
+      const twin = rows.find(x => x.k === '+' && bare(x.l.text) === bare(r.l.text));
+      if (twin) { r.skip = true; twin.k = ' '; hidden++; }
+    }
+  }
+  let a = h.at, b = h.atNew ?? h.at;
+  const kept = rows.filter(r => !r.skip);
+  kept.forEach(r => { r.old = r.k === '+' ? '' : a++; r.now = r.k === '-' ? '' : b++; });
+  return {rows:kept, hidden};
+}
+/* The two layouts follow the app's changes view: Inline has two number columns and a block's
+   controls at its right; Split has both numbers in a middle gutter, joined by ribbons. */
+const ROW = 20;
+const boxState = lines => { const on = lines.filter(l => l.on).length; return on === 0 ? 'none' : on === lines.length ? 'all' : 'part'; };
+function blockTick(fi, hi) {
+  return box(boxState(S.files[fi].hunks[hi].lines.filter(l => l.k !== ' ')), `data-act="hunk" data-i="${fi}" data-h="${hi}"`, 'Include this block');
+}
+function blockActs(fi, hi) {
+  return `<span class="acts">${blockTick(fi, hi)}<button class="btn sec" data-act="blockdiscard" data-i="${fi}" data-h="${hi}">Discard</button></span>`;
+}
+const lineData = (fi, hi, r) => r.k === ' ' ? '' : `data-line="${fi}.${hi}.${r.li}"`;
+/* `ro` is a commit, a comparison or a stash: the same rows with nothing to take or discard. */
+function unified(fi, hi, rows, ro) {
+  const first = rows.findIndex(r => r.k !== ' ');
+  // a block taken only in part shows every line's box, to say which lines it is
+  const part = !ro && boxState(S.files[fi].hunks[hi].lines.filter(l => l.k !== ' ')) === 'part' ? 'part' : '';
+  return rows.map((r, n) => {
+    const cls = r.k === '+' ? 'a' : r.k === '-' ? 'd' : '', data = ro ? '' : lineData(fi, hi, r);
+    return `<div class="dl in ${ro ? 'ro' : ''} ${cls} ${cls ? part : ''} ${cls && !r.l.on ? 'off' : ''}">${ro ? '' : `<span class="gut" ${data}>${cls ? box(r.l.on ? 'all' : 'none', data, 'Include this line') : ''}</span>`}<i class="o" ${data}>${r.old}</i><i ${data}>${r.now}</i><b>${r.k === '-' ? '−' : r.k}</b><span class="code">${esc(r.l.text)}</span>${n === first && !ro ? blockActs(fi, hi) : ''}</div>`;
+  }).join('');
+}
+function split(fi, hi, rows, ro) {
+  const old = [], now = [], blocks = [];
+  let cur = null;
+  for (const r of rows) {
+    if (r.k === ' ') { cur = null; old.push({r}); now.push({r}); continue; }
+    if (!cur) blocks.push(cur = {k:blocks.length, a:old.length, b:old.length, c:now.length, d:now.length, on:false});
+    cur.on = cur.on || r.l.on;
+    if (r.k === '-') { old.push({r, block:cur}); cur.b = old.length; } else { now.push({r, block:cur}); cur.d = now.length; }
+  }
+  // lines on both sides were altered; on one side only they were removed or added
+  const kind = x => x.b > x.a && x.d > x.c ? 'm' : x.b > x.a ? 'd' : 'a';
+  const attrs = ({r, block}) => block ? `class="${kind(block)} ${r.l.on ? '' : 'off'}" data-b="${block.k}"` : '';
+  const text = x => `<div ${x.block ? attrs(x).replace('class="', 'class="dl sx ') : 'class="dl sx"'}><span class="code">${esc(x.r.l.text)}</span></div>`;
+  const number = side => x => `<i ${attrs(x)} ${ro ? '' : lineData(fi, hi, x.r)}>${x.r[side]}</i>`;
+  const height = Math.max(old.length, now.length) * ROW;
+  const ribbon = x => {
+    const a = x.a * ROW + .5, b = Math.max(x.b * ROW, x.a * ROW + 1) - .5, c = x.c * ROW + .5, d = Math.max(x.d * ROW, x.c * ROW + 1) - .5;
+    const upper = `M0 ${a}C19 ${a} 37 ${c} 56 ${c}`, lower = `M56 ${d}C37 ${d} 19 ${b} 0 ${b}`;
+    return `<g class="rb ${kind(x)} ${x.on ? '' : 'off'}" data-b="${x.k}"><path class="f" d="${upper}L56 ${d}${lower.replace('M56 ' + d, '')}Z"/><path class="e" d="${upper}"/><path class="e" d="${lower}"/></g>`;
+  };
+  const tools = x => {
+    const top = Math.max(0, Math.round((x.a + x.b + x.c + x.d) * ROW / 4 - 10));
+    return `<span class="ctl" style="top:${top}px" data-b="${x.k}"><button data-act="blockdiscard" data-i="${fi}" data-h="${hi}" aria-label="Revert change" title="Revert change">${ic('back','s')}</button>${blockTick(fi, hi)}</span>`;
+  };
+  return `<div class="sbs"><div class="col">${old.map(text).join('')}</div>
+    <div class="nums">${old.map(number('old')).join('')}</div>
+    <div class="bridge"><svg width="56" height="${height}" aria-hidden="true">${blocks.map(ribbon).join('')}</svg>${ro ? '' : blocks.map(tools).join('')}</div>
+    <div class="nums">${now.map(number('now')).join('')}</div>
+    <div class="col">${now.map(text).join('')}</div></div>`;
+}
+/* One diff component for the working tree and, read-only, for anything already recorded. */
+let onScreen = []; // the files of the diff on screen, which its headings point into
+const curKey = () => UI.view === 'diff' ? 'diff' : 'look';
+const foldKey = path => UI.view === 'diff' ? path : 'look:' + path;
+const exists = path => !!S.content[path] || S.files.some(f => f.path === path && f.st !== 'D');
+function diffFiles(files, ro) {
+  onScreen = files;
+  return files.map((f, fi) => {
+    const c = changed(f), shut = UI.folded[foldKey(f.path)];
+    const open = (ro ? exists(f.path) : f.st !== 'D') ? `<button class="btn" data-act="diffopen" data-i="${fi}">Open File</button>` : '';
+    let out = `<div class="sec"><div class="fh" id="f-${fi}"><button class="tw" data-act="fold" data-i="${fi}" aria-expanded="${!shut}" aria-label="${shut ? 'Expand' : 'Collapse'} ${esc(f.path)}">${ic(shut ? 'right' : 'chev','s')}</button>${ro ? '' : box(fileState(f), `data-act="file" data-i="${fi}"`, 'Include the whole file')}
+      <span class="path">${f.from ? `${esc(f.from)} ${ic('arrow','s')} ${esc(f.path)}` : esc(f.path)}</span>
+      <span class="r"><span class="stat">+${c.filter(l => l.k === '+').length}&nbsp;&nbsp;−${c.filter(l => l.k === '-').length}</span>
+      ${ro ? '' : `<button class="btn" data-act="askdiscard" data-i="${fi}">Discard</button>`}${open}</span></div><div>`;
+    if (!shut) {
+      if (!f.hunks.length) out += `<div class="hh">${f.from ? 'Renamed, contents unchanged' : 'No textual changes'}</div>`;
+      f.hunks.forEach((h, hi) => {
+        const view = shown(h), gone = view.rows.every(r => r.k === ' ');
+        const note = view.hidden ? `<span>only spacing changed here${ro ? '' : ', and it is still committed while ticked'}</span>` : '';
+        // recorded versions carry no line positions to head a block with, only a place to step to
+        out += ro ? `<div id="h-${fi}-${hi}"></div>${note ? `<div class="hh">${note}</div>` : ''}`
+          : `<div class="hh" id="h-${fi}-${hi}">${gone ? blockTick(fi, hi) : ''}<span>@@ line ${h.at}</span>${note}</div>`;
+        out += (UI.split ? split : unified)(fi, hi, view.rows, ro);
+      });
+    }
+    return out + '</div></div>';
+  }).join('');
+}
+/* The controls at the right of a diff's bar, in the app's order. */
+function diffTools(files) {
+  const lines = files.flatMap(changed), blocks = files.reduce((n, f) => n + f.hunks.length, 0);
+  const hidden = files.flatMap(f => f.hunks).reduce((n, h) => n + shown(h).hidden, 0);
+  const shutAll = files.every(f => UI.folded[foldKey(f.path)]);
+  const tool = (act, label, on, extra = '') => `<button class="btn ${on ? 'on' : ''}" data-act="${act}" ${extra}>${label}</button>`;
+  const icon = (act, name, on, label, extra = '') => tool(act, ic(name,'s'), on, `aria-label="${label}" title="${label}" ${extra}`);
+  return `<span class="r"><span class="stat">+${lines.filter(l => l.k === '+').length}&nbsp;&nbsp;−${lines.filter(l => l.k === '-').length}</span><span class="stat faint">${Math.min(UI.cur[curKey()] + 1, blocks)}/${blocks}</span>
+    ${icon('hunkstep', 'up', false, 'Previous change', 'data-d="-1"')}${icon('hunkstep', 'down', false, 'Next change', 'data-d="1"')}
+    ${UI.split ? icon('link', 'link', UI.link, 'Highlight linked changes') : ''}${tool('ws', 'Ignore spacing', UI.ws, hidden ? `title="${hidden} change hidden"` : '')}
+    ${tool('inline', 'Inline', !UI.split)}${tool('splitview', 'Split', UI.split)}${icon('foldall', shutAll ? 'unfold' : 'fold', false, shutAll ? 'Expand all files' : 'Collapse all files')}</span>`;
+}
+const diffBar = (title, sub, files) => `<div class="bar dbar">${title}<span class="ticked">${sub}</span>${files.length ? diffTools(files) : ''}</div>`;
+function diffView() {
+  if (!S.files.length) return `${diffBar(`<span class="t">Changes (${esc(S.repo)})</span>`, '', [])}<div class="scroll" style="padding:18px">Working tree clean.</div>`;
+  const lines = S.files.flatMap(changed);
+  return `${diffBar(`<span class="t">Changes (${esc(S.repo)})</span>`, `${lines.filter(l => l.on).length} of ${lines.length} lines ticked`, S.files)}<div class="scroll" data-keep="diff">${diffFiles(S.files, false)}<div style="height:60px"></div></div>`;
+}
+
+/* One small window per operation: what it will do, what could go wrong, its options. */
+function previewDialog() {
+  const p = UI.preview, f = facts(p), src = S.commits[f.src], title = {
+    merge:`Merge ${p.source} into ${here()}`, rebase:`Rebase ${here()} onto ${p.source}`,
+    reset:`Reset ${here()} to ${f.src.slice(0, 7)}`, cherry:`Cherry-pick ${f.src.slice(0, 7)} onto ${here()}`}[p.kind];
+  const ids = p.kind === 'reset' ? f.mine : p.kind === 'rebase' ? f.mine.filter(id => S.commits[id].p.length < 2) : f.incoming;
+  const n = `${ids.length} commit${ids.length === 1 ? '' : 's'}`, s = ids.length === 1 ? 's' : '';
+  const heading = p.kind === 'reset' ? `${n} leave${s} ${here()}` : p.kind === 'rebase' ? `${n} of yours ${ids.length === 1 ? 'is' : 'are'} replayed` : `${n} come${s} in`;
+  const row = id => `<div class="li"><span class="h">${id.slice(0, 7)}</span><span>${esc(S.commits[id].s)}</span></div>`;
+  const list = !ids.length ? `<div class="li sub">${p.kind === 'merge' ? 'Already up to date' : 'No commits move'}</div>` :
+    `<div><h4>${heading}</h4>${(p.all ? ids : ids.slice(0, 3)).map(row).join('')}${!p.all && ids.length > 3 ? `<button class="link" data-act="allcommits">and ${ids.length - 3} more</button>` : ''}</div>`;
+  const verdict = (ok, head_, more) => `<div class="verdict ${ok ? 'ok' : 'bad'}">${ic(ok ? 'ok' : 'alert')}<span><b style="color:var(--bright)">${head_}</b> ${more}</span></div>`;
+  const opt = (k, name, why) => `<label class="opt" data-act="opt" data-k="${k}">${box(p[k] ? 'all' : 'none', '', name)}<span>${name}</span><span class="sub">${why}</span></label>`;
+  let body, extra = '';
+  if (p.kind === 'reset') {
+    body = p.mode === 'hard' ? verdict(false, 'Changes are thrown away.', 'Undo brings them back.') : verdict(true, 'No changes are lost.', '');
+    extra = [['soft','keep the changes staged'],['mixed','keep them in the working tree'],['hard','drop them, and uncommitted edits to tracked files']].map(([m, t]) =>
+      `<label class="opt" data-act="mode" data-m="${m}">${box(p.mode === m ? 'all' : 'none', '', t)}<span>--${m}</span><span class="sub">${t}</span></label>`).join('');
+  } else {
+    body = f.conflict ? verdict(false, 'src/main.rs will conflict.', 'Resolve it, or back out.') : verdict(true, 'No conflicts.', 'Tried with git merge-tree.');
+    if (p.kind === 'merge') extra += opt('noff','--no-ff','always make a merge commit') + opt('squash','--squash','fold everything into one commit');
+    if (f.aside) extra += opt('keep','Set my changes aside','stash before, restore after');
+  }
+  const files = p.kind === 'reset' || !f.files.length ? '' :
+    `<div class="sub">${f.files.length} file${f.files.length === 1 ? '' : 's'} change${f.files.length === 1 ? 's' : ''}${f.overlap.length ? `; <span style="color:var(--warn)">you have uncommitted edits in ${esc(f.overlap.join(', '))}</span>` : ''}</div>`;
+  const blocked = (f.aside && !p.keep) || (p.kind === 'merge' && !f.incoming.length);
+  return `<div class="shade" data-act="closepreview"><div class="dialog op" role="dialog" aria-label="${esc(title)}" data-act="noop"><div class="pv">
+    <div><h2>${esc(title)}</h2><div class="sub">${esc(src.s)}</div></div>${body}${list}${files}${extra ? `<div>${extra}</div>` : ''}
+    <div class="go"><button class="link" data-act="viewchanges">View changes</button><span style="flex:1"></span><button class="btn sec" data-act="closepreview">Cancel</button><button class="btn pri" id="pvgo" data-act="perform" ${blocked ? 'disabled' : ''}>${verb[p.kind]}${p.kind === 'reset' ? ' --' + p.mode : ''}</button></div></div></div></div>`;
+}
+
+function mergeView() {
+  const o = S.op;
+  if (!o) return '';
+  const pre = (mid, cls) => `<pre><span>fn main() {</span>${mid.map(t => `<span class="${cls}">${esc(t)}</span>`).join('')}<span>}</span></pre>`;
+  return `<div class="bar">${ic('alert')}<span style="color:var(--bright)">src/main.rs</span><span id="conflictstate">1 conflict, ${resolved() ? 'resolved' : 'unresolved'}</span>
+    <span class="r"><button class="btn sec" data-act="choose" data-c="ours">Accept current</button><button class="btn sec" data-act="choose" data-c="theirs">Accept incoming</button><button class="btn sec" data-act="choose" data-c="both">Accept both</button><button class="btn" data-act="choose" data-c="">${ic('undo','s')}Start over</button></span></div>
+    <div class="three">
+      <div><div class="cap">Current<span style="color:var(--dim)">${esc(here())}</span></div>${pre(SIDES.ours, 'o')}</div>
+      <div><div class="cap">Result<span style="color:var(--dim)">editable</span></div><textarea id="result" spellcheck="false" aria-label="Merged result">${esc(o.result)}</textarea></div>
+      <div><div class="cap">Incoming<span style="color:var(--dim)">${esc(o.source)}</span></div>${pre(SIDES.theirs, 'x')}</div>
+    </div>`;
+}
+
+function upper() {
+  /* A commit, a comparison or a stashed file: one tab, whatever was asked for last. */
+  const look = UI.look === 'commit' && S.commits[UI.commitId] ? [true, commitView, 'history', 'Commit ' + UI.commitId.slice(0, 7)]
+    : UI.look === 'compare' && UI.cmp ? [true, compareView, 'swap', UI.cmp.only ? `Only in ${cmpName(UI.cmp.b)}` : `${cmpName(UI.cmp.a)} vs ${cmpName(UI.cmp.b)}`]
+    : UI.look === 'stash' && S.stashes[UI.stashLook?.i] ? [true, stashView, 'box', 'Stash: ' + UI.stashLook.path.split('/').pop()] : [false];
+  const views = {
+    diff:[true, diffView, 'diff', `Changes (${S.repo})`],
+    file:[UI.open, editorView, 'code', (UI.open || '').split('/').pop()],
+    look,
+    merge:[S.op, mergeView, 'alert', 'Resolve: main.rs']
+  };
+  if (!views[UI.view]?.[0]) UI.view = 'diff';
+  const tabs = Object.entries(views).filter(([, v]) => v[0]).map(([key, [, , icon, name]]) =>
+    `<button class="tab ${UI.view === key ? 'on' : ''}" data-act="view" data-v="${key}">${ic(icon,'s')}${esc(name)}${key !== 'diff' && key !== 'merge' ? `<span class="tx" role="button" aria-label="Close ${esc(name)}" data-act="closetab" data-v="${key}">${ic('x','s')}</span>` : ''}</button>`).join('');
+  return `<div class="upper"><div class="tabs">${tabs}</div>${views[UI.view][1]()}</div>`;
+}
+
+function rightPanel() {
+  const c = counts(S.branch), u = up(), taken = picked();
+  const repos = repoNames().length;
+  let h = `<div class="to">${repos > 1 ? `<button class="repo" data-act="repomenu">${ic('folder','s')}${esc(S.repo)}${ic('chev','s')}<span class="c">${repos} repositories</span></button>` : ''}
+    <div class="l">${ic('branch','s')}<span>${S.op ? `${verb[S.op.kind]} in progress` : S.detached ? 'Commit to detached HEAD' : 'Commit to ' + esc(S.branch)}</span></div>
+    <div class="u">${u ? `<span>${esc(u)}</span><span>${c.ahead} to push</span><span ${c.behind ? 'style="color:var(--warn)"' : ''}>${c.behind} to pull</span>` : S.detached ? `<span>at ${S.detached.slice(0, 7)}</span>` : '<span>Not published yet</span>'}</div></div>`;
+  if (S.detached) h += `<div class="note">Commits made here belong to no branch. <span class="link" data-act="newfrom" data-id="${S.detached}">Create a branch</span></div>`;
+  if (S.op) {
+    const done = resolved();
+    return h + `<div class="scroll"><div class="gh">Conflicts</div><div class="frow on" data-act="view" data-v="merge">${ic('code','s')}<span class="n ${done ? 'cA' : 'cC'}">main.rs</span><span class="d">src</span><span class="e ${done ? 'cA' : 'cC'}">${done ? ic('check','s') : 'U'}</span></div>
+      ${S.op.parked ? `<div class="note" style="border:0">${S.op.parked.length} changed files are set aside and come back when this ends.</div>` : ''}</div>
+      <div class="composer"><div class="row"><button class="btn pri" style="flex:1;justify-content:center" data-act="continue" ${done ? '' : 'disabled'}>Continue ${verb[S.op.kind].toLowerCase()}</button><button class="btn sec" data-act="abort">Abort</button></div></div>`;
+  }
+  if (S.files.some(f => f.cli && fileState(f) === 'part'))
+    h += `<div class="note">Ticks match what is already staged. <span class="link" data-act="tickall">Tick everything</span></div>`;
+  const total = S.files.length, on = taken.length;
+  h += `<div class="scroll" data-keep="right"><div class="gh">Changes ${total}${total ? box(S.files.every(f => fileState(f) === 'all') ? 'all' : on ? 'part' : 'none', 'data-act="all"', 'Include everything') : ''}</div>`;
+  S.files.forEach((f, i) => {
+    const parts = f.path.split('/'), name = parts.pop(), st = fileState(f), ch = changed(f);
+    const dir = f.from ? `was ${f.from.split('/').pop()}` : parts.join('/');
+    h += `<div class="frow ${UI.file === f.path ? 'on' : ''}" data-act="reveal" data-menu="file" data-i="${i}" title="${esc(f.path)}">${ic(f.path.endsWith('.rs') ? 'code' : 'file','s')}
+      <span class="n c${f.st}" ${f.st === 'D' ? 'style="text-decoration:line-through"' : ''}>${esc(name)}</span><span class="d">${esc(dir)}</span>
+      <span class="e">${st === 'part' ? `<span style="color:var(--dim)">${ch.filter(l => l.on).length}/${ch.length}</span>` : ''}<span class="hov"><button title="Discard changes" data-act="askdiscard" data-i="${i}">${ic('undo','s')}</button></span><span class="c${f.st}">${f.st}</span>${box(st, `data-act="file" data-i="${i}"`, 'Include in commit')}</span></div>`;
+  });
+  if (!total) h += `<div class="note" style="border:0">Working tree clean.</div>`;
+  h += `</div>`;
+  const ready = S.amend || (on && S.msg.trim());
+  const lines = S.files.flatMap(changed).filter(l => l.on).length;
+  h += `<div class="composer"><textarea id="msg" placeholder="${S.amend ? 'Amend message (empty keeps it)' : 'Write a commit message…'}">${esc(S.msg)}</textarea>
+    <div class="row"><span class="sum">${on} file${on === 1 ? '' : 's'}, ${lines} line${lines === 1 ? '' : 's'}</span>
+    <button class="btn" data-act="msgmenu" aria-label="Recent messages and template" title="Recent messages and template">${ic('history','s')}</button>
+    <span class="split"><button class="btn pri" id="commitbtn" data-act="commit" ${ready ? '' : 'disabled'} title="Ctrl+Enter">${S.amend ? 'Amend' : 'Commit'}</button><button class="btn sec" data-act="commitmenu" aria-label="Commit options">${ic('chev','s')}</button></span></div></div>`;
+  return h;
+}
+
+/* ---------- history ---------- */
+const colors = ['#818cf8','#34d399','#fbbf24','#f472b6','#38bdf8','#fb923c'];
+function scopeIds() {
+  let ids;
+  if (UI.scope === 'all') ids = new Set([...Object.values(S.locals), ...Object.values(S.remotes)].flatMap(x => [...reach(x)]));
+  else if (UI.scope === 'file') ids = new Set([...reach(head())].filter(id => S.commits[id].files.some(f => f[1] === UI.file)));
+  else if (UI.scope === 'branch') ids = new Set([...reach(head()), ...reach(S.remotes[up()])]);
+  else ids = reach(sourceId(UI.scope));
+  const q = UI.filter.toLowerCase();
+  const text = c => UI.by === 'content' ? Object.values(c.diff).flat().filter(l => l[0] !== ' ').map(l => l.slice(1)).join('\n') : c.s + c.who + c.id;
+  return [...ids].filter(id => !q || text(S.commits[id]).toLowerCase().includes(q))
+    .sort((a, b) => S.commits[b].t - S.commits[a].t);
+}
+function graph(ids) {
+  const lanes = [], rows = [], shown = new Set(ids), x = i => 10 + i * 12;
+  const free = () => { const i = lanes.indexOf(null); return i < 0 ? lanes.length : i; };
+  const flat = !!UI.filter || UI.scope === 'file';
+  let widest = 1;
+  for (const id of ids) {
+    if (flat) { rows.push([`<circle cx="10" cy="11" r="3" fill="${colors[0]}"/>`, id]); continue; }
+    let i = lanes.indexOf(id);
+    const fresh = i < 0;
+    if (fresh) i = free();
+    let d = '';
+    const curve = (a, ay, b, by, n) => `<path d="M${a} ${ay}C${a} ${(ay + by) / 2} ${b} ${(ay + by) / 2} ${b} ${by}" fill="none" stroke="${colors[n % 6]}" stroke-width="1.5"/>`;
+    lanes.forEach((w, j) => { if (!w) return; if (w === id) d += curve(x(j), 0, x(i), 11, j); else d += curve(x(j), 0, x(j), 22, j); });
+    lanes.forEach((w, j) => { if (w === id) lanes[j] = null; });
+    const ps = S.commits[id].p.filter(p => shown.has(p));
+    ps.forEach((p, k) => {
+      let j = k === 0 ? i : lanes.indexOf(p);
+      if (j < 0) j = free();
+      lanes[j] = p;
+      d += curve(x(i), 11, x(j), 22, j);
+    });
+    widest = Math.max(widest, lanes.length, i + 1);
+    d += `<circle cx="${x(i)}" cy="11" r="3.4" fill="${colors[i % 6]}"/>`;
+    rows.push([d, id]);
+    while (lanes.length && !lanes[lanes.length - 1]) lanes.pop();
+  }
+  return {rows, width:flat ? 22 : 12 + widest * 12};
+}
+function refsOf(id) {
+  let h = S.detached === id ? '<span class="ref head">HEAD</span>' : '';
+  for (const [n, v] of Object.entries(S.locals)) if (v === id) h += `<span class="ref ${n === S.branch ? 'head' : ''}">${ic('branch','s')}${esc(n)}</span>`;
+  for (const [n, v] of Object.entries(S.remotes)) if (v === id) h += `<span class="ref rm">${ic('cloud','s')}${esc(n)}</span>`;
+  for (const [n, v] of Object.entries(S.tags)) if (v === id) h += `<span class="ref tg">${ic('tag','s')}${esc(n)}</span>`;
+  return h;
+}
+function commitList() {
+  if (UI.todo) return todoList();
+  const ids = scopeIds(), g = graph(ids);
+  const u = up(), incoming = new Set(u ? minus(S.remotes[u], head()) : []), outgoing = new Set(u ? minus(head(), S.remotes[u]) : []);
+  if (!ids.length) return `<div style="padding:10px">No commits match.</div>`;
+  return g.rows.map(([d, id]) => {
+    const c = S.commits[id], inc = incoming.has(id), out = outgoing.has(id);
+    return `<div class="crow ${UI.sel === id ? 'on' : ''} ${inc ? 'inc' : ''}" data-act="sel" data-id="${id}" data-menu="commit">
+      <svg class="g" width="${g.width}" height="22">${d}</svg><span class="m">${esc(c.s)}</span><span class="refs">${refsOf(id)}</span>
+      <span class="dir ${inc ? 'in' : out ? 'out' : ''}">${inc ? ic('down','s') + 'incoming' : out ? ic('up','s') + 'outgoing' : ''}</span>
+      <span class="who">${c.who}</span><span class="when">${c.when}</span></div>`;
+  }).join('');
+}
+function navList() {
+  const row = (attr, icon, name, extra = '', on = false) => `<button class="nrow ${on ? 'on' : ''}" ${attr}>${ic(icon,'s')}<span class="n">${esc(name)}</span><span class="e">${extra}</span></button>`;
+  if (UI.nav === 'branches') {
+    const b = Object.keys(S.locals).map(n => { const c = counts(n);
+      return row(`data-act="scope" data-s="${esc(n)}" data-menu="branch" data-name="${esc(n)}"`, 'branch', n,
+        (S.worktree[n] ? ic('folder','s') : '') + (c && c.ahead ? ic('up','s') + c.ahead : '') + (c && c.behind ? ic('down','s') + c.behind : ''), UI.scope === n); }).join('');
+    const r = Object.keys(S.remotes).map(n => row(`data-act="scope" data-s="${esc(n)}" data-menu="remote" data-name="${esc(n)}"`, 'cloud', n, '', UI.scope === n)).join('');
+    return `<div class="nh">Local</div>${b}<div class="nh">Remote</div>${r}`;
+  }
+  if (UI.nav === 'tags') return `<div class="nh">Tags</div>` + (Object.entries(S.tags).map(([n, id]) => row(`data-act="tagmenu" data-menu="tag" data-name="${esc(n)}"`, 'tag', n, S.pushedTags.includes(n) ? 'pushed' : 'local')).join('') || '<div class="nrow">No tags</div>');
+  if (UI.nav === 'stashes') return `<div class="nh">Stashes</div>` + (S.stashes.map((s, i) => row(`data-act="openstash" data-menu="stash" data-i="${i}"`, 'box', s.name, s.files.length, UI.stash === i)).join('') || '<div class="nrow">No stashes</div>');
+  return `<div class="nh">What you did</div>` + (UI.ops.map((e, i) => `<div class="nrow" title="${esc(e.label)}">${ic('history','s')}<span class="n">${esc(e.label)}</span><span class="e">${e.local ? `<button class="link" data-act="undo" data-i="${i}">undo</button>` : 'remote'}</span></div>`).join('') || '<div class="nrow" style="color:var(--faint)">Nothing yet</div>');
+}
+/* A stash reads like a commit: its files and what you can do with it, beside the list. */
+function stashDetail() {
+  const s = S.stashes[UI.stash];
+  const b = (k, t) => `<button class="link" data-act="stashdo" data-k="${k}">${t}</button>`;
+  return `<div class="scroll" style="padding-top:5px">${s.files.map(f => { const parts = f.path.split('/'), name = parts.pop();
+    return `<div class="frow" data-act="stashfile" data-path="${esc(f.path)}">${ic('code','s')}<span class="n c${f.st}">${esc(name)}</span><span class="d">${esc(parts.join('/'))}</span><span class="e c${f.st}">${f.st}</span></div>`; }).join('')}</div>
+    <div class="dt"><div class="s">${esc(s.name)}</div><div style="color:var(--faint)">stash from ${esc(s.branch)}</div><div class="acts">${b('apply','Apply')}${b('pop','Pop')}${b('drop','Drop…')}</div></div>`;
+}
+function detail() {
+  if (S.stashes[UI.stash]) return stashDetail();
+  const c = S.commits[UI.sel] || S.commits[head()], id = c.id, inHead = reach(head()).has(id);
+  const act = (a, t) => `<button class="link" data-act="${a}" data-id="${id}">${t}</button>`;
+  return `<div class="scroll" style="padding-top:5px">${c.files.map(([st, p]) => `<div class="frow" data-act="opencommit" data-id="${id}">${ic('code','s')}<span class="n c${st}">${esc(p.split('/').pop())}</span><span class="d">${esc(p.split('/').slice(0, -1).join('/'))}</span><span class="e c${st}">${st}</span></div>`).join('') || '<div class="frow">Merge commit</div>'}</div>
+    <div class="dt"><div class="s">${esc(c.s)}</div><div style="color:var(--faint)">${id.slice(0, 7)} by ${c.who}, ${c.when === 'now' ? 'just now' : c.when + ' ago'}</div>
+    <div class="acts">${act('opencommit','Open changes')}${act('newfrom','Branch from here')}${inHead ? act('revert','Revert') : act('cherry','Cherry-pick')}${act('morecommit','More…')}</div></div>`;
+}
+function panel() {
+  const tab = (k, n) => `<button class="btn ${UI.panel === k ? 'on' : ''}" data-act="panel" data-p="${k}">${n}</button>`;
+  let body, tools = '', sides = '';
+  if (UI.panel === 'commits') {
+    const side = (act, icon, on, name) => `<button class="btn ${on ? 'on' : ''}" data-act="${act}" title="${name}" aria-label="${name}" aria-pressed="${on}">${ic(icon,'s')}</button>`;
+    sides = `<span class="pside">${side('sideleft', 'sideleft', !UI.navOff, 'Branches, tags and stashes')}${side('sideright', 'sideright', UI.showDetail !== false, 'Commit details')}</span>`;
+    const scope = (k, n, title) => `<button class="btn ${UI.scope === k ? 'on' : ''}" data-act="scope" data-s="${k}" title="${esc(title)}">${n}</button>`;
+    const named = !['branch','all','file'].includes(UI.scope);
+    tools = UI.todo ? todoBar() : `<div class="ltools">${scope('branch','Branch','This branch and what it tracks')}${scope('all','All','All branches')}${scope('file','File','Commits that touched ' + UI.file)}
+      ${named ? `<button class="btn on" data-act="scope" data-s="branch" title="Back to this branch">${esc(UI.scope)} ${ic('x','s')}</button>` : ''}
+      <span class="field">${ic('search','s')}<input id="filter" placeholder="${UI.by === 'content' ? 'Text a commit added or removed' : 'Message, author or hash'}" value="${esc(UI.filter)}"></span>
+      <button class="btn ${UI.by === 'content' ? 'on' : ''}" data-act="by" title="Search the changes themselves (git log -S)">Content</button>
+      <span style="color:var(--dim);padding-left:6px">${scopeIds().length} commits</span></div>`;
+    const rail = (k, icon, n) => `<button class="${UI.nav === k ? 'on' : ''}" title="${n}" aria-label="${n}" data-act="nav" data-n="${k}">${ic(icon)}</button>`;
+    const nav = UI.navOff ? '' : `<div class="nav"><div class="rail">${rail('branches','branch','Branches')}${rail('tags','tag','Tags')}${rail('stashes','box','Stashes')}${rail('ops','history','Operations')}</div><div class="nlist" data-keep="nav">${navList()}</div></div>`;
+    const aside = UI.showDetail === false ? '' : `<div class="detail ${UI.showDetail ? 'keep' : ''}">${detail()}</div>`;
+    body = `<div class="git">${nav}<div class="log"><div class="scroll" data-keep="log">${commitList()}</div></div>${aside}</div>`;
+  } else if (UI.panel === 'output') {
+    body = `<div class="out" data-keep="out"><div class="w">Every button says which Git command it ran.</div>${UI.log.map(l => `<div class="${l.startsWith('#') ? 'w' : 'c'}">${l.startsWith('#') ? '' : '<span class="w">$ </span>'}${esc(l)}</div>`).join('')}</div>`;
+  } else body = `<div class="out" style="color:var(--faint)">${UI.panel === 'terminal' ? 'PS D:\\demo>' : 'No problems in this workspace.'}</div>`;
+  return `<div class="panel" style="height:${UI.panelH}px"><div class="grab" data-resize title="Drag to resize"></div><div class="ptabs">${tab('terminal','Terminal')}${tab('commits','Commits')}${tab('output','Output')}${tab('problems','Problems')}${tools}${sides}</div>${body}</div>`;
+}
+
+/* ---------- branch hub ---------- */
+function hubList() {
+  const q = UI.q.trim(), match = n => n.toLowerCase().includes(q.toLowerCase());
+  let h = '';
+  if (q && !S.locals[q]) {
+    const name = q.replace(/\s+/g, '-');
+    h += `<div class="brow" data-act="create">${ic('plus','s')}<span class="n">Create <b style="color:var(--bright)">${esc(name)}</b> from ${esc(S.branch)}</span><span class="e">Enter</span></div>
+      <div class="brow" data-act="createwt">${ic('folder','s')}<span class="n">Create it in a new worktree</span></div>`;
+  }
+  const row = (n, remote) => {
+    const id = remote ? S.remotes[n] : S.locals[n], c = !remote && counts(n), cur = !remote && n === S.branch && !S.detached;
+    const merged = !remote && !cur && reach(head()).has(id);
+    return `<div class="brow" data-act="${remote ? 'switchremote' : 'switch'}" data-name="${esc(n)}" data-menu="${remote ? 'remote' : 'branch'}">
+      ${ic(cur ? 'check' : remote ? 'cloud' : 'branch','s')}<span class="n">${esc(n)}</span>${merged ? '<span class="sub">merged</span>' : ''}${S.worktree[n] && !remote ? `<span class="sub">${ic('folder','s')} ${esc(S.worktree[n])}</span>` : ''}
+      <span class="e">${c && c.ahead ? `<span>${ic('up','s')}${c.ahead}</span>` : ''}${c && c.behind ? `<span style="color:var(--warn)">${ic('down','s')}${c.behind}</span>` : ''}<span>${S.commits[id].when}</span>
+      <span class="more" role="button" aria-label="Actions for ${esc(n)}" data-act="more" data-kind="${remote ? 'remote' : 'branch'}" data-name="${esc(n)}">${ic('more','s')}</span></span></div>`;
+  };
+  const byTime = m => (a, b) => S.commits[m[b]].t - S.commits[m[a]].t;
+  const locals = Object.keys(S.locals).filter(match).sort((a, b) => (b === S.branch) - (a === S.branch) || byTime(S.locals)(a, b));
+  const remotes = Object.keys(S.remotes).filter(match).sort(byTime(S.remotes));
+  if (locals.length) h += `<div class="nh">Local</div>` + locals.map(n => row(n, false)).join('');
+  if (remotes.length) h += `<div class="nh">Remote</div>` + remotes.map(n => row(n, true)).join('');
+  if (!q) h += `<div class="nh">Remotes</div>` + Object.entries(S.remoteList).map(([n, r]) => `<div class="brow" data-act="remotemore" data-menu="remotecfg" data-name="${esc(n)}">${ic('gear','s')}<span class="n">${esc(n)}</span><span class="url">${esc(r.url)}</span>
+    <span class="e"><span class="more" role="button" aria-label="Actions for ${esc(n)}">${ic('more','s')}</span></span></div>`).join('') + `<div class="brow" data-act="radd">${ic('plus','s')}<span class="n">Add remote…</span></div>`;
+  return h;
+}
+function hub() {
+  const c = S.detached ? null : counts(S.branch), u = up();
+  return `<div class="pop hub" id="hub"><div class="cur"><div class="l">${ic('branch')}${S.detached ? `Detached at ${S.detached.slice(0, 7)}<button class="link" data-act="switch" data-name="${esc(S.branch)}">Back to ${esc(S.branch)}</button>` : `${esc(S.branch)}<span>${u ? 'tracks ' + esc(u) : 'not published'}</span>`}</div>
+    <div class="sync"><button class="btn" data-act="fetch">${ic('sync','s')}Fetch</button>
+      <span class="split"><button class="btn" data-act="pull" ${u && c.behind ? '' : 'disabled'}>${ic('down','s')}Pull ${c && c.behind ? c.behind : ''}</button><button class="btn" data-act="pullmenu" aria-label="Pull options">${ic('chev','s')}</button></span>
+      <span class="split"><button class="btn" data-act="push" ${!S.detached && (!u || c.ahead) ? '' : 'disabled'}>${ic('up','s')}${u ? 'Push ' + (c.ahead || '') : 'Publish'}</button><button class="btn" data-act="pushmenu" aria-label="Push options">${ic('chev','s')}</button></span>
+    </div></div>
+    <div class="q"><span class="field">${ic('search','s')}<input id="hubq" placeholder="Find a branch, or type a new name" value="${esc(UI.q)}"></span></div>
+    <div class="list" id="hublist">${hubList()}</div></div>`;
+}
+
+/* ---------- menus and dialogs ---------- */
+let menuItems = [];
+function openMenu(el, items, at) {
+  const w = win.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const x = at ? at.x - w.left : r.left - w.left, y = at ? at.y - w.top : r.bottom - w.top + 2;
+  UI.menu = {x, y, anchor:r.top - w.top};
+  menuItems = items;
+}
+function menu() {
+  return `<div class="pop menu" id="menu" style="left:${UI.menu.x}px;top:${UI.menu.y}px">${menuItems.map((m, i) =>
+    m === '-' ? '<hr>' : `<button data-act="menuitem" data-i="${i}" ${m[2] ? 'disabled' : ''}>${m[3] ? ic('check','s') : ''}${esc(m[0])}</button>`).join('')}</div>`;
+}
+function branchMenu(name, remote) {
+  const cur = !remote && name === S.branch && !S.detached, wt = !remote && S.worktree[name];
+  const same = reach(head()).has(sourceId(name));
+  const items = [
+    [wt ? 'Open worktree' : 'Switch to it', () => wt ? openWorktree(name) : switchTo(name, remote), cur],
+    ['New branch from here…', () => askName(sourceId(name))],
+    '-',
+    [`Merge into ${here()}…`, () => openPreview('merge', name), cur || same],
+    [`Rebase ${here()} onto this…`, () => openPreview('rebase', name), cur || same],
+    [cur ? 'Compare with working tree' : `Compare with ${here()}`, () => openCompare(cur ? name : here(), cur ? 'WORKTREE' : name)],
+    ['Show its history', () => { UI.scope = name; UI.panel = 'commits'; UI.hub = false; }],
+    '-'
+  ];
+  if (!remote) items.push(
+    ['Rename…', () => askRename(name)],
+    [wt ? 'Remove worktree…' : 'New worktree…', () => wt ? askRemoveWorktree(name) : addWorktree(name), cur],
+    ['Delete…', () => askDelete(name), cur || !!wt]);
+  else items.push(['Delete on the remote…', () => askDeleteRemote(name), name === up()]);
+  return items;
+}
+function commitCtx(id) {
+  const inHead = reach(head()).has(id);
+  return [
+    ['Open commit changes', () => openCommit(id)],
+    ['Compare with working tree', () => openCompare(id.slice(0, 7), 'WORKTREE')],
+    '-',
+    ['Check out this commit', () => checkoutCommit(id), id === S.detached],
+    ['Branch from here…', () => askName(id)],
+    ['Tag this commit…', () => askTag(id)],
+    '-',
+    ['Cherry-pick…', () => openPreview('cherry', id), inHead],
+    ['Revert', () => revert(id), !inHead],
+    [`Reset ${here()} to here…`, () => openPreview('reset', id), !inHead || id === head()],
+    ['Interactive rebase from here…', () => openTodo(id), !chain(id)],
+    '-',
+    ['Copy hash', () => copy(id)],
+    ['Copy commit link', () => copyText(`https://github.com/demo/${S.repo}/commit/${id}`)]
+  ];
+}
+function revert(id) {
+  const c = S.commits[id];
+  run(`Reverted ${id.slice(0, 7)}`, [`git revert ${id.slice(0, 7)}`], () => {
+    setHead(makeCommit(`Revert "${c.s}"`, [head()], c.files.map(([, p]) => ['M', p]), 'Demo Dev', flip(c.diff))); UI.sel = head();
+  }, {title:'Reverted'});
+}
+function copy(id) { navigator.clipboard?.writeText(id).catch(() => {}); UI.notice = {title:'Copied', text:id.slice(0, 7)}; }
+function openWorktree(n) { UI.hub = false; UI.notice = {title:'Worktree added', text:`${S.worktree[n]} is now a folder of this workspace.`}; }
+function addWorktree(n) {
+  const path = '../demo-' + n.split('/').pop();
+  run(`Added a worktree for ${n}`, [`git worktree add ${path} ${n}`], () => { S.worktree[n] = path; }, {title:'Worktree added'});
+}
+const dialog = d => { UI.dialog = d; UI.menu = null; };
+function askName(at) { dialog({title:'New branch', text:`Starts at ${at.slice(0, 7)}, “${S.commits[at].s}”.`, input:'', ok:'Create and switch', go:v => createBranch(v, at)}); }
+function askTag(at) { dialog({title:'New tag', text:`On ${at.slice(0, 7)}.`, input:'', ok:'Create', go:v => { v = v.trim(); if (v) run(`Tagged ${at.slice(0, 7)} as ${v}`, [`git tag ${v} ${at.slice(0, 7)}`], () => S.tags[v] = at, {title:'Tagged'}); }}); }
+function askRename(n) { dialog({title:'Rename ' + n, text:'The upstream name stays as it is.', input:n, ok:'Rename', go:v => { v = v.trim(); if (!v || S.locals[v]) return;
+  run(`Renamed ${n} to ${v}`, [`git branch -m ${n} ${v}`], () => { for (const m of [S.locals, S.upstream, S.worktree]) if (n in m) { m[v] = m[n]; delete m[n]; } if (S.branch === n) S.branch = v; if (UI.scope === n) UI.scope = 'branch'; }, {title:'Renamed'}); }}); }
+function askDelete(n) {
+  const only = minus(S.locals[n], head()).length, kept = Object.values(S.remotes).some(r => reach(r).has(S.locals[n]));
+  dialog({title:`Delete ${n}?`, text:only && !kept ? `${only} commit is only on this branch. You can undo this from the notification.` : 'Its commits are also kept elsewhere.',
+    ok:'Delete', go:() => run(`Deleted ${n}`, [`git branch ${only && !kept ? '-D' : '-d'} ${n}`], () => { delete S.locals[n]; delete S.upstream[n]; if (UI.scope === n) UI.scope = 'branch'; }, {title:'Deleted'})});
+}
+function askDeleteRemote(n) { dialog({title:`Delete ${n}?`, text:'This removes the branch for everyone. It cannot be undone from here.', ok:'Delete on remote', go:() => run(`Deleted ${n}`, [`git push ${n.slice(0, n.indexOf('/'))} --delete ${n.slice(n.indexOf('/') + 1)}`], () => delete S.remotes[n], {local:false, title:'Deleted'})}); }
+function askRemoveWorktree(n) { dialog({title:'Remove worktree?', text:`${S.worktree[n]} is deleted. Git refuses if it holds uncommitted changes.`, ok:'Remove', go:() => run(`Removed the worktree of ${n}`, [`git worktree remove ${S.worktree[n]}`], () => delete S.worktree[n], {title:'Removed'})}); }
+function askDiscard(i) {
+  const f = S.files[i];
+  dialog({title:f.st === 'U' ? `Delete ${f.path}?` : `Discard changes to ${f.path}?`, text:'A copy is kept so this can be undone.', ok:'Discard',
+    go:() => run(`Discarded ${f.path}`, [f.st === 'U' ? `git clean -f ${f.path}` : `git restore --staged --worktree ${f.path}`], () => S.files.splice(i, 1), {title:'Discarded'})});
+}
+function askForce() { dialog({title:'Force push with lease?', text:`${up()} loses the commit you do not have. The push is refused if the remote has moved since your last fetch.`, ok:'Force push', go:() => doPush(true)}); }
+function stashNow(all) {
+  if (!S.files.length) return;
+  run(all ? 'Stashed all changes' : 'Stashed the ticked changes', [all ? 'git stash push -u' : 'git stash push  # only the ticked lines'], () => {
+    const files = all ? S.files.splice(0) : takePicked();
+    S.stashes.unshift({name:S.msg.trim() || 'wip on ' + S.branch, branch:S.branch, files:clone(files)});
+    S.msg = '';
+  }, {title:'Stashed'});
+}
+function popStash(i, keep) {
+  const s = S.stashes[i], clash = s.files.find(f => S.files.some(w => w.path === f.path));
+  if (clash) { UI.notice = {title:'Not restored', bad:true, text:`${clash.path} already has changes. Commit or stash them first.`}; return; }
+  run(`${keep ? 'Applied' : 'Popped'} “${s.name}”`, [`git stash ${keep ? 'apply' : 'pop'} stash@{${i}}`], () => {
+    for (const f of clone(s.files)) if (!S.files.some(w => w.path === f.path)) S.files.push(f);
+    if (!keep) { S.stashes.splice(i, 1); forgetStash(); }
+  }, {title:'Restored'});
+}
+function dialogView() {
+  const d = UI.dialog;
+  return `<div class="shade" data-act="closedialog"><div class="dialog" role="dialog" aria-label="${esc(d.title)}" data-act="noop"><h3>${esc(d.title)}</h3><div>${esc(d.text)}</div>
+    ${d.input !== undefined ? `<span class="field"><input id="dlg" placeholder="${esc(d.ph || '')}" value="${esc(d.input)}"></span>` : ''}
+    ${d.input2 !== undefined ? `<span class="field"><input id="dlg2" placeholder="${esc(d.ph2 || '')}" value="${esc(d.input2)}"></span>` : ''}
+    <div class="acts"><button class="btn sec" data-act="canceldialog">Cancel</button><button class="btn pri" data-act="okdialog">${esc(d.ok)}</button></div></div></div>`;
+}
+
+function statusBar() {
+  const c = S.detached ? null : counts(S.branch);
+  return `<div class="status"><button aria-label="Manage">${ic('gear','s')}</button>
+    <button id="branchbtn" class="${UI.hub ? 'on' : ''}" data-act="hub" style="color:${S.files.length || S.op ? 'var(--warn)' : ''}">${ic('branch','s')}${S.detached ? 'HEAD ' + S.detached.slice(0, 7) : esc(S.branch)}${S.files.length ? '*' : ''}${S.op ? ' ' + S.op.kind.toUpperCase() : ''}</button>
+    ${c && c.behind ? `<button data-act="pulldefault" title="Pull ${c.behind} commit" style="color:var(--accent)">${ic('down','s')}${c.behind}</button>` : ''}
+    ${c && c.ahead ? `<button data-act="push" title="Push ${c.ahead} commits" style="color:var(--accent)">${ic('up','s')}${c.ahead}</button>` : ''}
+    ${!c && !S.detached ? `<button data-act="push" title="Publish branch" style="color:var(--accent)">${ic('cloud','s')}</button>` : ''}
+    <span style="display:flex;gap:10px;margin-left:8px;color:var(--faint)"><span style="display:flex;gap:4px">${ic('err','s')}0</span><span style="display:flex;gap:4px">${ic('alert','s')}0</span></span>
+    <span class="r"><span>Spaces: 2</span><span>UTF-8</span>${ic('bell','s')}</span></div>`;
+}
+function notice() {
+  const n = UI.notice;
+  if (!n) return '';
+  return `<div class="notice">${ic(n.bad ? 'alert' : 'ok','s')}<span class="t">${esc(n.title)}</span><span class="m">${esc(n.text)}</span>
+    ${(n.more || []).map(([t, a]) => `<button class="link" data-act="follow" data-a="${esc(a)}">${esc(t)}</button>`).join('')}
+    ${n.undo && UI.ops.includes(n.undo) ? `<button class="link" data-act="undolast">${ic('undo','s')}Undo</button>` : ''}
+    <button class="link" data-act="panel" data-p="output">Show command</button><button data-act="dismiss" aria-label="Dismiss">${ic('x','s')}</button></div>`;
+}
+
+function render() {
+  const keep = {}, focus = document.activeElement?.id, caret = document.activeElement?.selectionStart;
+  win.querySelectorAll('[data-keep]').forEach(e => keep[e.dataset.keep] = e.scrollTop);
+  win.innerHTML = `<div class="tb"><button class="proj" data-act="projectmenu"><span class="tile">${esc(S.repo[0].toUpperCase())}</span>${esc(S.repo)} ${ic('chev','s')}</button><span class="crumb">${ic('code','s')}${esc(UI.file)}</span>
+      <span class="wc"><span>${ic('panel')}</span><span>${ic('minus','s')}</span><span>${ic('square','s')}</span><span>${ic('x','s')}</span></span></div>
+    <div class="main"><div class="left"><div class="tree">${tree()}</div><div class="sect-foot">${ic('right','s')}Search</div><div class="sect-foot">${ic('right','s')}Outline</div></div>
+      <div class="center">${upper()}${panel()}</div><div class="right">${rightPanel()}</div></div>
+    ${notice()}${statusBar()}${UI.hub ? hub() : ''}${UI.preview ? previewDialog() : ''}${UI.menu ? menu() : ''}${UI.dialog ? dialogView() : ''}`;
+  win.querySelectorAll('[data-keep]').forEach(e => { if (keep[e.dataset.keep]) e.scrollTop = keep[e.dataset.keep]; });
+  // a narrow panel hides the details by itself, and the switch has to say what is really there
+  win.querySelector('[data-act=sideright]')?.classList.toggle('on', !!win.querySelector('.detail')?.offsetWidth);
+  const m = document.getElementById('menu');
+  if (m) { // keep the menu inside the window; one with no room below opens upwards
+    if (m.offsetTop + m.offsetHeight > win.clientHeight - 4) m.style.top = Math.max(4, UI.menu.anchor - m.offsetHeight - 2) + 'px';
+    if (m.offsetLeft + m.offsetWidth > win.clientWidth - 4) m.style.left = win.clientWidth - m.offsetWidth - 6 + 'px';
+  }
+  const again = UI.dialog?.input !== undefined && focus !== 'dlg' && focus !== 'dlg2' ? 'dlg' : focus;
+  const el = again && document.getElementById(again);
+  if (el) { el.focus(); if (el.setSelectionRange) { const at = again === focus ? caret : el.value.length; el.setSelectionRange(at, at); } }
+}
+
+/* ---------- input ---------- */
+let paint = null;
+const lineAt = key => { const [f, h, l] = key.split('.').map(Number); return [S.files[f], S.files[f].hunks[h].lines[l]]; };
+
+function follow(a) {
+  const [k, v] = a.split(':');
+  UI.notice = null;
+  if (k === 'pull') doPull('rebase');
+  else if (k === 'pullstash') doPull(v, true);
+  else if (k === 'askforce') askForce();
+  else if (k === 'openwt') openWorktree(a.slice(7));
+  else if (k === 'keep') askName(v);
+}
+
+const actions = {
+  noop(){}, menuitem(d){ const m = menuItems[+d.i]; UI.menu = null; m[1](); },
+  closedialog(){ UI.dialog = null; }, canceldialog(){ UI.dialog = null; },
+  okdialog(){ const d = UI.dialog, v = document.getElementById('dlg')?.value, v2 = document.getElementById('dlg2')?.value; UI.dialog = null; d.go(v, v2); },
+  file(d){ const f = S.files[+d.i]; setFile(f, fileState(f) !== 'all'); },
+  hunk(d){ const f = S.files[+d.i], c = f.hunks[+d.h].lines.filter(l => l.k !== ' '), on = !c.every(l => l.on); c.forEach(l => l.on = on); f.cli = false; },
+  all(){ const on = !S.files.every(f => fileState(f) === 'all'); S.files.forEach(f => setFile(f, on)); },
+  tickall(){ S.files.filter(f => f.cli).forEach(f => setFile(f, true)); },
+  reveal(d){ UI.file = S.files[+d.i].path; UI.folded[UI.file] = false; UI.view = 'diff'; UI.scroll = 'f-' + d.i; },
+  askdiscard(d){ askDiscard(+d.i); },
+  view(d){ UI.view = d.v; }, closepreview(){ UI.preview = null; },
+  mode(d){ UI.preview.mode = d.m; }, opt(d){ UI.preview[d.k] = !UI.preview[d.k]; if (d.k === 'squash' && UI.preview.squash) UI.preview.noff = false; if (d.k === 'noff' && UI.preview.noff) UI.preview.squash = false; },
+  perform, continue:continueOp, abort:abortOp,
+  choose(d){ S.op.result = resultFor(d.c); },
+  commit(){ commit(false); },
+  commitmenu(d, el){ openMenu(el, [
+    ['Commit and Push', () => commit(true), !picked().length || !S.msg.trim()],
+    '-',
+    ['Amend last commit', () => S.amend = !S.amend, false, S.amend],
+    ['Sign off', () => S.signoff = !S.signoff, false, S.signoff],
+    ['Skip hooks (--no-verify)', () => S.noverify = !S.noverify, false, S.noverify],
+    '-',
+    ['Stash ticked changes', () => stashNow(false), !picked().length],
+    ['Stash everything', () => stashNow(true), !S.files.length],
+    ['Undo last commit', () => { const c = S.commits[head()]; run('Took back “' + c.s + '”, its changes are kept', ['git reset --soft HEAD~1'], () => {
+      for (const [st, p] of c.files) if (!S.files.some(f => f.path === p)) S.files.push({path:p, st:st === 'A' ? 'U' : st, hunks:[{at:1, lines:[L('+','// from the commit taken back')]}]});
+      setHead(c.p[0]); S.msg = c.s; UI.sel = head(); }, {title:'Undone'}); }, S.commits[head()].p.length !== 1]
+  ]); },
+  undolast(){ undo(UI.notice.undo); }, undo(d){ undo(UI.ops[+d.i]); },
+  dismiss(){ UI.notice = null; }, follow(d){ follow(d.a); },
+  panel(d){ UI.panel = d.p; }, nav(d){ UI.nav = d.n; if (d.n !== 'stashes') UI.stash = null; },
+  sideleft(){ UI.navOff = !UI.navOff; }, sideright(){ UI.showDetail = !win.querySelector('.detail')?.offsetWidth; },
+  scope(d){ UI.scope = d.s; },
+  sel(d){ UI.sel = d.id; UI.stash = null; },
+  newfrom(d){ askName(d.id); }, revert(d){ revert(d.id); }, cherry(d){ openPreview('cherry', d.id); }, reset(d){ openPreview('reset', d.id); }, copy(d){ copy(d.id); },
+  hub(){ UI.hub = !UI.hub; UI.q = ''; if (UI.hub) setTimeout(() => document.getElementById('hubq')?.focus()); },
+  switch(d){ UI.hub = false; if (d.name !== S.branch || S.detached) switchTo(d.name, false); },
+  switchremote(d){ UI.hub = false; switchTo(d.name, true); },
+  create(){ UI.hub = false; createBranch(UI.q, head()); }, createwt(){ UI.hub = false; createBranch(UI.q, head(), true); },
+  more(d, el){ openMenu(el, branchMenu(d.name, d.kind === 'remote')); },
+  fetch(){ UI.log.push('git fetch --all --prune'); UI.notice = {title:'Fetched', text:'origin is up to date with what you see.'}; },
+  pull(){ doPull('rebase'); }, pulldefault(){ doPull('rebase'); }, push(){ doPush(false); },
+  pullmenu(d, el){ openMenu(el, [['Pull with rebase (your git config)', () => doPull('rebase')], ['Pull with merge', () => doPull('merge')], '-', ['Show incoming commits', () => { UI.scope = 'branch'; UI.panel = 'commits'; UI.hub = false; }]]); },
+  pushmenu(d, el){ openMenu(el, [['Push tags too', () => { UI.log.push('git push --follow-tags'); UI.notice = {title:'Pushed', text:'Tags went along.'}; }], ['Force push with lease…', () => askForce(), !up()]]); }
+};
+
+win.addEventListener('mousedown', e => {
+  const line = e.target.closest('[data-line]');
+  if (!line || e.button) return;
+  e.preventDefault();
+  const [f, l] = lineAt(line.dataset.line);
+  paint = !l.on; l.on = paint; f.cli = false; UI.file = f.path;
+  render();
+});
+win.addEventListener('mouseover', e => {
+  const line = paint !== null && e.target.closest('[data-line]');
+  if (!line) return;
+  const [, l] = lineAt(line.dataset.line);
+  if (l.on !== paint) { l.on = paint; render(); }
+});
+window.addEventListener('mouseup', () => paint = null);
+
+document.addEventListener('click', e => {
+  if (!win.contains(e.target)) return;
+  const line = e.target.closest('[data-line]');
+  if (line) { // the pointer is handled on press; a click with no pointer comes from the keyboard
+    if (e.detail === 0) { const [f, l] = lineAt(line.dataset.line); l.on = !l.on; f.cli = false; render(); }
+    return;
+  }
+  const el = e.target.closest('[data-act]');
+  const inMenu = e.target.closest('#menu'), inHub = e.target.closest('#hub'), had = UI.menu;
+  let closed = false;
+  if (had && !inMenu) { UI.menu = null; closed = true; }
+  if (UI.hub && !inHub && !inMenu && !had && !e.target.closest('#branchbtn') && !UI.dialog) { UI.hub = false; closed = true; }
+  if (!el && !closed) return;
+  UI.scroll = null;
+  if (el) actions[el.dataset.act]?.(el.dataset, el);
+  render();
+  if (UI.scroll != null) { // scroll only the diff, never the window around it
+    const target = document.getElementById(UI.scroll), next = UI.scroll.startsWith('f-') ? target?.nextElementSibling : target;
+    const box = next?.closest('.scroll');
+    if (box) box.scrollTop += next.getBoundingClientRect().top - box.getBoundingClientRect().top - 40;
+    UI.scroll = null;
+  }
+});
+win.addEventListener('contextmenu', e => {
+  const t = e.target.closest('[data-menu]');
+  if (!t) return;
+  e.preventDefault();
+  const kind = t.dataset.menu;
+  if (kind === 'commit') UI.sel = t.dataset.id;
+  const items = kind === 'commit' ? commitCtx(t.dataset.id) : kind === 'file' ? fileMenu(+t.dataset.i) : kind === 'tag' ? tagMenu(t.dataset.name)
+    : kind === 'stash' ? stashItems(+t.dataset.i) : kind === 'remotecfg' ? remoteMenu(t.dataset.name) : branchMenu(t.dataset.name, kind === 'remote');
+  openMenu(t, items, {x:e.clientX, y:e.clientY});
+  render();
+});
+win.addEventListener('input', e => {
+  if (e.target.id === 'msg') {
+    S.msg = e.target.value;
+    document.getElementById('commitbtn').disabled = !(S.amend || (picked().length && S.msg.trim()));
+  } else if (e.target.id === 'filter') { UI.filter = e.target.value; render(); }
+  else if (e.target.id === 'dlg') UI.dialog.input = e.target.value;
+  else if (e.target.id === 'dlg2') UI.dialog.input2 = e.target.value;
+  else if (e.target.id === 'result') { // type into the merged result without rebuilding the view
+    S.op.result = e.target.value;
+    document.getElementById('conflictstate').textContent = `1 conflict, ${resolved() ? 'resolved' : 'unresolved'}`;
+    document.querySelector('[data-act=continue]').disabled = !resolved();
+  }
+  else if (e.target.dataset.todo) UI.todo.items[+e.target.dataset.todo].msg = e.target.value;
+  else if (e.target.id === 'hubq') { UI.q = e.target.value; document.getElementById('hublist').innerHTML = hubList(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (UI.dialog) UI.dialog = null; else if (UI.menu) UI.menu = null; else if (UI.preview) UI.preview = null; else if (UI.hub) UI.hub = false; else if (UI.todo) UI.todo = null; else return; render(); }
+  else if (e.key === 'Enter' && e.target.id === 'msg' && (e.ctrlKey || e.metaKey)) { commit(false); render(); }
+  else if (e.key === 'Enter' && e.target.id === 'hubq') { const n = UI.q.trim(); UI.hub = false; if (S.locals[n]) switchTo(n, false); else if (n) createBranch(n, head()); render(); }
+  else if (e.key === 'Enter' && (e.target.id === 'dlg' || e.target.id === 'dlg2')) { actions.okdialog(); render(); }
+  else if (e.key === 'Enter' && e.target.classList?.contains('tn') && e.target.dataset.path) { openFile(e.target.dataset.path); render(); }
+  else if ((e.key === ' ' || e.key === 'Enter') && e.target.getAttribute?.('role') === 'checkbox') { e.preventDefault(); e.target.click(); }
+});
+
+/* ---------- diffs and file contents ---------- */
+/* Net change of several diffs, oldest first: a line a later one removes is taken out of what
+   an earlier one added, and its replacement goes in the same place. */
+function joinDiffs(list) {
+  const out = {};
+  for (const d of list) for (const [path, lines] of Object.entries(d)) {
+    if (!out[path]) { out[path] = lines.slice(); continue; }
+    const net = out[path];
+    let at = net.length;
+    for (const l of lines) {
+      if (l[0] === '+') net.splice(at++, 0, l);
+      else if (l[0] === '-') {
+        const i = net.indexOf('+' + l.slice(1));
+        if (i >= 0) { net.splice(i, 1); at = i; } else { net.push(l); at = net.length; }
+      }
+    }
+  }
+  return out;
+}
+const flip = d => Object.fromEntries(Object.entries(d).map(([path, lines]) => {
+  const out = [];
+  let removed = [], added = [];
+  const done = () => { out.push(...removed, ...added); removed = []; added = []; };
+  for (const l of lines) {
+    if (l[0] === '+') removed.push('-' + l.slice(1));
+    else if (l[0] === '-') added.push('+' + l.slice(1));
+    else { done(); out.push(l); }
+  }
+  done();
+  return [path, out];
+}));
+const linesOf = f => f.hunks.flatMap(h => h.lines.map(l => l.k + l.text));
+/* The file with `present` lines of its change applied on top of HEAD. */
+function build(f, present) {
+  const base = S.content[f.from || f.path] || S.content[f.path] || [], out = [];
+  let old = 0, gone = false;
+  const push = (t, mark, h) => { out.push({t, mark:mark || (gone ? 'del' : ''), h}); gone = false; };
+  let replaced = false;
+  f.hunks.forEach((hunk, h) => {
+    while (old < hunk.at - 1 && old < base.length) push(base[old++], '', h - 1);
+    for (const l of hunk.lines) {
+      if (l.k !== '+') old++;
+      if (!present(l)) { if (l.k !== '+') gone = replaced = true; continue; }
+      if (l.k === ' ') { replaced = false; push(l.text, '', h); }
+      else { gone = false; push(l.text, l.k === '+' ? (replaced ? 'mod' : 'add') : '', h); }
+    }
+    replaced = false;
+  });
+  while (old < base.length) push(base[old++], '', f.hunks.length - 1);
+  return out;
+}
+/* A recorded diff is a flat run of lines. Cut it after each change, so that stepping
+   and the split layout work block by block as they do for the working tree. */
+function asFile(path, lines) {
+  const hunks = [];
+  let cur = null, old = 1, now = 1, touched = false;
+  for (const line of lines) {
+    const k = line[0];
+    if (!cur || (k === ' ' && touched)) { hunks.push(cur = {at:old, atNew:now, lines:[]}); touched = false; }
+    cur.lines.push({k, text:line.slice(1), on:true});
+    touched = touched || k !== ' ';
+    if (k !== '+') old++;
+    if (k !== '-') now++;
+  }
+  const tail = hunks[hunks.length - 1];
+  if (hunks.length > 1 && tail.lines.every(l => l.k === ' ')) { hunks.pop(); hunks[hunks.length - 1].lines.push(...tail.lines); }
+  return {path, hunks};
+}
+
+/* ---------- editor: change bars, peek, blame, inline conflict ---------- */
+function openFile(path, blame) { UI.open = path; UI.file = path; UI.view = 'file'; UI.peek = null; UI.line = 0; if (blame) UI.blame = true; }
+function blameOf(path, text) {
+  const ids = [...reach(head())].filter(id => S.commits[id].diff[path]).sort((a, b) => S.commits[a].t - S.commits[b].t);
+  const hit = [...ids].reverse().find(id => S.commits[id].diff[path].includes('+' + text));
+  return S.commits[hit || ids[0]] || S.commits['4a6f699'] || S.commits[head()];
+}
+function inlineConflict() {
+  let side = '';
+  return `<div class="scroll" data-keep="file" style="padding-top:4px">` + S.op.result.split('\n').map((t, n) => {
+    const marker = /^(<{7}|={7}|>{7})/.test(t);
+    let pre = '';
+    if (t.startsWith('<<<<<<<')) { side = 'o'; pre = `<div class="el acts">${[['ours','Accept current'],['theirs','Accept incoming'],['both','Accept both']].map(([c, name]) => `<button class="link" data-act="choose" data-c="${c}">${name}</button>`).join('')}<button class="link" data-act="view" data-v="merge">Open three-way view</button></div>`; }
+    const cls = marker ? 'mk' : side;
+    if (t.startsWith('=======')) side = 'x';
+    if (t.startsWith('>>>>>>>')) side = '';
+    return `${pre}<div class="el ${cls}"><i>${n + 1}</i><span class="cg"></span><span>${esc(t)}</span></div>`;
+  }).join('') + '</div>';
+}
+function editorView() {
+  const path = UI.open, f = S.files.find(x => x.path === path);
+  const tool = (act, label, on) => `<button class="btn ${on ? 'on' : ''}" data-act="${act}">${label}</button>`;
+  const bar = `<div class="bar"><span style="color:var(--bright)">${esc(path)}</span><span class="r">${tool('blame','Blame',UI.blame)}${tool('inlineblame','Inline blame',UI.inlineBlame)}${tool('filehistory','History')}${f ? tool('filediff','Changes') : ''}</span></div>`;
+  if (f && f.st === 'D') return bar + '<div class="scroll" style="padding:18px">This file is deleted in the working tree.</div>';
+  if (S.op && path === 'src/main.rs') return bar + inlineConflict();
+  const lines = f && f.hunks.length ? build(f, l => l.k !== '-') : (S.content[f?.from || path] || S.content[path] || []).map(t => ({t, mark:''}));
+  const marked = [...new Set(lines.filter(x => x.mark).map(x => x.h))];
+  const last = lines.reduce((at, x, n) => x.mark && x.h === UI.peek ? n : at, -1);
+  let previous = '';
+  const body = lines.map((x, n) => {
+    const fresh = x.mark === 'add' || x.mark === 'mod' || f?.st === 'U', c = fresh ? null : blameOf(path, x.t);
+    let col = '';
+    if (UI.blame) col = c ? `<button class="bl" data-act="blamego" data-id="${c.id}" title="${esc(c.s)}">${c.id === previous ? '' : `<span>${c.id.slice(0, 7)}</span><span>${c.who}</span><span>${c.when}</span>`}</button>` : `<span class="bl">${previous === 'new' ? '' : 'Not committed'}</span>`;
+    previous = c ? c.id : 'new';
+    const note = UI.inlineBlame && n === UI.line ? `<span class="ib">${c ? esc(`${c.who}, ${c.when}: ${c.s}`) : 'Not committed yet'}</span>` : '';
+    let row = `<div class="el ${n === UI.line ? 'cur' : ''}" data-act="caret" data-n="${n}">${col}<i>${n + 1}</i><span class="cg ${x.mark}" ${x.mark ? `data-act="peek" data-h="${x.h}" title="Show what was here" role="button" tabindex="0"` : ''}></span><span>${esc(x.t)}</span>${note}</div>`;
+    if (n === last && f?.hunks[UI.peek]) {
+      const old = f.hunks[UI.peek].lines.filter(l => l.k === '-');
+      row += `<div class="peek"><div class="ph"><span>Change ${marked.indexOf(UI.peek) + 1} of ${marked.length}</span><span class="r"><button class="link" data-act="peekdiscard">${ic('undo','s')}Discard this change</button>
+        <button class="btn" data-act="peekstep" data-d="-1" aria-label="Previous change">${ic('cup','s')}</button><button class="btn" data-act="peekstep" data-d="1" aria-label="Next change">${ic('chev','s')}</button><button class="btn" data-act="peekclose" aria-label="Close">${ic('x','s')}</button></span></div>
+        ${old.map(l => `<div class="dl d ro"><i></i><b>-</b><span class="code">${esc(l.text)}</span></div>`).join('') || '<div class="dl ro"><i></i><b></b><span class="code">These lines are new.</span></div>'}</div>`;
+    }
+    return row;
+  }).join('');
+  return bar + `<div class="scroll" data-keep="file" style="padding-top:4px">${body}</div>`;
+}
+
+/* ---------- one commit, one stash, two versions ---------- */
+/* The shared tab takes on something else: its place and folds start over. */
+function freshLook(kind) {
+  UI.look = kind; UI.view = 'look'; UI.cur.look = -1;
+  UI.folded = Object.fromEntries(Object.entries(UI.folded).filter(([path]) => !path.startsWith('look:')));
+}
+function openCommit(id) { UI.commitId = id; UI.sel = id; freshLook('commit'); }
+const backButton = () => UI.pending ? `<button class="btn sec" data-act="reopen">Back to ${verb[UI.pending.kind].toLowerCase()}</button>` : '';
+function commitView() {
+  const c = S.commits[UI.commitId];
+  const act = (a, t) => `<button class="link" data-act="${a}" data-id="${c.id}">${t}</button>`;
+  const files = c.files.map(([, p]) => asFile(p, c.diff[p] || []));
+  return `${diffBar(`<span class="t">Commit ${c.id.slice(0, 7)}</span>`, `${c.who}, ${c.when === 'now' ? 'just now' : c.when + ' ago'}`, files)}
+    <div class="chead"><span class="s">${esc(c.s)}</span><span class="r">${act('cmpwork','Compare with working tree')}${act('newfrom','Branch from here')}${act('copylink','Copy link')}${backButton()}</span></div>
+    <div class="scroll" data-keep="commit">${diffFiles(files, true) || '<div style="padding:10px">A merge with no changes of its own.</div>'}</div>`;
+}
+function stashItems(i) {
+  return [['Show files', () => { UI.stash = i; UI.nav = 'stashes'; UI.panel = 'commits'; UI.navOff = false; UI.showDetail = true; }], '-', ['Apply', () => popStash(i, true)], ['Pop', () => popStash(i, false)],
+    ['Drop…', () => dialog({title:'Drop this stash?', text:S.stashes[i].name, ok:'Drop', go:() => run('Dropped a stash', [`git stash drop stash@{${i}}`], () => { S.stashes.splice(i, 1); forgetStash(); }, {title:'Dropped'})})]];
+}
+function forgetStash() { UI.stash = null; UI.stashLook = null; if (UI.look === 'stash') UI.look = null; }
+function stashView() {
+  const s = S.stashes[UI.stashLook.i], f = s.files.find(x => x.path === UI.stashLook.path);
+  const files = [asFile(f.path, linesOf(f))];
+  return `${diffBar(`<span class="t">${esc(f.path)}</span>`, `in stash: ${esc(s.name)}`, files)}
+    <div class="scroll" data-keep="stash">${diffFiles(files, true)}</div>`;
+}
+const cmpName = x => x === 'WORKTREE' ? 'Working tree' : x;
+const cmpId = x => x === 'WORKTREE' || x === 'HEAD' ? head() : S.locals[x] || S.remotes[x] || S.tags[x] || Object.keys(S.commits).find(id => id.startsWith(x));
+function openCompare(a, b) { UI.cmp = {a, b}; UI.hub = false; freshLook('compare'); }
+function compareView() {
+  const {a, b} = UI.cmp, ia = cmpId(a), ib = cmpId(b);
+  if (!ia || !ib) return '<div class="scroll" style="padding:18px">One of these versions no longer exists.</div>';
+  const onlyA = minus(ia, ib), onlyB = minus(ib, ia);
+  const work = Object.fromEntries(S.files.map(f => [f.path, linesOf(f)]));
+  const side = (ids, x) => joinDiffs([...[...ids].reverse().map(id => S.commits[id].diff), ...(x === 'WORKTREE' ? [work] : [])]);
+  const only = UI.cmp.only; // what b brings, leaving out what a did on its own
+  const back = only ? {} : flip(side(onlyA, a)), forth = side(onlyB, b);
+  const diff = Object.fromEntries([...new Set([...Object.keys(back), ...Object.keys(forth)])]
+    .map(p => [p, [...back[p] || [], ...forth[p] || []]]).filter(([, lines]) => lines.some(l => l[0] !== ' ')));
+  const list = (name, ids) => `<div><h4>Only in ${esc(cmpName(name))}</h4>${ids.map(id => `<div class="li"><span class="h">${id.slice(0, 7)}</span><span>${esc(S.commits[id].s)}</span></div>`).join('') || '<div class="li sub">No commits</div>'}</div>`;
+  const pick = (side, x) => `<button class="btn sec" data-act="cmppick" data-side="${side}">${esc(cmpName(x))}${ic('chev','s')}</button>`;
+  const files = Object.entries(diff).map(([p, lines]) => asFile(p, lines));
+  const title = only ? `<span class="t">Only in ${esc(cmpName(b))}</span>`
+    : `${pick('a', a)}<button class="btn" data-act="cmpswap" aria-label="Swap sides" title="Swap sides">${ic('swap','s')}</button>${pick('b', b)}`;
+  const note = only ? `<span class="s">What ${esc(cmpName(b))} has and ${esc(cmpName(a))} does not</span><button class="link" data-act="cmpboth">Compare both ways</button>` : '';
+  return `${diffBar(title, `${files.length} file${files.length === 1 ? '' : 's'} differ${files.length === 1 ? 's' : ''}`, files)}
+    ${note || UI.pending ? `<div class="chead">${note}<span class="r">${backButton()}</span></div>` : ''}
+    <div class="scroll" data-keep="compare"><div class="pv">${only ? '' : list(a, onlyA)}${list(b, onlyB)}</div>${diffFiles(files, true) || '<div style="padding:10px">No differences.</div>'}</div>`;
+}
+
+/* ---------- interactive rebase ---------- */
+const TODO = ['pick', 'reword', 'squash', 'fixup', 'drop'];
+/* The straight run of commits from `id` up to HEAD, oldest first, or null across a merge. */
+function chain(id) {
+  const out = [];
+  for (let at = head(); at; at = S.commits[at].p[0]) {
+    if (S.commits[at].p.length !== 1) return null;
+    out.unshift(at);
+    if (at === id) return out;
+  }
+  return null;
+}
+function openTodo(id) {
+  const ids = chain(id);
+  if (!ids || S.op) return;
+  UI.todo = {base:S.commits[id].p[0], items:ids.map(x => ({id:x, action:'pick', msg:S.commits[x].s}))};
+  UI.panel = 'commits'; UI.filter = ''; UI.panelH = Math.max(UI.panelH, 330); UI.sel = id; UI.stash = null;
+}
+function moveTodo(from, to) {
+  const a = UI.todo.items;
+  if (to < 0 || to >= a.length || to === from) return false;
+  a.splice(to, 0, ...a.splice(from, 1));
+  return true;
+}
+function todoResult() {
+  const out = [];
+  for (const it of UI.todo.items) {
+    const c = S.commits[it.id];
+    if (it.action === 'drop') continue;
+    if (it.action === 'squash' || it.action === 'fixup') {
+      const last = out[out.length - 1];
+      if (!last) return null;
+      last.diff = joinDiffs([last.diff, c.diff]);
+      last.files = [...last.files, ...c.files.filter(([, p]) => !last.files.some(x => x[1] === p))];
+      if (it.action === 'squash') last.s += '; ' + c.s;
+    } else out.push({s:it.action === 'reword' && it.msg.trim() || c.s, who:c.who, files:c.files, diff:c.diff});
+  }
+  return out;
+}
+/* The rebase is edited in the commit list itself, newest on top like the rest of the history. */
+function todoBar() {
+  const t = UI.todo, out = todoResult();
+  return `<div class="ltools"><span style="color:var(--bright);padding-left:4px">Rebasing onto ${t.base.slice(0, 7)}</span>
+    <span style="color:var(--dim);padding-left:8px">${out ? `${t.items.length} commits become ${out.length}` : ''}</span><span style="flex:1"></span>
+    <button class="btn sec" data-act="todocancel">Cancel</button><button class="btn pri" data-act="todorun" ${out ? '' : 'disabled'}>Start rebase</button></div>`;
+}
+function todoList() {
+  const t = UI.todo, pushed = t.items.some(it => Object.values(S.remotes).some(r => reach(r).has(it.id)));
+  const notes = [!todoResult() && 'The oldest commit kept has nothing below it to fold into.', pushed && 'Some are already on the remote: pushing afterwards needs force with lease.',
+    dirty() && 'Uncommitted changes are set aside and come back afterwards.'].filter(Boolean);
+  const rows = t.items.map((it, i) => {
+    const fold = it.action === 'squash' || it.action === 'fixup';
+    return `<div class="trow ${fold ? 'fold' : it.action}" id="tr-${it.id}" data-row="${i}" tabindex="0">
+      <span class="grip" data-grip="${i}" title="Drag to reorder, or Alt+Up and Alt+Down">${ic('grip','s')}</span>
+      <button class="act" data-act="todomenu" data-i="${i}" aria-label="Action">${it.action}${ic('chev','s')}</button>
+      ${it.action === 'reword' ? `<input id="msg-${it.id}" data-todo="${i}" value="${esc(it.msg)}" aria-label="New message">` : `<span class="m" data-act="sel" data-id="${it.id}">${esc(S.commits[it.id].s)}</span>`}
+      ${fold ? '<span class="into">into the one below</span>' : ''}<span class="h" data-act="sel" data-id="${it.id}">${it.id.slice(0, 7)}</span></div>`;
+  }).reverse().join('');
+  const older = [...reach(t.base)].sort((a, b) => S.commits[b].t - S.commits[a].t).slice(0, 8)
+    .map(id => `<div class="trow base"><span class="m">${esc(S.commits[id].s)}</span><span class="h">${id.slice(0, 7)}</span></div>`).join('');
+  return notes.map(n => `<div class="tnote">${n}</div>`).join('') + rows + older;
+}
+function runTodo() {
+  const t = UI.todo, out = todoResult(), aside = dirty();
+  if (!out) return;
+  run(`Rebased ${t.items.length} commits into ${out.length}`, [aside && 'git stash push -u', `git rebase -i ${t.base.slice(0, 7)}`, aside && 'git stash pop'].filter(Boolean), () => {
+    let at = t.base;
+    for (const r of out) at = makeCommit(r.s, [at], r.files, r.who, r.diff);
+    setHead(at); UI.sel = at;
+  }, {title:'Rebased'});
+  UI.todo = null;
+}
+
+/* ---------- checkout, tags, files, remotes, repositories ---------- */
+const SIDES = {ours:['    println!("hello, git");'], theirs:['    let query = search::parse_args();', '    search::print_matches(&query);']};
+const conflictText = source => ['fn main() {', `<<<<<<< ${here()}`, ...SIDES.ours, '=======', ...SIDES.theirs, `>>>>>>> ${source}`, '}'].join('\n');
+const resultFor = c => c ? ['fn main() {', ...(c === 'both' ? [...SIDES.ours, ...SIDES.theirs] : SIDES[c]), '}'].join('\n') : conflictText(S.op.source);
+const resolved = () => !!S.op && !!S.op.result.trim() && !/^(<{7}|={7}|>{7})/m.test(S.op.result);
+function checkoutCommit(id) {
+  if (S.op) return;
+  run(`Checked out ${id.slice(0, 7)}; HEAD is detached`, [`git switch --detach ${id.slice(0, 7)}`], () => { S.detached = id; UI.sel = id; }, {title:'Checked out'});
+}
+function copyText(text) { navigator.clipboard?.writeText(text).catch(() => {}); UI.notice = {title:'Copied', text}; }
+function ignore(i) {
+  const f = S.files[i];
+  run(`Added ${f.path} to .gitignore`, [`echo ${f.path} >> .gitignore`], () => {
+    S.files.splice(i, 1); S.ignored.push(f.path);
+    let g = S.files.find(x => x.path === '.gitignore');
+    if (!g) S.files.push(g = {path:'.gitignore', st:'U', hunks:[{at:1, lines:[]}]});
+    g.hunks[0].lines.push(L('+', f.path));
+  }, {title:'Ignored'});
+}
+function fileMenu(i) {
+  const f = S.files[i], gone = f.st === 'D';
+  return [
+    ['Open changes', () => { UI.folded[f.path] = false; UI.view = 'diff'; UI.scroll = 'f-' + i; }],
+    ['Open file', () => openFile(f.path), gone],
+    ['Blame', () => openFile(f.path, true), gone || f.st === 'U'],
+    ['File history', () => { UI.file = f.path; UI.scope = 'file'; UI.panel = 'commits'; }, f.st === 'U'],
+    '-',
+    [f.st === 'U' ? 'Delete…' : 'Discard changes…', () => askDiscard(i)],
+    ['Add to .gitignore', () => ignore(i), f.st !== 'U'],
+    '-',
+    ['Copy path', () => copyText(`D:\\${S.repo}\\${f.path.replace(/\//g, '\\')}`)],
+    ['Copy relative path', () => copyText(f.path)],
+    ['Reveal in File Explorer', () => UI.notice = {title:'Revealed', text:'File Explorer would open at ' + f.path}]
+  ];
+}
+function tagMenu(name) {
+  const id = S.tags[name], pushed = S.pushedTags.includes(name);
+  return [
+    ['Show commit', () => { UI.sel = id; UI.scope = 'all'; }],
+    ['Check out', () => checkoutCommit(id)],
+    ['Branch from here…', () => askName(id)],
+    [`Compare with ${here()}`, () => openCompare(name, here())],
+    '-',
+    ['Push to origin', () => run(`Pushed tag ${name}`, [`git push origin ${name}`], () => S.pushedTags.push(name), {local:false, title:'Pushed'}), pushed],
+    ['Delete…', () => dialog({title:`Delete tag ${name}?`, text:pushed ? 'This removes your copy. The tag stays on origin.' : 'The tag exists only here.', ok:'Delete', go:() => run(`Deleted tag ${name}`, [`git tag -d ${name}`], () => delete S.tags[name], {title:'Deleted'})})]
+  ];
+}
+function msgItems() {
+  const recent = [...new Set([...reach(head())].map(id => S.commits[id]).filter(c => c.who === 'Demo Dev' && c.p.length < 2).sort((a, b) => b.t - a.t).map(c => c.s))].slice(0, 6);
+  // picking a message opens the field, so that what went in can be read
+  const put = text => () => { S.msg = text; setTimeout(() => document.getElementById('msg')?.focus()); };
+  return [...recent.map(s => [s.length > 46 ? s.slice(0, 45) + '…' : s, put(s)]), '-',
+    ['Use commit template', put('type(scope): summary\n\nWhy:\n\nRelease Notes:\n- N/A')]];
+}
+function remoteMenu(name) {
+  const d = {name};
+  return [['Fetch', () => actions.rfetch(d)], ['Edit URL…', () => actions.rurl(d)], ['Rename…', () => actions.rrename(d)], '-', ['Remove…', () => actions.rremove(d)]];
+}
+const repoNames = () => [S.repo, ...Object.keys(STORE)].sort();
+function smallRepo(name, url, dirtyTree) {
+  const id = newId();
+  return {repo:name, branch:'main', detached:null, clock:2, msg:'', amend:false, signoff:false, noverify:false, op:null,
+    commits:{[id]:{id, t:1, s:'chore: initial project', who:'Mei', when:'5 days', p:[], files:[['A','README.md']], diff:{'README.md':['+# ' + name]}}},
+    locals:{main:id}, remotes:{'origin/main':id}, upstream:{main:'origin/main'}, worktree:{}, tags:{}, pushedTags:[], stashes:[], ignored:[], remoteList:{origin:{url}},
+    content:{'README.md':['# ' + name], 'build.ps1':['cargo build']},
+    files:dirtyTree ? [{path:'build.ps1', st:'M', hunks:[{at:1, lines:[L('-','cargo build'), L('+','cargo build --bin tools')]}]}] : []};
+}
+function switchRepo(name) {
+  if (name === S.repo || !STORE[name]) return;
+  STORE[S.repo] = {S, ops:UI.ops, log:UI.log};
+  const next = STORE[name];
+  delete STORE[name];
+  S = next.S;
+  Object.assign(UI, {ops:next.ops, log:next.log, view:'diff', open:null, commitId:null, stash:null, stashLook:null, look:null, pending:null, cmp:null, todo:null, preview:null, peek:null,
+    scope:'branch', filter:'', notice:null, hub:false, file:S.files[0]?.path || 'README.md', sel:head()});
+}
+function repoItems() {
+  return repoNames().map(n => { const r = n === S.repo ? S : STORE[n].S; return [`${n}: ${r.branch}, ${r.files.length} changed`, () => switchRepo(n), false, n === S.repo]; });
+}
+function askClone() {
+  dialog({title:'Clone repository', text:'It is added to this workspace.', input:'', ph:'Repository URL', input2:'', ph2:'Folder name (optional)', ok:'Clone', go:(url, folder) => {
+    url = url.trim();
+    const name = folder.trim() || url.split(/[/:]/).pop().replace(/\.git$/, '');
+    if (!url || !name || repoNames().includes(name)) { UI.notice = {title:'Not cloned', bad:true, text:url ? `${name} is already in the workspace.` : 'Type a URL first.'}; return; }
+    STORE[name] = {S:smallRepo(name, url), ops:[], log:[`git clone ${url} ${name}`]};
+    switchRepo(name);
+    UI.notice = {title:'Cloned', text:`${name} is ready.`};
+  }});
+}
+function renameRemote(from, to) {
+  to = to.trim();
+  if (!to || S.remoteList[to]) return;
+  run(`Renamed remote ${from} to ${to}`, [`git remote rename ${from} ${to}`], () => {
+    S.remoteList[to] = S.remoteList[from]; delete S.remoteList[from];
+    const move = n => n.startsWith(from + '/') ? to + n.slice(from.length) : n;
+    S.remotes = Object.fromEntries(Object.entries(S.remotes).map(([n, id]) => [move(n), id]));
+    for (const b in S.upstream) S.upstream[b] = move(S.upstream[b]);
+  }, {title:'Renamed'});
+}
+
+Object.assign(actions, {
+  open(d){ openFile(d.path); }, caret(d){ UI.line = +d.n; },
+  peek(d){ UI.peek = UI.peek === +d.h ? null : +d.h; }, peekclose(){ UI.peek = null; },
+  peekstep(d){ const f = S.files.find(x => x.path === UI.open), n = f.hunks.length; UI.peek = (UI.peek + +d.d + n) % n; },
+  peekdiscard(){ const f = S.files.find(x => x.path === UI.open), at = UI.peek; run(`Discarded one change in ${f.path}`, [`git apply -R  # that block of ${f.path}`], () => {
+    f.hunks.splice(at, 1); if (!f.hunks.length) S.files.splice(S.files.indexOf(f), 1); UI.peek = null; }, {title:'Discarded'}); },
+  blame(){ UI.blame = !UI.blame; }, inlineblame(){ UI.inlineBlame = !UI.inlineBlame; },
+  blamego(d){ UI.sel = d.id; UI.panel = 'commits'; UI.scope = 'all'; UI.filter = ''; },
+  filehistory(){ UI.file = UI.open; UI.scope = 'file'; UI.panel = 'commits'; UI.filter = ''; },
+  filediff(){ UI.view = 'diff'; UI.scroll = 'f-' + S.files.findIndex(f => f.path === UI.open); },
+  inline(){ UI.split = false; }, splitview(){ UI.split = true; }, ws(){ UI.ws = !UI.ws; }, link(){ UI.link = !UI.link; },
+  hunkstep(d){ const ids = onScreen.flatMap((f, fi) => f.hunks.map((_, hi) => [`h-${fi}-${hi}`, f.path])); if (!ids.length) return;
+    const k = curKey(), at = UI.cur[k] < 0 ? (+d.d > 0 ? 0 : ids.length - 1) : (UI.cur[k] + +d.d + ids.length) % ids.length;
+    UI.cur[k] = at; UI.folded[foldKey(ids[at][1])] = false; UI.scroll = ids[at][0]; },
+  fold(d){ const k = foldKey(onScreen[+d.i].path); UI.folded[k] = !UI.folded[k]; },
+  foldall(){ const shut = !onScreen.every(f => UI.folded[foldKey(f.path)]); onScreen.forEach(f => UI.folded[foldKey(f.path)] = shut); },
+  diffopen(d){ openFile(onScreen[+d.i].path); },
+  blockdiscard(d){ const f = S.files[+d.i]; run(`Discarded one change in ${f.path}`, [`git apply -R  # that block of ${f.path}`], () => {
+    f.hunks.splice(+d.h, 1); if (!f.hunks.length) S.files.splice(S.files.indexOf(f), 1); }, {title:'Discarded'}); },
+  closetab(d){ if (d.v === 'file') UI.open = null; else { UI.look = null; UI.pending = null; } if (UI.view === d.v) UI.view = 'diff'; },
+  by(){ UI.by = UI.by === 'content' ? 'msg' : 'content'; },
+  opencommit(d){ openCommit(d.id); }, copylink(d){ copyText(`https://github.com/demo/${S.repo}/commit/${d.id}`); }, cmpwork(d){ openCompare(d.id.slice(0, 7), 'WORKTREE'); },
+  morecommit(d, el){ openMenu(el, commitCtx(d.id)); },
+  openstash(d){ UI.stash = +d.i; UI.showDetail = true; },
+  stashfile(d){ UI.stashLook = {i:UI.stash, path:d.path}; freshLook('stash'); },
+  stashdo(d){ stashItems(UI.stash).find(m => m[0] && m[0].toLowerCase().startsWith(d.k))[1](); },
+  tagmenu(d, el){ openMenu(el, tagMenu(d.name)); },
+  msgmenu(d, el){ openMenu(el, msgItems()); },
+  cmpswap(){ UI.cmp = {a:UI.cmp.b, b:UI.cmp.a}; },
+  cmppick(d, el){ const pick = x => () => UI.cmp[d.side] = x;
+    openMenu(el, [['Working tree', pick('WORKTREE')], '-', ...Object.keys(S.locals).map(n => [n, pick(n)]), ...Object.keys(S.remotes).map(n => [n, pick(n)]), '-',
+      ...Object.keys(S.tags).map(n => [n, pick(n)]), ['Selected commit ' + UI.sel.slice(0, 7), pick(UI.sel.slice(0, 7))]]); },
+  todomenu(d, el){ const it = UI.todo.items[+d.i];
+    openMenu(el, TODO.map(a => [a, () => { it.action = a; if (a === 'reword') setTimeout(() => document.getElementById('msg-' + it.id)?.focus()); }, false, a === it.action])); },
+  todorun(){ runTodo(); }, todocancel(){ UI.todo = null; },
+  remotemore(d, el){ openMenu(el.querySelector('.more'), remoteMenu(d.name)); },
+  allcommits(){ UI.preview.all = true; },
+  viewchanges(){
+    const p = UI.preview;
+    UI.preview = null; UI.pending = p;
+    if (p.kind === 'cherry') return openCommit(p.source);
+    const cur = S.detached ? 'HEAD' : S.branch;
+    if (p.kind === 'reset') openCompare(p.source.slice(0, 7), cur); else openCompare(cur, p.source);
+    UI.cmp.only = true;
+  },
+  cmpboth(){ UI.cmp.only = false; },
+  reopen(){ UI.preview = UI.pending; UI.pending = null; },
+  radd(){ dialog({title:'Add remote', text:'Nothing is downloaded until you fetch.', input:'', ph:'Name, for example upstream', input2:'', ph2:'URL', ok:'Add', go:(n, url) => {
+    n = n.trim(); url = url.trim();
+    if (!n || !url || S.remoteList[n]) { UI.notice = {title:'Not added', bad:true, text:'A remote needs a new name and a URL.'}; return; }
+    run(`Added remote ${n}`, [`git remote add ${n} ${url}`], () => S.remoteList[n] = {url}, {title:'Added'}); }}); },
+  rfetch(d){ const n = d.name; if (!Object.keys(S.remotes).some(b => b.startsWith(n + '/'))) S.remotes[n + '/main'] = head(); UI.log.push('git fetch ' + n); UI.notice = {title:'Fetched', text:n}; },
+  rurl(d){ dialog({title:'URL of ' + d.name, text:'Used for both fetch and push.', input:S.remoteList[d.name].url, ok:'Save', go:url => url.trim() && run(`Changed the URL of ${d.name}`, [`git remote set-url ${d.name} ${url}`], () => S.remoteList[d.name].url = url.trim(), {title:'Saved'})}); },
+  rrename(d){ dialog({title:'Rename ' + d.name, text:'Tracking branches move with it.', input:d.name, ok:'Rename', go:to => renameRemote(d.name, to)}); },
+  rremove(d){ dialog({title:`Remove ${d.name}?`, text:'Its remote branches disappear here. Nothing changes on the server.', ok:'Remove', go:() => run(`Removed remote ${d.name}`, [`git remote remove ${d.name}`], () => {
+    delete S.remoteList[d.name];
+    for (const n of Object.keys(S.remotes)) if (n.startsWith(d.name + '/')) delete S.remotes[n];
+    for (const b in S.upstream) if (S.upstream[b].startsWith(d.name + '/')) delete S.upstream[b]; }, {title:'Removed'})}); },
+  projectmenu(d, el){ openMenu(el, [...repoItems(), '-', ['Clone repository…', askClone]]); },
+  repomenu(d, el){ openMenu(el, repoItems()); }
+});
+
+/* Split: pointing at a change lights both of its sides and the ribbon between them. */
+let lit = [];
+win.addEventListener('mouseover', e => {
+  const at = UI.link && e.target.closest('.sbs [data-b]');
+  lit.forEach(x => x.classList.remove('lit'));
+  lit = at ? [...at.closest('.sbs').querySelectorAll(`[data-b="${at.getAttribute('data-b')}"]`)] : [];
+  lit.forEach(x => x.classList.add('lit'));
+});
+
+/* Folded back to one line, the message field shows its summary line. */
+win.addEventListener('focusout', e => { if (e.target.id === 'msg') e.target.scrollTop = 0; });
+
+/* Dragging a rebase row, or the top edge of the bottom panel. */
+let dragRow = null, resize = null;
+win.addEventListener('mousedown', e => {
+  if (e.button) return;
+  const grip = e.target.closest('[data-grip]'), edge = e.target.closest('[data-resize]');
+  if (grip) { e.preventDefault(); dragRow = +grip.dataset.grip; }
+  else if (edge) { e.preventDefault(); resize = {y:e.clientY, h:UI.panelH}; }
+});
+win.addEventListener('mouseover', e => {
+  const row = dragRow !== null && e.target.closest('[data-row]');
+  if (row && moveTodo(dragRow, +row.dataset.row)) { dragRow = +row.dataset.row; render(); }
+});
+window.addEventListener('mousemove', e => {
+  if (!resize) return;
+  UI.panelH = Math.max(180, Math.min(win.clientHeight - 220, resize.h + resize.y - e.clientY));
+  win.querySelector('.panel').style.height = UI.panelH + 'px';
+});
+window.addEventListener('mouseup', () => { dragRow = null; resize = null; });
+document.addEventListener('keydown', e => {
+  const row = e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.closest?.('[data-row]');
+  if (!row) return;
+  e.preventDefault(); // the list is newest first, so up means later
+  if (moveTodo(+row.dataset.row, +row.dataset.row + (e.key === 'ArrowUp' ? 1 : -1))) render();
+});
+
+/* ---------- scenarios ---------- */
+const scenarios = {
+  commit:['1 提交', '勾选按已有的暂存状态预先打好（main.rs 是 3 行里勾了 2 行）。每块首行右端勾整块；鼠标移到改动行才出现按行勾选框，半选的块里常显；在行号栏按住拖动可以成段勾选；写好信息就能提交，通知条里可以撤销。', () => {}],
+  branches:['2 分支中心', '状态栏分支按钮展开一处：同步、查找、新建、每个分支的操作（行尾菜单或右键）。输入一个不存在的名字试试。', () => { UI.hub = true; }],
+  pull:['3 拉取被挡住', '工作区有改动时不再只给一个会再次失败的 Retry，而是给出能走通的下一步。', () => { doPull('rebase'); }],
+  preview:['4 合并预演', '合并、变基、reset、cherry-pick 先弹一个小窗：冲突结论、进来的提交、重叠文件和选项。想看内容点 View changes，看完可以回到小窗。', () => { openPreview('merge', 'feature/search'); }],
+  conflict:['5 解决冲突', '三方视图选边，也可以直接改中间的结果，冲突标记清掉后 “Continue merge” 才可用；在文件树里打开 main.rs 能就地处理。Abort 回到合并前。', () => { openPreview('merge', 'feature/search'); perform(); UI.notice = null; }],
+  undo:['6 操作撤销', '刚做了一次 reset --hard，两个提交和已跟踪文件的未提交改动都没了（未跟踪文件 Git 本来就不动）。点通知条或操作记录里的 undo 全部拿回来；推送到远程的操作不能撤销。', () => {
+    openPreview('reset', '73ec20c'); UI.preview.mode = 'hard'; perform(); UI.nav = 'ops'; UI.scope = 'all'; }],
+  editor:['7 编辑器', '行号旁的改动条点开能看原内容、丢弃这一处；Blame 显示每行来自哪个提交，光标行有行内 blame；文件树里点任意文件打开。', () => { openFile('notes.txt'); UI.peek = 0; }],
+  rebase:['8 交互式变基', '直接在底部提交列表上编辑：点 pick 换动作，拖左侧手柄或按 Alt+上下键排序，squash 和 fixup 并入下面那个提交。面板上沿可以拖高。', () => { openTodo('4b0dc2b'); }],
+  compare:['9 比较与搜索', '提交改动、版本比较、stash 里的文件都开在同一个标签页，后开的替换先开的。历史搜索框旁的 Content 按改动内容找提交，试试 issue_token。', () => { openCompare('main', 'feature/search'); UI.scope = 'all'; UI.by = 'content'; }],
+  repos:['10 仓库与远程', '远程收在分支中心底部，每个远程一行，点开有菜单；点左上角项目名切换仓库或克隆，右栏顶部也能切换。', () => { UI.hub = true; }]
+};
+function start(key) {
+  if (!scenarios[key]) key = 'commit';
+  S = initial();
+  STORE = {'demo-tools':{S:smallRepo('demo-tools', 'git@github.com:demo/demo-tools.git', true), ops:[], log:[]}};
+  UI = {view:'diff', preview:null, hub:false, q:'', menu:null, dialog:null, notice:null, panel:'commits', nav:'branches',
+    scope:'branch', filter:'', by:'msg', sel:'77ab310', ops:[], log:[], file:'src/main.rs', scen:key,
+    open:null, commitId:null, stash:null, stashLook:null, look:null, pending:null, cmp:null, todo:null, peek:null, blame:false, inlineBlame:true, line:0, split:false, ws:false, cur:{diff:-1, look:-1}, panelH:266, navOff:false, showDetail:null, folded:{}, link:true};
+  scenarios[key][2]();
+  document.getElementById('furn').innerHTML = Object.entries(scenarios).map(([k, v]) => `<button class="${k === key ? 'on' : ''}" data-s="${k}">${v[0]}</button>`).join('') + '<span class="gap"></span><button data-s="' + key + '">重置本场景</button>';
+  document.getElementById('hint').textContent = scenarios[key][1];
+  render();
+}
+document.getElementById('furn').addEventListener('click', e => {
+  const b = e.target.closest('[data-s]');
+  if (b) { history.replaceState(null, '', '#' + b.dataset.s); start(b.dataset.s); }
+});
+window.addEventListener('hashchange', () => start(location.hash.slice(1)));
+start(location.hash.slice(1));
+</script>
+</body>
+</html>

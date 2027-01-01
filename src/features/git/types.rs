@@ -100,8 +100,8 @@ pub struct FileState<P = PathBuf> {
     pub worktree: ChangeKind,
     pub conflict: Option<ConflictKind>,
     pub original_path: Option<P>,
-    pub index_stat: Option<DiffStat>,
-    pub worktree_stat: Option<DiffStat>,
+    /// The lines the file differs from `HEAD` by; none for a new file.
+    pub stat: Option<DiffStat>,
 }
 
 impl<P> FileState<P> {
@@ -432,6 +432,27 @@ pub enum DiffTarget {
     Commit,
 }
 
+/// What an interactive rebase does with a commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RebaseAction {
+    Pick,
+    Reword,
+    /// Folded into the commit before it, keeping both messages.
+    Squash,
+    /// Folded into the commit before it, dropping its own message.
+    Fixup,
+    Drop,
+}
+
+/// One commit of an interactive rebase, oldest first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RebaseStep {
+    pub oid: String,
+    pub action: RebaseAction,
+    /// The whole message, which only a reworded commit takes.
+    pub message: String,
+}
+
 /// Identity of an open diff that needs to follow repository changes.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DiffRequest {
@@ -527,6 +548,66 @@ pub struct BranchInfo {
     pub oid: String,
     pub upstream: Option<String>,
     pub worktree_path: Option<PathBuf>,
+    /// When the tip was committed, in seconds since the Unix epoch.
+    pub updated: i64,
+    /// Commits ahead of and behind the upstream.
+    pub ahead: u32,
+    pub behind: u32,
+}
+
+/// What a reset does with the changes of the commits it leaves behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResetMode {
+    /// Kept, and staged.
+    Soft,
+    /// Kept in the working tree.
+    Mixed,
+    /// Dropped, with the uncommitted edits to tracked files.
+    Hard,
+    /// Dropped, keeping uncommitted edits; refused where they are in the way.
+    Keep,
+}
+
+impl ResetMode {
+    pub fn flag(self) -> &'static str {
+        match self {
+            ResetMode::Soft => "--soft",
+            ResetMode::Mixed => "--mixed",
+            ResetMode::Hard => "--hard",
+            ResetMode::Keep => "--keep",
+        }
+    }
+}
+
+/// Where HEAD is: on a branch or not, and at which commit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeadPosition {
+    pub branch: Option<String>,
+    pub commit: String,
+}
+
+/// How an operation on this repository is taken back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Undo {
+    /// HEAD goes back to where it was, if it is still where the operation
+    /// left it. `edits` is a snapshot of the uncommitted ones it dropped.
+    Head { from: String, to: HeadPosition, mode: ResetMode, edits: Option<String> },
+    /// Back to what was checked out, and `created` deleted again.
+    Switch { created: Option<String> },
+    Branch { name: String, commit: String },
+    Tag { name: String, object: String },
+    Stash { commit: String, message: String },
+}
+
+/// How a pull brings in what the remote has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PullMode {
+    /// As the repository's configuration says.
+    Default,
+    Rebase,
+    Merge,
+    /// Refused unless the branch only moves forward.
+    FastForward,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

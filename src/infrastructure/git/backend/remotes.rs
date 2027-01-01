@@ -73,11 +73,14 @@ impl CliGitBackend {
         Ok(())
     }
 
-    pub fn pull(&self, repository: &Path, rebase: bool) -> GitResult<()> {
+    pub fn pull(&self, repository: &Path, mode: PullMode) -> GitResult<()> {
         let mut args = vec!["pull", "--progress"];
-        if rebase {
-            args.push("--rebase");
-        }
+        args.extend(match mode {
+            PullMode::Default => None,
+            PullMode::Rebase => Some("--rebase"),
+            PullMode::Merge => Some("--no-rebase"),
+            PullMode::FastForward => Some("--ff-only"),
+        });
         self.runner.run(
             GitCommand::new()
                 .cwd(repository)
@@ -111,6 +114,45 @@ impl CliGitBackend {
             GitCommand::new()
                 .cwd(repository)
                 .args(args)
+                .allow_prompt()
+                .timeout(Duration::from_secs(60 * 30)),
+        )?;
+        Ok(())
+    }
+
+    /// Pushes the branch with the annotated tags that lead to it.
+    pub fn push_with_tags(&self, repository: &Path) -> GitResult<()> {
+        self.runner.run(
+            GitCommand::new()
+                .cwd(repository)
+                .args(["push", "--progress", "--follow-tags"])
+                .allow_prompt()
+                .timeout(Duration::from_secs(60 * 30)),
+        )?;
+        Ok(())
+    }
+
+    pub fn rename_remote(&self, repository: &Path, name: &str, to: &str) -> GitResult<()> {
+        validate_ref(name)?;
+        validate_ref(to)?;
+        self.runner.run(GitCommand::new().cwd(repository).args(["remote", "rename", "--", name, to]))?;
+        Ok(())
+    }
+
+    pub fn set_remote_url(&self, repository: &Path, name: &str, url: &str) -> GitResult<()> {
+        validate_ref(name)?;
+        self.runner.run(GitCommand::new().cwd(repository).args(["remote", "set-url", "--", name, url]))?;
+        Ok(())
+    }
+
+    /// Removes `branch` from `remote`, for everyone.
+    pub fn delete_remote_branch(&self, repository: &Path, remote: &str, branch: &str) -> GitResult<()> {
+        validate_ref(remote)?;
+        validate_ref(branch)?;
+        self.runner.run(
+            GitCommand::new()
+                .cwd(repository)
+                .args(["push", "--progress", remote, "--delete", branch])
                 .allow_prompt()
                 .timeout(Duration::from_secs(60 * 30)),
         )?;
@@ -224,6 +266,47 @@ impl CliGitBackend {
             )?;
             Ok(())
         }
+    }
+
+    /// What each side of `path`'s conflict holds, current first; `None` for
+    /// a side that deleted it.
+    pub fn conflict_sides(&self, repository: &Path, path: &Path) -> GitResult<[Option<String>; 2]> {
+        let stages = self.conflict_stages(repository)?;
+        let Some(stages) = stages.iter().find(|stages| stages.path == path) else {
+            return Err(GitError::new(GitErrorKind::Other, "The file has no conflict to resolve."));
+        };
+        let read = |oid: &Option<String>| {
+            oid.as_ref()
+                .map(|oid| {
+                    let command = GitCommand::new().cwd(repository).args(["cat-file", "blob", oid]).read_only();
+                    self.runner.run(command)?.stdout_text()
+                })
+                .transpose()
+        };
+        Ok([read(&stages.ours)?, read(&stages.theirs)?])
+    }
+
+    /// What is being merged or replayed, by a branch's name where it has one.
+    pub fn incoming_name(&self, repository: &Path) -> GitResult<String> {
+        for held in ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"] {
+            let command = GitCommand::new()
+                .cwd(repository)
+                .args(["rev-parse", "--verify", "-q", "--short", held])
+                .read_only()
+                .accept_exit_code(1);
+            let output = self.runner.run(command)?;
+            if output.code != Some(0) {
+                continue;
+            }
+            let short = output.stdout_text()?.trim().to_owned();
+            let command = GitCommand::new()
+                .cwd(repository)
+                .args(["for-each-ref", "--format=%(refname:short)", "--points-at", held, "refs/heads", "refs/remotes"])
+                .read_only();
+            let names = self.runner.run(command)?.stdout_text()?;
+            return Ok(names.lines().next().map_or(short, str::to_owned));
+        }
+        Ok(String::new())
     }
 
     pub fn merge(&self, repository: &Path, revision: &str) -> GitResult<()> {

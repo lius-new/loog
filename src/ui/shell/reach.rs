@@ -117,6 +117,7 @@ fn classify(hit: &Hit) -> Option<(Region, Role)> {
         | Hit::TreeArea
         | Hit::SearchArea
         | Hit::GitArea
+        | Hit::Hub(branch_hub::HubHit::Area)
         | Hit::ChangesTree
         | Hit::Gutter(_)
         | Hit::DiffColumn(..)
@@ -141,7 +142,7 @@ fn classify(hit: &Hit) -> Option<(Region, Role)> {
         Hit::Tab(..) => (Editor, Tab),
         Hit::Code(_) => (Editor, Document),
         Hit::FindField | Hit::ReplaceField => (Editor, TextField),
-        Hit::FindOption(_) | Hit::DiffTick(..) => (Editor, Checkbox),
+        Hit::FindOption(_) | Hit::DiffTick(..) | Hit::DiffLine(..) => (Editor, Checkbox),
         Hit::Settings(_, SettingsHit::Search | SettingsHit::AssocField(_) | SettingsHit::ShellField(_)) | Hit::Keymap(_, keymap_page::KeymapHit::Search) | Hit::Extensions(_, extensions_page::ExtensionHit::Search) => {
             (Editor, TextField)
         }
@@ -174,20 +175,27 @@ fn classify(hit: &Hit) -> Option<(Region, Role)> {
         | Hit::DiffHeading(..)
         | Hit::DiffFoldAll(_)
         | Hit::DiffLink
+        | Hit::DiffSpace
         | Hit::DiffLayout(_)
         | Hit::DiffStep(..)
         | Hit::DiffDiscard(..)
+        | Hit::DiffFileDiscard(..)
+        | Hit::DiffHead(..)
         | Hit::Surface(_)
         | Hit::Widget(_)
         | Hit::Pinned(..)
         | Hit::Settings(..)
         | Hit::Keymap(..) => (Editor, Button),
         Hit::Change(_) | Hit::Folder(_) => (Git, ListItem),
-        Hit::ChangeTick(_) | Hit::ChangesTick => (Git, Checkbox),
+        Hit::ChangeTick(_) | Hit::ChangesTick | Hit::DiffFileTick(..) => (Git, Checkbox),
         Hit::CommitField => (Git, TextField),
-        Hit::Commit | Hit::CommitOptions | Hit::Continue | Hit::Sync(_) | Hit::ChangesHeader | Hit::ChangeAct(..) | Hit::FolderDiscard(_) => (Git, Button),
-        Hit::Repositories => (Git, Button),
-        Hit::Repository(_) => (Git, ListItem),
+        Hit::BlameLine(..) | Hit::CompareSide(..) | Hit::CompareSwap(_) | Hit::CompareBoth(_) | Hit::TodoArea | Hit::TodoRow(_) | Hit::TodoAction(_) | Hit::TodoStart | Hit::TodoCancel | Hit::MergeDone | Hit::MergeClose | Hit::MergeSide(_) | Hit::Commit | Hit::CommitOptions | Hit::CommitHistory | Hit::Continue | Hit::Sync(_) | Hit::ChangesHeader | Hit::ChangeAct(..) | Hit::FolderDiscard(_) => (Git, Button),
+        Hit::Repositories | Hit::BranchHere | Hit::AbortOperation => (Git, Button),
+        Hit::EditorHead(..) | Hit::OpenThreeWay(_) => (Editor, Button),
+        Hit::MergeAgain => (Git, Button),
+        Hit::Hub(branch_hub::HubHit::Field) => (Over, TextField),
+        Hit::Hub(branch_hub::HubHit::Row(_)) => (Over, ListItem),
+        Hit::Hub(_) => (Over, Button),
         Hit::TerminalGrid(_) => (Panel, Document),
         Hit::TerminalTab(_) | Hit::Dock(DockHit::Tab(_)) => (Panel, Tab),
         Hit::Dock(DockHit::Problem(_)) | Hit::CommitFile(_) | Hit::CommitFolder(_) | Hit::History(HistoryHit::Commit(_) | HistoryHit::File(_) | HistoryHit::Ref(_)) => (Panel, ListItem),
@@ -197,7 +205,7 @@ fn classify(hit: &Hit) -> Option<(Region, Role)> {
         Hit::Problems | Hit::Manage | Hit::Branch | Hit::Status(_) | Hit::SurfaceStatus(_) | Hit::Notice(NoticeHit::Bell) => (Status, Button),
         Hit::MenuRow(_) | Hit::SubRow(..) => (Over, MenuItem),
         Hit::PaletteRow(_) => (Over, ListItem),
-        Hit::Notice(_) | Hit::MenuForget(_) | Hit::PaletteAction(_) | Hit::DialogButton(_) | Hit::Highlighting(_) | Hit::Services(_) => (Over, Button),
+        Hit::Notice(_) | Hit::MenuForget(_) | Hit::PaletteAction(_) | Hit::DialogButton(_) | Hit::DialogPart(_) | Hit::DialogLink | Hit::Highlighting(_) | Hit::Services(_) => (Over, Button),
     })
 }
 
@@ -887,7 +895,7 @@ impl Shell {
         }
         match self.focus {
             Focus::Tree | Focus::Query | Focus::SearchReplace | Focus::SearchInclude | Focus::SearchExclude | Focus::Results => Region::Side,
-            Focus::Terminal | Focus::TerminalFind | Focus::TerminalRename | Focus::LogFilter | Focus::Output | Focus::OutputFilter => Region::Panel,
+            Focus::Terminal | Focus::TerminalFind | Focus::TerminalRename | Focus::LogFilter | Focus::Todo | Focus::Output | Focus::OutputFilter => Region::Panel,
             Focus::Commit => Region::Git,
             _ => Region::Editor,
         }

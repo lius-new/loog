@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use super::files::Naming;
+use super::branch_hub::BranchRows;
 use super::git_panel::GitAct;
 use super::history::RefKind;
 use super::menus::{context_menu, MenuItem};
@@ -11,55 +12,25 @@ use super::*;
 use crate::domain::notification_center::Severity;
 use crate::features::git::{DiffRequest, DiffTarget, GitError, GitResult};
 use crate::features::git::error::GitErrorKind;
+use crate::features::git::types::{ResetMode, Undo};
+use crate::ui::git::moving_head;
 use crate::features::localization::{tr, tr_with};
 use crate::infrastructure::git::{self, CliGitBackend};
 
 impl Shell {
-    pub(super) fn log_commit_menu(&mut self, x: f32, y: f32, oid: String) {
-        // A link names a folder of this machine, which a remote repository has none of.
-        let link = self
-            .git
-            .repository()
-            .filter(|r| crate::features::git::location::decode(&r.worktree_root).is_none())
-            .map(|r| crate::features::deeplink::commit_url(&r.worktree_root, &oid));
-        let bound = |act: GitAct| Command::Git(self.in_shown(act));
-        let mut rows = vec![
-            MenuItem::new(tr("Open Commit Changes"), bound(GitAct::CommitChanges(oid.clone()))),
-            MenuItem::new(tr("New Tag…"), Command::Name(Naming::Tag(Some(oid.clone())))).ruled(),
-            MenuItem::new(tr("Revert Commit"), bound(GitAct::Revert(oid))),
-        ];
-        if let Some(link) = link {
-            rows.push(MenuItem::new(tr("Copy Commit Link"), Command::CopyText(link)).ruled());
-        }
-        self.popup = Some(context_menu(x, y, rows));
-    }
-
     pub(super) fn ref_menu(&mut self, x: f32, y: f32, index: usize) {
         let Some(root) = self.git.repository().map(|r| r.worktree_root.clone()) else { return };
         let Some((kind, name, revision, current)) = self.history.ref_at(index) else { return };
         let act = |label: &str, act: GitAct| MenuItem::new(label, Command::Git(self.in_shown(act)));
         let rows = match kind {
             RefKind::Branch | RefKind::Remote => {
-                let remote = kind == RefKind::Remote;
-                if current {
-                    vec![act(tr("Switch Branch (Current Branch)"), GitAct::Nothing).enabled(false)]
-                } else if let Some(path) = self.worktree_of(&root, &name) {
-                    let mut rows = vec![
-                        act(tr("Switch Branch (Checked Out in Worktree)"), GitAct::Nothing).enabled(false),
-                        act(tr("Open Worktree"), GitAct::OpenWorktree(path.clone())).ruled(),
-                        act(tr("Add to Workspace"), GitAct::OpenWorktree(path.clone())),
-                    ];
-                    if self.removable_worktree(&path) {
-                        rows.push(act(tr("Delete Worktree…"), GitAct::AskRemoveWorktree(path)).ruled());
-                    }
-                    rows
-                } else {
-                    vec![act(tr("Switch Branch"), GitAct::SwitchBranch(name, remote))]
-                }
+                let merged = git::service().is_ok_and(|service| service.backend().is_ancestor(&root, &revision, "HEAD"));
+                let worktree = self.worktree_of(&root, &name);
+                self.branch_rows(BranchRows { name, remote: kind == RefKind::Remote, current, merged, worktree })
             }
             RefKind::Tag => {
                 let remotes = git::service().and_then(|service| service.backend().remotes(&root));
-                let mut rows: Vec<MenuItem> = match remotes {
+                let rows: Vec<MenuItem> = match remotes {
                     Ok(remotes) if remotes.is_empty() => {
                         vec![act(tr("No remotes configured."), GitAct::Nothing).enabled(false)]
                     }
@@ -72,11 +43,21 @@ impl Shell {
                         .collect(),
                     Err(error) => vec![act(&error.user_message(), GitAct::Nothing).enabled(false)],
                 };
-                rows.push(act(tr("Delete Tag…"), GitAct::AskDeleteTag(name)).ruled());
-                rows
+                let mut all = vec![
+                    act(tr("Show Commit"), GitAct::ShowCommit(name.clone())),
+                    act(tr("Check Out"), GitAct::Checkout(name.clone())),
+                    MenuItem::new(tr("New Branch from Here…"), Command::Name(Naming::BranchAt(name.clone()))),
+                ];
+                let here = self.branch().unwrap_or_else(|| "HEAD".into());
+                let words = tr_with("Compare with {name}", &[("name", &here)]);
+                all.push(act(&words, GitAct::Compare(format!("{name}..{here}"))));
+                all.extend(rows.into_iter().enumerate().map(|(at, row)| if at == 0 { row.ruled() } else { row }));
+                all.push(act(tr("Delete Tag…"), GitAct::AskDeleteTag(name.clone())).ruled());
+                all
             }
             RefKind::Stash => vec![
-                act(tr("Apply Stash"), GitAct::ApplyStash(revision.clone(), false)),
+                act(tr("Show Files"), GitAct::ShowCommit(revision.clone())),
+                act(tr("Apply Stash"), GitAct::ApplyStash(revision.clone(), false)).ruled(),
                 act(tr("Pop Stash"), GitAct::ApplyStash(revision.clone(), true)),
                 act(tr("Drop Stash…"), GitAct::AskDropStash(revision, name)).ruled(),
             ],
@@ -92,14 +73,14 @@ impl Shell {
     }
 
     /// The main worktree, a bare one and a locked one stay.
-    fn removable_worktree(&self, path: &Path) -> bool {
+    pub(super) fn removable_worktree(&self, path: &Path) -> bool {
         self.git.repository().is_some_and(|repository| {
             repository.worktrees.iter().skip(1).any(|w| w.path == path && !w.bare && w.locked.is_none())
         })
     }
 
     /// Whether open files would be changed under their unsaved edits.
-    fn unsaved_in_repository(&mut self, refusal: &'static str) -> bool {
+    pub(super) fn unsaved_in_repository(&mut self, refusal: &'static str) -> bool {
         let dirty = self
             .git
             .repository()
@@ -110,11 +91,13 @@ impl Shell {
         dirty
     }
 
-    fn ask(&mut self, title: &str, message: String, label: &'static str, act: GitAct) {
+    pub(super) fn ask(&mut self, title: &str, message: String, label: &'static str, act: GitAct) {
         let act = self.in_shown(act);
         self.dialog = Some(Dialog {
             title: title.to_owned(),
             message,
+            parts: Vec::new(),
+            link: None,
             buttons: vec![(tr("Cancel"), Command::Dismiss), (label, Command::Git(act))],
             selected: 0,
         });
@@ -132,7 +115,9 @@ impl Shell {
             GitAct::Revert(oid) => {
                 if !self.unsaved_in_repository("Save or revert the open editor changes before reverting") {
                     let done = tr("Reverted the commit").into();
-                    self.git.run(waker, done, move |git, root| git.revert(root, &oid));
+                    self.git.run_undoable(waker, done, move |git, root| {
+                        moving_head(git, root, ResetMode::Keep, None, || git.revert(root, &oid))
+                    });
                 }
             }
             GitAct::SwitchBranch(name, remote) => self.switch_branch(name, remote),
@@ -151,9 +136,11 @@ impl Shell {
             }
             GitAct::DropStash(oid) => {
                 self.dialog = None;
-                self.git.run(waker, tr("Dropped the stash").into(), move |git, root| {
+                self.git.run_undoable(waker, tr("Dropped the stash").into(), move |git, root| {
                     let index = stash_index(git, root, &oid)?;
-                    git.stash_drop(root, index)
+                    let message = git.stash_list(root)?.get(index).map(|stash| stash.message.clone()).unwrap_or_default();
+                    git.stash_drop(root, index)?;
+                    Ok(Some(Undo::Stash { commit: oid, message }))
                 });
             }
             GitAct::AskDeleteTag(name) => {
@@ -163,7 +150,11 @@ impl Shell {
             GitAct::DeleteTag(name) => {
                 self.dialog = None;
                 let done = tr_with("Deleted the tag {name}", &[("name", &name)]);
-                self.git.run(waker, done, move |git, root| git.delete_tag(root, &name));
+                self.git.run_undoable(waker, done, move |git, root| {
+                    let object = git.object_of(root, &format!("refs/tags/{name}"))?;
+                    git.delete_tag(root, &name)?;
+                    Ok(Some(Undo::Tag { name, object }))
+                });
             }
             GitAct::PushTag(remote, name) => {
                 let done = tr_with("Pushed the tag {name} to {remote}", &[("name", &name), ("remote", &remote)]);
@@ -205,11 +196,37 @@ impl Shell {
                     return;
                 }
                 let done = tr_with("Switched to {name}", &[("name", &name)]);
-                self.git.run(waker, done, move |git, root| git.create_branch(root, &name, None))
+                let made = name.clone();
+                self.git.run_undoable(waker, done, move |git, root| {
+                    git.create_branch(root, &name, None)?;
+                    Ok(Some(Undo::Switch { created: Some(made) }))
+                })
             }
             Naming::Tag(target) => {
                 let done = tr_with("Created the tag {name}", &[("name", &name)]);
                 self.git.run(waker, done, move |git, root| git.create_tag(root, &name, target.as_deref()))
+            }
+            Naming::BranchAt(start) => {
+                self.prompt = None;
+                return self.git_act(GitAct::CreateBranch(name, Some(start)));
+            }
+            Naming::RenameBranch(old) => {
+                let done = tr_with("Renamed {old} to {name}", &[("old", &old), ("name", &name)]);
+                self.git.run(waker, done, move |git, root| git.rename_branch(root, &old, &name))
+            }
+            // The address is asked for once there is a name.
+            Naming::AddRemote => return self.prompt_name(Naming::AddRemoteUrl(name)),
+            Naming::AddRemoteUrl(remote) => {
+                let done = tr_with("Added {name}", &[("name", &remote)]);
+                self.git.run(waker, done, move |git, root| git.add_remote(root, &remote, &name))
+            }
+            Naming::RemoteUrl(remote) => {
+                let done = tr_with("Changed the address of {name}", &[("name", &remote)]);
+                self.git.run(waker, done, move |git, root| git.set_remote_url(root, &remote, &name))
+            }
+            Naming::RemoteName(old) => {
+                let done = tr_with("Renamed {old} to {name}", &[("old", &old), ("name", &name)]);
+                self.git.run(waker, done, move |git, root| git.rename_remote(root, &old, &name))
             }
             _ => return,
         };

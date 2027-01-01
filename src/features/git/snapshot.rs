@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use super::commit_selection::Staged;
 use super::conflict::ConflictRegion;
 use super::diff_document::DiffDocument;
 use super::error::{GitError, GitResult};
@@ -41,6 +42,9 @@ pub struct GitStoreSnapshot {
     /// open file is also keyed by the path the editor knows it by.
     pub conflicts: Arc<BTreeMap<PathBuf, Arc<[ConflictRegion]>>>,
     pub diffs: Arc<BTreeMap<DiffRequest, GitResult<DiffContent>>>,
+    /// What is staged in each repository that has anything staged, keyed by
+    /// its root.
+    pub staged: Arc<BTreeMap<PathBuf, Arc<Staged>>>,
     pub presentation: Arc<GitPresentation>,
     pub initializing: bool,
 }
@@ -58,6 +62,7 @@ impl Default for GitStoreSnapshot {
             writes: 0,
             conflicts: Arc::default(),
             diffs: Arc::default(),
+            staged: Arc::default(),
             presentation: Arc::default(),
             initializing: true,
         }
@@ -168,6 +173,9 @@ impl GitStoreSnapshot {
         }
         if self.diffs == previous.diffs {
             self.diffs = previous.diffs.clone();
+        }
+        if self.staged == previous.staged {
+            self.staged = previous.staged.clone();
         }
         if Arc::ptr_eq(&self.repositories, &previous.repositories)
             && Arc::ptr_eq(&self.diffs, &previous.diffs)
@@ -327,6 +335,7 @@ pub fn same_scan(last: &GitStoreSnapshot, next: &GitStoreSnapshot) -> bool {
         writes: _,
         conflicts,
         diffs,
+        staged,
         presentation: _,
         initializing,
     } = last;
@@ -337,6 +346,7 @@ pub fn same_scan(last: &GitStoreSnapshot, next: &GitStoreSnapshot) -> bool {
         && *bases == next.bases
         && *conflicts == next.conflicts
         && *diffs == next.diffs
+        && *staged == next.staged
         && *initializing == next.initializing
 }
 
@@ -362,6 +372,8 @@ pub fn same_shared_scan(last: &GitStoreSnapshot, next: &GitStoreSnapshot) -> boo
             || (last.conflicts.is_empty() && next.conflicts.is_empty()))
         && (Arc::ptr_eq(&last.diffs, &next.diffs)
             || (last.diffs.is_empty() && next.diffs.is_empty()))
+        && (Arc::ptr_eq(&last.staged, &next.staged)
+            || (last.staged.is_empty() && next.staged.is_empty()))
         && last.active_repository == next.active_repository
         && last.last_error == next.last_error
         && last.runtime_label == next.runtime_label

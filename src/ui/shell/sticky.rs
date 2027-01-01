@@ -72,8 +72,7 @@ mod tests {
 
 /// How far the guides of a list have come in for the pointer over `area`.
 pub(crate) fn guides_pointed(ui: &mut loog_ui::core::Ui, name: &str, area: loog_render::Rect, covered: bool) -> f32 {
-    let (x, y) = ui.hover_at();
-    let on = !covered && area.contains(x, y);
+    let on = !covered && ui.points_at(area);
     ui.fade(loog_ui::core::id(name), loog_ui::motion::channel::HOVER, on, loog_ui::motion::HOVER)
 }
 

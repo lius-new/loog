@@ -137,6 +137,36 @@ impl GitOutput {
     }
 }
 
+thread_local!(
+    static RECORDING: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) }
+);
+
+/// Runs `work`, and returns with it the commands it ran on this thread that
+/// change something, as they would be typed.
+pub fn record_commands<T>(work: impl FnOnce() -> T) -> (T, Vec<String>) {
+    RECORDING.set(Some(Vec::new()));
+    let done = work();
+    (done, RECORDING.take().unwrap_or_default())
+}
+
+fn record(command: &GitCommand) {
+    if command.read_only {
+        return;
+    }
+    RECORDING.with_borrow_mut(|lines| {
+        let Some(lines) = lines else { return };
+        let mut line = String::from("git");
+        for arg in &command.args {
+            let arg = arg.to_string_lossy();
+            match arg.contains(' ') || arg.is_empty() {
+                true => line.push_str(&format!(" \"{arg}\"")),
+                false => line.push_str(&format!(" {arg}")),
+            }
+        }
+        lines.push(line);
+    });
+}
+
 #[derive(Clone, Debug)]
 pub struct GitCommandRunner {
     runtime: GitRuntime,
@@ -172,6 +202,7 @@ impl GitCommandRunner {
         cancellation: &CancellationToken,
         on_stderr: Option<OutputSink>,
     ) -> GitResult<GitOutput> {
+        record(&command);
         if cancellation.is_cancelled() {
             return Err(GitError::new(
                 GitErrorKind::Cancelled,

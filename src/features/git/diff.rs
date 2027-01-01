@@ -226,6 +226,56 @@ impl RawFileDiff {
     }
 }
 
+/// `hunk` with only some of its changed lines, as a hunk of its own: a removal
+/// left out stays as context and an addition left out goes. `keep` is asked
+/// with whether the line is an added one and its place among those.
+pub fn part_of_hunk(hunk: &RawHunk, keep: impl Fn(bool, usize) -> bool) -> RawHunk {
+    const NO_END: char = '\\';
+    let mut lines = hunk.text.split_inclusive('\n').skip(1).peekable();
+    let (mut removed, mut added) = (0, 0);
+    let adds_follow = (0..hunk.new_lines).any(|at| keep(true, at));
+    let (mut body, mut old, mut new) = (String::new(), 0, 0);
+    while let Some(line) = lines.next() {
+        // The marker that a line has no line end belongs to that line.
+        let marker = lines.next_if(|next| next.starts_with(NO_END)).unwrap_or_default();
+        let rest = &line[1.min(line.len())..];
+        if line.starts_with('-') {
+            if keep(false, removed) {
+                body.extend([line, marker]);
+                old += 1;
+            } else if !marker.is_empty() && adds_follow {
+                // Lines go after it now, so it gains its line end.
+                body.extend(["-", rest, marker, "+", rest]);
+                (old, new) = (old + 1, new + 1);
+            } else {
+                body.extend([" ", rest, marker]);
+                (old, new) = (old + 1, new + 1);
+            }
+            removed += 1;
+        } else if line.starts_with('+') {
+            if keep(true, added) {
+                body.extend([line, marker]);
+                new += 1;
+            }
+            added += 1;
+        }
+    }
+    // Where a side has no lines, the number is the line before it.
+    let old_start = hunk.old_start;
+    let new_start = match (old, new) {
+        (0, _) => old_start + 1,
+        (_, 0) => old_start - 1,
+        _ => old_start,
+    };
+    RawHunk {
+        old_start,
+        old_lines: old,
+        new_start,
+        new_lines: new,
+        text: format!("@@ -{old_start},{old} +{new_start},{new} @@\n{body}"),
+    }
+}
+
 pub fn split_raw_diff(input: &str) -> GitResult<RawFileDiff> {
     let mut result = RawFileDiff::default();
     for line in input.split_inclusive('\n') {

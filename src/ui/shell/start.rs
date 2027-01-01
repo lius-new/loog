@@ -329,6 +329,8 @@ impl Shell {
                 self.dialog = Some(Dialog {
                     title: tr_with("Could not clone {name}", &[("name", &clone.name)]),
                     message: error.user_message().to_string(),
+                    parts: Vec::new(),
+                    link: None,
                     buttons: vec![
                         (tr("Close"), Command::Dismiss),
                         (tr("Retry"), Command::Clone(clone.url, clone.target, clone.name)),
