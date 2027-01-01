@@ -28,7 +28,7 @@ const WIDTH: f32 = 440.0;
 const TALLEST: f32 = 540.0;
 /// The branch's name and its sync buttons, and the search under them.
 const HEAD_H: f32 = 72.0;
-const SEARCH_H: f32 = 38.0;
+const SEARCH_H: f32 = 46.0;
 const ROW: f32 = 26.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -485,10 +485,12 @@ impl Shell {
         self.draw_modal(canvas, "branch hub", area, false, true, |shell, canvas| {
             shell.hits.push(area, Hit::Hub(HubHit::Area));
             shell.draw_hub_head(canvas, Rect::new(area.x, area.y, area.w, HEAD_H));
-            let search = Rect::new(area.x + 10.0, area.y + HEAD_H + 2.0, area.w - 20.0, SEARCH_H - 10.0);
+            // The search stands between two rules, with the same room to each.
+            let search = Rect::new(area.x + 10.0, area.y + HEAD_H + 7.0, area.w - 20.0, 26.0);
             let Some(hub) = &shell.hub else { return };
-            hub.query.draw(canvas, &mut shell.controls.ui, search, tr("Find a branch, or type a new name"));
+            hub.query.draw_search(canvas, &mut shell.controls.ui, search, tr("Find a branch, or type a new name"));
             shell.hits.push(search, Hit::Hub(HubHit::Field));
+            loog_ui::display::rule(canvas, Rect::new(area.x, search.y + search.h + 8.0, area.w, 1.0), c().border);
             let body = Rect::new(area.x + 4.0, area.y + HEAD_H + SEARCH_H, area.w - 8.0, area.h - HEAD_H - SEARCH_H - 4.0);
             shell.draw_hub_rows(canvas, body);
         });

@@ -650,6 +650,8 @@ pub struct Entry<'a> {
     pub secret: bool,
     /// Enter sends a multiline one; Shift+Enter adds a line.
     pub submit: bool,
+    /// Drawn before the words, by [`input_face`].
+    pub icon: Option<Icon>,
 }
 
 impl Default for Entry<'_> {
@@ -664,6 +666,7 @@ impl Default for Entry<'_> {
             filter: Filter::Any,
             secret: false,
             submit: false,
+            icon: None,
         }
     }
 }
@@ -719,7 +722,12 @@ pub fn input_face(c: &mut Canvas<'_>, ui: &mut Ui, id: Id, r: Rect, typed: Typed
     let mut stops = Vec::new();
     c.opacity(if o.disabled { 0.5 } else { 1.0 }, |c| {
         field_frame(c, ui, id, r, o, typed.focused);
-        stops = text_face(c, ui, id, Rect::new(r.x + 10.0, r.y, r.w - 20.0, r.h), typed, o);
+        let mut start = 10.0;
+        if let Some(which) = o.icon {
+            icon(c, Rect::new(r.x + 8.0, r.y, 14.0, r.h), which, 14.0, ui.theme.muted_foreground);
+            start = 28.0;
+        }
+        stops = text_face(c, ui, id, Rect::new(r.x + start, r.y, r.w - start - 10.0, r.h), typed, o);
     });
     stops
 }

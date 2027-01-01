@@ -4,6 +4,7 @@
 use super::theme::*;
 use loog_ui::core::{id, nearest_stop, Ui};
 use loog_ui::forms::{input_face, text_face, Entry, Typed};
+use loog_ui::icons::Icon;
 use loog_ui::kit::place_id;
 use loog_render::{Canvas, Key, Modifiers, Rect, TextEdit};
 use std::cell::RefCell;
@@ -127,6 +128,16 @@ impl Field {
     /// The field with its box, lit while it has the keys.
     pub(crate) fn draw_box(&self, canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect, placeholder: &str, focused: bool) {
         let entry = Entry { placeholder, secret: self.masked, ..Default::default() };
+        self.draw_entry(canvas, ui, r, entry, focused);
+    }
+
+    /// The field with a magnifier before what is sought.
+    pub(crate) fn draw_search(&self, canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect, placeholder: &str) {
+        let entry = Entry { placeholder, icon: Some(Icon::Search), ..Default::default() };
+        self.draw_entry(canvas, ui, r, entry, true);
+    }
+
+    fn draw_entry(&self, canvas: &mut Canvas<'_>, ui: &mut Ui, r: Rect, entry: Entry<'_>, focused: bool) {
         let stops = input_face(canvas, ui, place_id(r, 27), r, self.typed(focused), entry);
         *self.places.borrow_mut() = (r, stops);
     }
