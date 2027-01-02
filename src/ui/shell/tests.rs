@@ -2858,6 +2858,35 @@ fn markdown_is_wrapped_unless_the_user_says_otherwise() {
 }
 
 #[test]
+fn the_terminal_follows_the_editor_font_and_weights_are_drawn() {
+    let mut shell = shell();
+    let mut view = Offscreen::new(1100, 640, 1.0, GpuPreference::default()).unwrap();
+    // How much of its cell a letter of the editor's face covers.
+    let ink = |shell: &mut Shell| {
+        let line = shell.code.shape("m");
+        let mut coverage = Vec::new();
+        line.glyphs[0].face.rasterize(line.glyphs[0].glyph, line.px, 0, &mut coverage);
+        coverage.iter().map(|&value| u32::from(value)).sum::<u32>()
+    };
+    frame(&mut view, &mut shell);
+    let (built_in, regular) = (shell.code.column, ink(&mut shell));
+
+    // A face narrower than the built-in one.
+    let mut settings = shell.settings.clone();
+    settings.editor_font.family = "Consolas".into();
+    shell.apply_settings(&settings);
+    frame(&mut view, &mut shell);
+    assert!(shell.code.column < built_in);
+    assert_eq!(shell.terminal_code.column, shell.code.column);
+
+    settings.editor_font.family.clear();
+    settings.editor_font.weight = 700;
+    shell.apply_settings(&settings);
+    frame(&mut view, &mut shell);
+    assert!(ink(&mut shell) > regular);
+}
+
+#[test]
 fn a_long_line_has_a_scrollbar_across() {
     let folder = Folder::new("across");
     let long = format!("short\nlet line = \"{}\";\n", "abcdefghij".repeat(40));

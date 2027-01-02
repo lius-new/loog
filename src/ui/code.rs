@@ -41,6 +41,7 @@ pub(crate) struct Code {
     cells: [HashMap<String, Rc<Line>>; 2],
     bold: Option<TextShaper>,
     families: Vec<String>,
+    weight: u16,
     /// Text size in physical pixels, that `shaped` holds.
     px: u16,
     pub(crate) scale: f32,
@@ -116,8 +117,10 @@ impl Code {
         let stack = parse_stack(&font.family);
         let families: Vec<&str> = stack.iter().map(String::as_str).chain(DEFAULT_FAMILIES).collect();
         let size = f32::from(font.size);
+        let weight = font.clamped().weight;
         let mut code = Code {
-            shaper: TextShaper::new(&families, 4)?,
+            shaper: TextShaper::new(&families, 4)?.weighted(weight),
+            weight,
             shaped: HashMap::new(),
             cells: Default::default(),
             bold: None,
@@ -196,7 +199,7 @@ impl Code {
             if self.bold.is_none() {
                 self.bold = TextShaper::new(&self.families.iter().map(String::as_str).collect::<Vec<_>>(), 4)
                     .ok()
-                    .map(TextShaper::bold);
+                    .map(|shaper| shaper.weighted(self.weight).bold());
             }
             match &mut self.bold {
                 Some(shaper) => Rc::new(shaper.shape(text, px)),

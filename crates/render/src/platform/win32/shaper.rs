@@ -72,11 +72,17 @@ pub struct TextShaper {
 }
 
 impl TextShaper {
-    /// The same family in its bold face.
-    pub fn bold(mut self) -> TextShaper {
-        self.weight = 700;
+    /// The same family at `weight`: 400 is regular, 700 bold.
+    pub fn weighted(mut self, weight: u16) -> TextShaper {
+        self.weight = weight.into();
         self.formats.clear();
         self
+    }
+
+    /// The same family in its bold face, or heavier where the weight already is.
+    pub fn bold(self) -> TextShaper {
+        let weight = self.weight.max(700);
+        self.weighted(weight as u16)
     }
 
     /// Uses the first of `families` that is installed.

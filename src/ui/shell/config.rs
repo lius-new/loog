@@ -18,7 +18,7 @@ impl Shell {
             Ok(code) => self.code = code,
             Err(error) => self.tell(Severity::Error, error),
         }
-        match Code::new(&settings.terminal_font) {
+        match Code::new(&settings.terminal_font.inheriting(&settings.editor_font)) {
             Ok(code) => self.terminal_code = code,
             Err(error) => self.tell(Severity::Error, error),
         }

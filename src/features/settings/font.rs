@@ -76,6 +76,15 @@ impl FontSettings {
         }
     }
 
+    /// This preference, with the editor's family when it names none of its own.
+    pub fn inheriting(&self, editor: &Self) -> Self {
+        let mut font = self.clone();
+        if parse_stack(&font.family).is_empty() {
+            font.family.clone_from(&editor.family);
+        }
+        font
+    }
+
     /// Line height in whole pixels, so rows stay on the pixel grid.
     pub fn line_px(&self) -> f32 {
         let font = self.clamped();
