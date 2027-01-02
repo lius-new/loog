@@ -239,11 +239,7 @@ impl ExtensionService {
                     continue;
                 };
                 let old = package.document_views.get(&id);
-                let Some(path) = document
-                    .meta
-                    .local_path()
-                    .map(|path| path.display().to_string())
-                else {
+                let Some(path) = document.meta.extension_path() else {
                     continue;
                 };
                 let language = document.meta.lang.definition().name.to_string();

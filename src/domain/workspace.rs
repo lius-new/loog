@@ -125,6 +125,10 @@ impl OpenDocument {
     pub(crate) fn within_language_limit(&self, max_bytes: usize) -> bool {
         !self.buffer.is_file_backed() && self.buffer.len() <= max_bytes
     }
+    /// Whether extensions are told of this document and can read its text.
+    pub(crate) fn readable_by_extensions(&self, max_bytes: usize) -> bool {
+        self.is_text() && self.meta.extension_path().is_some() && self.within_language_limit(max_bytes)
+    }
     pub(crate) fn is_dirty(&self) -> bool {
         if !self.is_text() {
             return false;

@@ -52,6 +52,25 @@ fn document_events_wake_a_dormant_extension_and_arrive_in_order_with_a_baseline_
 }
 
 #[test]
+fn an_untitled_document_reaches_extensions_without_a_path_until_it_is_named() {
+    let mut f = fixture_with("untitled", "abc", 0..0, EVENT_MANIFEST);
+    let untitled = f.app.workspace.open_untitled();
+    f.observe();
+    // The file of the fixture, then the untitled buffer.
+    f.wait_for_log("opened 2");
+    let feed = &f.service.packages["example.tools"].feeds[&f.service.seen[&untitled]];
+    assert_eq!(feed.path, "");
+    let life = feed.stream.lifecycle();
+
+    let named = f.path.with_extension("named");
+    assert!(f.app.workspace.name_untitled(untitled, named.clone()));
+    f.observe();
+    let feed = &f.service.packages["example.tools"].feeds[&f.service.seen[&untitled]];
+    assert_eq!(feed.path, named.display().to_string());
+    assert!(feed.stream.lifecycle() > life);
+}
+
+#[test]
 fn a_closed_document_is_reported_and_a_reopened_one_gets_a_new_identity() {
     let mut f = fixture_with("lives", "abc", 0..0, EVENT_MANIFEST);
     f.observe();

@@ -14,7 +14,7 @@
 | `preview-deeplink-opt-in` | `manifest.rs` | 旧预览视图不接收链接字段 | 同上 |
 | `document-command-default`（2 处） | `manifest.rs`、`app/extensions/mod.rs` | 命令默认捕获可编辑文档快照 | 已发布清单是否都已显式声明 |
 | `native-*`（共 9 个原因，11 处） | `app/extensions/{mod,events,requests,save,resource_providers,feeds}.rs`、`app/language_ui/{actions,edit,link}.rs`、`app/outline_view.rs`、`features/language_service/reply.rs` | 基础 ABI 的路径字符串，只处理本地文档 | 基础文档 ABI（`DocumentRef.path`）退役；其中 `native-symbol-navigation`、`native-outline-navigation`、`native-word-paths`、`native-workspace-edit-journal` 是应用自己的消费者尚未迁到 `ResourceRef`，**这几处不依赖外部事实，是真实的待迁移功能，不是单纯清债**，迁移会改变资源文档的行为，不属于“只搬代码” |
-| `local-document-context`、`local-document-interface` | `domain/document.rs`、`app/extensions/feeds.rs` | 旧 `DocumentRef` 合约 | 同基础 ABI 退役 |
+| `local-document-context`、`local-document-interface` | `domain/document.rs` | 旧 `DocumentRef` 合约 | 同基础 ABI 退役 |
 | `manifest-engine-ranges` | `scripts/extensions/package/pack.mjs` | 旧配方里的精确版本 | 仓库内 recipes 是否还有精确版本（可 grep 验证） |
 | `wasm-only-packages` | `extension-host/src/aot.rs` | 没有签名 AOT 的包走 WASM 缓存 | 所有支持的包与平台都带签名 AOT |
 | `component-cost-arguments` | `extension-host/examples/component_cost.rs` | 示例的两参数调用 | 存档的性能运行不再需要复现 |

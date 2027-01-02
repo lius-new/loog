@@ -72,6 +72,10 @@ context is the active view's document path, with the same spelling supplied in
 normalization rules. No active document or no eligible candidate hides a scoped
 region. Context selection does not start, stop or change any plugin process.
 
+A document with no file yet has an empty `DocumentRef.path`, which is not a
+context: extensions can read and edit it, but have no path to scope to. Extensions
+for particular languages get no events for it until it has a file.
+
 Removing a root, unloading/reloading its owner or ending the extension session
 releases that owner's candidate only. Another eligible participant continues to
 use the same region. There is no privileged first creator. The region disappears

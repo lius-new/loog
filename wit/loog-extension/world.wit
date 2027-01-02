@@ -83,6 +83,7 @@ interface types {
 
     /// A document as the extension sees it. `lifecycle` changes every time the
     /// document is opened, so events of an earlier life never apply to a reopened one.
+    /// `path` is empty while the document has no file yet; naming it starts a new life.
     record document-ref {
         document: u64,
         lifecycle: u64,

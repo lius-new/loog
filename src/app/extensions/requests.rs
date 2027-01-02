@@ -626,6 +626,10 @@ impl ExtensionService {
     ) {
         let owners = self.background_providers();
         for (file, path, language, version) in current {
+            // A provider answers about a file.
+            if path.is_empty() {
+                continue;
+            }
             if !app.workspace.documents[file].within_language_limit(
                 app.preferences
                     .values()

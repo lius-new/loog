@@ -3585,6 +3585,12 @@ fn an_extension_captures_typing_and_writes_text_and_selections() {
     shell.event(Event::Text('j'));
     chord(&mut shell, Key::Enter, false, false);
     assert_eq!(text(&shell), "one\ntwo\n");
+    // Nor can it answer a key of a document it cannot read: the editor types it.
+    let limit = std::mem::replace(&mut shell.settings.language_features.max_document_bytes, 1);
+    shell.event(Event::Text('j'));
+    assert_eq!(text(&shell), "jone\ntwo\n");
+    shell.settings.language_features.max_document_bytes = limit;
+    shell.edit(|editor| editor.undo());
     shell.input_capture = None;
 
     let write = |shell: &mut Shell, action| {

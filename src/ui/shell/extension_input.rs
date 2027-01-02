@@ -18,6 +18,17 @@ impl Shell {
         if self.workspace.active_editor().is_none() {
             return false;
         }
+        // An extension cannot answer a key of a document it is not told of or cannot
+        // read: the editor keeps that key.
+        let limit = self.settings.language_features.max_document_bytes;
+        let readable = self
+            .workspace
+            .active_document()
+            .and_then(|file| self.workspace.core.documents.get(&file))
+            .is_some_and(|document| document.readable_by_extensions(limit));
+        if !readable {
+            return false;
+        }
         if let Some(services) = &self.language.services {
             services.run_hook(hook, keys);
         }

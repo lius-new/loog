@@ -131,6 +131,18 @@ impl FileMeta {
     pub fn local_path(&self) -> Option<&Path> {
         self.resource.local_path()
     }
+    /// The path extensions are given for this document, empty while it has no
+    /// file yet. `None` keeps the document from them.
+    pub fn extension_path(&self) -> Option<String> {
+        // COMPAT(local-document-interface): The base DocumentRef path is a
+        // native path. Only local and untitled documents enter this projection;
+        // provided documents require a resource-aware interface. Remove with the
+        // base document ABI; no removal version is scheduled.
+        if self.resource.is_untitled() {
+            return Some(String::new());
+        }
+        self.local_path().map(|path| path.display().to_string())
+    }
     pub fn context_key(&self) -> String {
         // COMPAT(local-document-context): Existing components use the native
         // display path as their shared UI context. Provided resources use the

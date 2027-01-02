@@ -98,22 +98,19 @@ impl ExtensionService {
         }
         let mut current = Vec::new();
         for (file, document) in app.workspace.documents.iter().filter(|(_, d)| d.is_text()) {
-            // COMPAT(local-document-interface): The base DocumentRef path is a
-            // native path. Only local documents enter this projection; provided
-            // documents require a resource-aware interface. Remove with the base
-            // document ABI; no removal version is scheduled.
-            let Some(path) = document.meta.local_path() else {
+            let Some(path) = document.meta.extension_path() else {
                 continue;
             };
             current.push((
                 *file,
-                path.display().to_string(),
+                path,
                 document.meta.lang.definition().name.to_string(),
                 document.buffer.version(),
             ));
         }
         self.document_languages = current
             .iter()
+            .filter(|(_, path, ..)| !path.is_empty())
             .map(|(_, path, language, _)| (PathBuf::from(path), language.clone()))
             .collect();
         let ids = self.feed_documents(app, &current);
@@ -126,7 +123,8 @@ impl ExtensionService {
     }
 
     /// Registers every open document with the packages that hear about it and
-    /// returns their ids. A package sees a document of a language it serves.
+    /// returns their ids. A package sees a document of a language it serves, and
+    /// one for some languages only once the document has a file.
     fn feed_documents(
         &mut self,
         app: &AppState,
@@ -153,11 +151,11 @@ impl ExtensionService {
             );
             // A package for some languages hears only about their documents, so a document
             // of another language neither feeds it nor wakes it.
-            for package in self
-                .packages
-                .values_mut()
-                .filter(|p| document_events_of(grants, p) && serves(&p.manifest, language))
-            {
+            for package in self.packages.values_mut().filter(|p| {
+                document_events_of(grants, p)
+                    && serves(&p.manifest, language)
+                    && (!path.is_empty() || language_scope(&p.manifest).is_none())
+            }) {
                 let feed = package.feeds.entry(id).or_insert_with(|| {
                     let mut stream = DocumentStream::new(FEED_MAX_EDITS, FEED_MAX_MESSAGES);
                     stream.open(*version);
