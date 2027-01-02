@@ -38,8 +38,9 @@ const RECENT_FILE: &str = "recent_settings.json";
 
 /// The settings something in the window acts on. The page says so of the rest
 /// rather than offering a control that seems to work.
-const EFFECTIVE: [&str; 31] = [
+const EFFECTIVE: [&str; 32] = [
     "ui_scale",
+    "ui_font_family",
     "smooth_caret",
     "caret_motion",
     "caret_blink",
@@ -182,7 +183,7 @@ impl Item {
 
 /// How tall the cards are now.
 struct Tall {
-    custom_fonts: bool,
+    custom_fonts: [bool; 3],
     shells: f32,
     error: bool,
     columns: usize,
@@ -292,7 +293,7 @@ impl SettingsPage {
 fn push_row(items: &mut Vec<Item>, settings: &settings_filesystem::Settings, tall: &Tall, index: usize, crumb: bool) {
     let def = &registry::defs()[index];
     if let Some(target) = FontTarget::of(def.kind) {
-        let height = super::font_stack::height(settings, tall.custom_fonts, target);
+        let height = super::font_stack::height(settings, tall.custom_fonts[target as usize], target);
         items.push(Item::Font(index, crumb, height));
     } else if let Kind::List(list) = def.kind {
         items.push(Item::List(index, crumb, list_height(list, list.entries(settings).len(), tall.error)));
@@ -780,12 +781,12 @@ impl Shell {
             (Change::Scale(scale), _) => next.ui_scale = scale,
             (Change::Shell(kind), _) => next.default_shell = kind,
             (Change::Stack(names), Kind::Custom(custom)) => {
-                let font = if custom == Custom::TerminalFontFamily {
-                    &mut next.terminal_font
-                } else {
-                    &mut next.editor_font
+                let family = match custom {
+                    Custom::UiFontFamily => &mut next.ui_font_family,
+                    Custom::TerminalFontFamily => &mut next.terminal_font.family,
+                    _ => &mut next.editor_font.family,
                 };
-                font.family = join_stack(&names);
+                *family = join_stack(&names);
             }
             (Change::AddEncoding(id), _) => List::add_encoding(&mut next, &id),
             (Change::Remove(at), Kind::List(list)) => list.remove(&mut next, at),

@@ -28,7 +28,7 @@ pub struct Font {
     pub bold: bool,
     pub italic: bool,
     pub mono: bool,
-    /// The proportional face, for words read as words.
+    /// Words read as words: in the proportional face unless families are set.
     pub sans: bool,
     pub underline: bool,
     pub strike: bool,
@@ -95,6 +95,13 @@ pub trait Rasterizer {
     /// The face of the glyphs asked for from now on.
     fn set_font(&mut self, _font: Font) {}
 
+    /// Draws text, prose included, with the first installed of `main` and code
+    /// with that of `mono`, each ahead of the rasterizer's own faces. Whether
+    /// that changed.
+    fn set_families(&mut self, _main: &[String], _mono: &[String]) -> bool {
+        false
+    }
+
     /// The coloured form of an emoji, if there is one.
     fn color(&mut self, _ch: char, _px: u16) -> Option<ColorGlyph> {
         None
@@ -154,6 +161,9 @@ pub struct Atlas {
     pub data: Vec<u8>,
     /// The face of the text being drawn.
     pub font: Font,
+    /// How many times the families have changed: what was measured before a
+    /// change no longer holds.
+    pub families_changed: u64,
     /// Coloured glyphs, each a small image.
     pub colors: Vec<Image>,
     scratch: Vec<u8>,

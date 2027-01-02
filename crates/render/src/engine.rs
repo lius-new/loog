@@ -401,6 +401,9 @@ impl Engine {
                 view.scale,
             );
             app.draw(&mut canvas, &info);
+            if self.requests.refaced {
+                self.invalid = true;
+            }
             if !self.atlas.overflow {
                 break;
             }

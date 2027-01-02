@@ -10,6 +10,7 @@ pub struct Values {
     pub theme: ThemeId,
     pub encoding: crate::domain::encoding::EncodingSettings,
     pub ui_scale: Option<u16>,
+    pub ui_font_family: String,
     pub ui_language: Option<String>,
     pub default_shell: ShellKind,
     pub terminal_profiles: Vec<crate::features::terminal::profiles::ShellProfile>,

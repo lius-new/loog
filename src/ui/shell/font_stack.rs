@@ -39,6 +39,7 @@ const SAMPLE: &str = "Aa 0O 1l {}";
 pub(crate) enum FontTarget {
     Editor,
     Terminal,
+    Interface,
 }
 
 /// What a font row is asked to do.
@@ -50,7 +51,7 @@ pub(crate) enum FontAct {
     Down(usize),
     Remove(usize),
     Reset,
-    /// Makes the terminal follow the editor's stack, or edit its own.
+    /// Makes a row follow the editor's stack, or edit its own.
     Follow,
 }
 
@@ -60,8 +61,8 @@ pub(super) struct Fonts {
     installed: Option<Rc<Vec<String>>>,
     /// The faces that names have been drawn in.
     faces: Rc<RefCell<HashMap<String, Code>>>,
-    /// The terminal keeps a stack of its own though it is empty.
-    pub(super) custom: bool,
+    /// Which rows keep a stack of their own though it is empty, by target.
+    pub(super) custom: [bool; 3],
 }
 
 impl FontTarget {
@@ -69,6 +70,7 @@ impl FontTarget {
         match kind {
             Kind::Custom(Custom::EditorFontFamily) => Some(FontTarget::Editor),
             Kind::Custom(Custom::TerminalFontFamily) => Some(FontTarget::Terminal),
+            Kind::Custom(Custom::UiFontFamily) => Some(FontTarget::Interface),
             _ => None,
         }
     }
@@ -77,24 +79,24 @@ impl FontTarget {
         match self {
             FontTarget::Editor => "editor_font.family",
             FontTarget::Terminal => "terminal_font.family",
+            FontTarget::Interface => "ui_font_family",
         }
     }
 }
 
-/// The stack a row shows and whether it can be edited. The terminal shows the
-/// editor's, read-only, while it follows the editor.
+/// The stack a row shows and whether it can be edited. The terminal and the
+/// interface show the editor's, read-only, while they follow the editor.
 fn view(settings: &Settings, custom: bool, target: FontTarget) -> (Vec<String>, bool) {
     let editor = parse_stack(&settings.editor_font.family);
-    match target {
-        FontTarget::Editor => (editor, true),
-        FontTarget::Terminal => {
-            let own = parse_stack(&settings.terminal_font.family);
-            if own.is_empty() && !custom {
-                (editor, false)
-            } else {
-                (own, true)
-            }
-        }
+    let own = match target {
+        FontTarget::Editor => return (editor, true),
+        FontTarget::Terminal => parse_stack(&settings.terminal_font.family),
+        FontTarget::Interface => parse_stack(&settings.ui_font_family),
+    };
+    if own.is_empty() && !custom {
+        (editor, false)
+    } else {
+        (own, true)
     }
 }
 
@@ -146,16 +148,16 @@ impl Shell {
         targets: &mut Vec<(Rect, SettingsHit)>,
     ) {
         let def = &registry::defs()[index];
-        let custom = self.pages.settings.fonts.custom;
+        let custom = self.pages.settings.fonts.custom[target as usize];
         let (stack, editable) = view(&self.settings, custom, target);
         let act = |act| SettingsHit::Font(target, act);
         let installed = self.installed_fonts();
         let has = |name: &str| installed.iter().any(|font| font.eq_ignore_ascii_case(name.trim()));
         let faces = self.pages.settings.fonts.faces.clone();
 
-        // Header controls, right to left: the terminal's follow switch, then Reset.
+        // Header controls, right to left: the follow switch, then Reset.
         let mut right = row.x + row.w;
-        if target == FontTarget::Terminal {
+        if target != FontTarget::Editor {
             let words = tr("Same as editor font");
             let wide = canvas.text_width(UI_SIZE, words);
             let area = Rect::new(right - 44.0 - wide, row.y + 8.0, 44.0 + wide, 24.0);
@@ -185,7 +187,11 @@ impl Shell {
         let mut top = card.y + 1.0;
         if stack.is_empty() {
             let r = Rect::new(card.x + 13.0, top, card.w - 26.0, ROW);
-            let words = tr("No custom fonts. The built-in fonts below are used.");
+            let words = if target != FontTarget::Editor && !parse_stack(&self.settings.editor_font.family).is_empty() {
+                tr("No fonts of its own. The editor's fonts are used.")
+            } else {
+                tr("No custom fonts. The built-in fonts below are used.")
+            };
             canvas.text_fit(r.x, text_top(r, UI_SIZE), r.w, UI_SIZE, c().text_dim, words);
             top += ROW;
         }
@@ -372,7 +378,7 @@ impl Shell {
 
     /// A button of a font row was pressed.
     pub(super) fn font_act(&mut self, target: FontTarget, act: FontAct) {
-        let custom = self.pages.settings.fonts.custom;
+        let custom = self.pages.settings.fonts.custom[target as usize];
         let (mut stack, editable) = view(&self.settings, custom, target);
         match act {
             FontAct::Add => return,
@@ -383,9 +389,9 @@ impl Shell {
             }
             FontAct::Reset => stack.clear(),
             FontAct::Follow => {
-                // Following drops the terminal's own; otherwise it starts as the editor's.
+                // Following drops the row's own; otherwise it starts as the editor's.
                 stack = if editable { Vec::new() } else { parse_stack(&self.settings.editor_font.family) };
-                self.pages.settings.fonts.custom = !editable;
+                self.pages.settings.fonts.custom[target as usize] = !editable;
             }
             _ => return,
         }

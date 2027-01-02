@@ -6,10 +6,23 @@ use crate::features::localization::tr_with;
 use super::*;
 use crate::features::keys::active;
 use crate::features::settings::editing::{EditorOverrides, EditorSettings, Ending};
+use crate::features::settings::font::parse_stack;
 use loog_editor_core::text::LineEnding;
 use crate::infrastructure::keymap_filesystem::{self, UserKeymap};
 use crate::infrastructure::project_settings::{self, ProjectSettings};
 use crate::infrastructure::settings_filesystem;
+use crate::ui::code::DEFAULT_FAMILIES;
+
+/// The families of the interface's words and of the code among them. An
+/// interface that names none follows the editor, and both end in the editor's
+/// built-in stack.
+pub(super) fn families(editor: &str, interface: &str) -> (Vec<String>, Vec<String>) {
+    let (editor, interface) = (parse_stack(editor), parse_stack(interface));
+    let built_in = |own: &[String]| {
+        own.iter().cloned().chain(DEFAULT_FAMILIES.map(str::to_owned)).collect::<Vec<_>>()
+    };
+    (built_in(if interface.is_empty() { &editor } else { &interface }), built_in(&editor))
+}
 
 impl Shell {
     /// Takes over the settings that have something to act on.
@@ -22,6 +35,7 @@ impl Shell {
             Ok(code) => self.terminal_code = code,
             Err(error) => self.tell(Severity::Error, error),
         }
+        self.families = families(&settings.editor_font.family, &settings.ui_font_family);
         theme::set(settings.theme);
         self.code.whitespace = settings.editor.show_whitespace;
         self.code.brackets = settings.editor.match_brackets;

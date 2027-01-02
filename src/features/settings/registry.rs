@@ -79,7 +79,8 @@ impl Area {
 pub enum Custom {
     /// Interface scale: a percentage, or automatic.
     UiScale,
-    /// Font family stack of the editor or the terminal.
+    /// Font family stack of the interface, the editor or the terminal.
+    UiFontFamily,
     EditorFontFamily,
     TerminalFontFamily,
     DefaultShell,
@@ -297,6 +298,7 @@ impl Custom {
     fn reset(self, settings: &mut Settings, default: &Settings) {
         match self {
             Self::UiScale => settings.ui_scale = default.ui_scale,
+            Self::UiFontFamily => settings.ui_font_family.clone_from(&default.ui_font_family),
             Self::EditorFontFamily => {
                 settings
                     .editor_font
@@ -423,6 +425,16 @@ static DEFS: &[Def] = &[
         kind: Kind::Custom(Custom::UiScale),
         // Automatic is stored as null and shown as "Auto"; -1 stands for it here.
         get: |s| Value::Int(s.ui_scale.map_or(-1, i64::from)),
+        set: nothing,
+    },
+    Def {
+        key: "ui_font_family",
+        label: "Interface font",
+        desc: "Empty: follow the editor font.",
+        area: Area::Appearance,
+        group: "",
+        kind: Kind::Custom(Custom::UiFontFamily),
+        get: |s| Value::Text(s.ui_font_family.clone()),
         set: nothing,
     },
     Def {

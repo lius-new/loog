@@ -46,6 +46,10 @@ pub struct Settings {
     /// Interface scale as a percentage of OS scaling; null selects automatic scaling.
     #[serde(default)]
     pub ui_scale: Option<u16>,
+    /// Font family stack of everything but the editor and the terminal; empty
+    /// follows the editor.
+    #[serde(default)]
+    pub ui_font_family: String,
     /// Display language tag, such as `fr-CA`, of an installed language package; null
     /// shows the application's own text.
     #[serde(default)]
@@ -114,6 +118,7 @@ impl Default for Settings {
             editor_languages: Default::default(),
             encoding: Default::default(),
             ui_scale: None,
+            ui_font_family: String::new(),
             ui_language: None,
             default_shell: ShellKind::default(),
             terminal_profiles: Vec::new(),
@@ -473,6 +478,7 @@ mod tests {
             editor_languages: Default::default(),
             encoding: Default::default(),
             ui_scale: Some(130),
+            ui_font_family: "Segoe UI".to_owned(),
             ui_language: Some("xx-Test".to_owned()),
             default_shell: ShellKind::Bash,
             terminal_profiles: vec![crate::features::terminal::profiles::ShellProfile {

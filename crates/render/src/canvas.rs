@@ -24,6 +24,8 @@ pub struct Requests {
     pub cursor: Cursor,
     /// Where text is being typed, in physical pixels.
     pub text_input: Option<PxRect>,
+    /// The families changed, so no pixel of the last frame can be kept.
+    pub refaced: bool,
 }
 
 /// The height of a line of text, in font sizes.
@@ -595,6 +597,22 @@ impl<'a> Canvas<'a> {
         self.note(x, y, size, text);
         let color = self.tinted(color);
         self.glyphs(x, y, size, text, GlyphEffect::Plain, color, 0, paint::SOLID, 0) / self.scale
+    }
+
+    /// Draws text, prose included, with the first installed of `main` and code
+    /// with that of `mono`; empty keeps the built-in faces. To be called before
+    /// a frame draws or measures any text: a change forgets every glyph.
+    pub fn set_families(&mut self, main: &[String], mono: &[String]) {
+        if self.raster.set_families(main, mono) {
+            self.atlas.reset();
+            self.atlas.families_changed += 1;
+            self.requests.refaced = true;
+        }
+    }
+
+    /// Changes when [`Canvas::set_families`] did, for what keeps measurements.
+    pub fn families_changed(&self) -> u64 {
+        self.atlas.families_changed
     }
 
     /// Remembers the words drawn from here on, for [`Canvas::words_in`].

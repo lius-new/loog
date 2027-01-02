@@ -74,6 +74,7 @@ pub(crate) fn preferences(settings: &Settings) -> Model {
         theme: settings.theme,
         encoding: settings.encoding,
         ui_scale: settings.ui_scale,
+        ui_font_family: settings.ui_font_family,
         ui_language: settings.ui_language,
         default_shell: settings.default_shell,
         shell_options: crate::infrastructure::terminal::profiles::options(

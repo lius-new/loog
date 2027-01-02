@@ -604,6 +604,8 @@ pub(crate) struct Shell {
     pub(crate) keymap_file: Option<PathBuf>,
     /// The text of a terminal, measured apart from that of the editor.
     pub(crate) terminal_code: Code,
+    /// The families of the interface's words and of the code among them.
+    families: (Vec<String>, Vec<String>),
     /// What each open document was last set up with.
     configured: std::collections::HashMap<FileId, crate::features::settings::editing::EditorSettings>,
     /// The project settings of the folders that have them, and the folders they
@@ -723,6 +725,7 @@ impl Shell {
             cloning: None,
             code: Code::new(font)?,
             terminal_code: Code::new(font)?,
+            families: config::families("", ""),
             pages: Pages::default(),
             layouts: Default::default(),
             settings_file: None,
@@ -1366,6 +1369,7 @@ impl App for Shell {
             self.zoom = zoom;
             canvas.request(Request::Zoom(zoom));
         }
+        canvas.set_families(&self.families.0, &self.families.1);
         canvas.keep_words(self.reach.asked.get());
         self.controls.begin(info);
         self.preview.begin_frame();

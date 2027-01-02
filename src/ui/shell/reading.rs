@@ -751,6 +751,7 @@ struct Key {
     leading: f32,
     density: f32,
     pictures: u64,
+    families: u64,
 }
 
 /// One surface a document is read on: its layout, what is selected and where it
@@ -1048,6 +1049,7 @@ impl Reading {
             leading: line_height.max(font_size * 1.2),
             density: canvas.scale(),
             pictures: tools.pictures.version,
+            families: canvas.families_changed(),
         };
         self.height = area.h.max(1.0);
         self.area = area;

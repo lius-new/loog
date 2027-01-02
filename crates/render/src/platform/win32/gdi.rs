@@ -54,9 +54,15 @@ impl Face {
 
 pub struct GdiRasterizer {
     dc: HANDLE,
-    /// The main face first, then the fallbacks, then the installed code
-    /// fallbacks, then the proportional and monospaced faces.
+    /// The main faces first, then the fallbacks, then the installed code
+    /// fallbacks, then the proportional face and the monospaced ones.
     faces: Vec<Face>,
+    /// How many main faces there are, and where the monospaced ones start.
+    main: usize,
+    mono: usize,
+    /// The face it was made with, and the families set since.
+    base: String,
+    families: (Vec<String>, Vec<String>),
     font: Font,
     /// Quarters of a pixel to the right that glyphs are drawn.
     quarters: u8,
@@ -75,13 +81,33 @@ pub struct GdiRasterizer {
 
 impl GdiRasterizer {
     pub fn new(face: &str) -> Self {
+        Self::with_families(face, &[], &[])
+    }
+
+    fn with_families(face: &str, main: &[String], mono: &[String]) -> Self {
         let dc = unsafe { CreateCompatibleDC(null_mut()) };
         let present = |name: &'static str| if installed(dc, name) { name } else { PLAIN_MONO };
-        let face = if face == MONO { present(MONO) } else { face };
-        let code: Vec<&str> = CODE_FALLBACKS.into_iter().filter(|name| installed(dc, name)).collect();
+        let own = if face == MONO { present(MONO) } else { face };
+        let here = |names: &[String]| -> Vec<Face> {
+            names.iter().filter(|name| installed(dc, name)).map(|name| Face::new(name)).collect()
+        };
+        let code = CODE_FALLBACKS.into_iter().filter(|name| installed(dc, name));
+        let mut faces = here(main);
+        faces.push(Face::new(own));
+        let leading = faces.len();
+        faces.extend(FALLBACKS.into_iter().chain(code).chain([present(SANS)]).map(Face::new));
+        let monospaced = faces.len();
+        faces.extend(here(mono));
+        if faces.len() == monospaced {
+            faces.push(Face::new(present(MONO)));
+        }
         GdiRasterizer {
             dc,
-            faces: std::iter::once(face).chain(FALLBACKS).chain(code).chain([present(SANS), present(MONO)]).map(Face::new).collect(),
+            faces,
+            main: leading,
+            mono: monospaced,
+            base: face.to_owned(),
+            families: (main.to_vec(), mono.to_vec()),
             font: Font::default(),
             quarters: 0,
             writer: DirectWrite::new().map_err(|e| eprintln!("render: {e}")).ok(),
@@ -158,24 +184,26 @@ impl GdiRasterizer {
         // Pictures belong to the emoji face even if the symbol face has an
         // outline for them.
         let emoji_first = is_emoji(ch);
-        let emoji = 1 + FALLBACKS.iter().position(|&f| f == EMOJI).unwrap_or(0);
+        let emoji = self.main + FALLBACKS.iter().position(|&f| f == EMOJI).unwrap_or(0);
         let found = emoji_first
             .then(|| self.lookup(emoji, ch, px).map(|g| (emoji, g)))
             .flatten()
             .or_else(|| {
                 // The monospaced face first for code and the proportional one
                 // for prose, never otherwise.
-                let (sans_face, last) = (self.faces.len() - 2, self.faces.len() - 1);
-                let code = 1 + FALLBACKS.len()..sans_face;
+                let sans_face = self.mono - 1;
+                // Families given for the words are for prose as well.
+                let prose = sans && !mono && self.families.0.is_empty();
+                let fallbacks = self.main..self.main + FALLBACKS.len();
+                let monospaced = if mono { self.mono..self.faces.len() } else { 0..0 };
                 // Prose keeps to the system's order; the rest tries the code
-                // fallbacks right after the main face.
-                let early = if sans { 0..0 } else { code };
-                mono.then_some(last)
-                    .or(sans.then_some(sans_face))
-                    .into_iter()
-                    .chain(0..1)
+                // fallbacks right after the main faces.
+                let early = if prose { 0..0 } else { fallbacks.end..sans_face };
+                monospaced
+                    .chain(prose.then_some(sans_face))
+                    .chain(0..self.main)
                     .chain(early)
-                    .chain(1..1 + FALLBACKS.len())
+                    .chain(fallbacks)
                     .find_map(|face| self.lookup(face, ch, px).map(|g| (face, g)))
             })
             .unwrap_or((0, 0));
@@ -222,7 +250,9 @@ fn installed(dc: HANDLE, name: &str) -> bool {
         let length = GetTextFaceW(dc, got.len() as i32, got.as_mut_ptr());
         SelectObject(dc, before);
         DeleteObject(font);
-        usize::try_from(length).is_ok_and(|n| n > 0 && got[..n - 1] == wanted[..wanted.len() - 1])
+        // A name typed by hand need not match in case.
+        usize::try_from(length)
+            .is_ok_and(|n| n > 0 && String::from_utf16_lossy(&got[..n - 1]).eq_ignore_ascii_case(name))
     }
 }
 
@@ -245,6 +275,15 @@ impl Rasterizer for GdiRasterizer {
         self.font = font;
     }
 
+    fn set_families(&mut self, main: &[String], mono: &[String]) -> bool {
+        if self.families.0 == main && self.families.1 == mono {
+            return false;
+        }
+        // Everything found so far was found in the faces being let go.
+        *self = Self::with_families(&self.base, main, mono);
+        true
+    }
+
     fn rasterize(&mut self, ch: char, px: u16, coverage: &mut Vec<u8>) -> GlyphMetrics {
         let (face, glyph) = self.resolve(ch, px);
         self.select(face, px);
@@ -254,7 +293,7 @@ impl Rasterizer for GdiRasterizer {
 
     fn color(&mut self, ch: char, px: u16) -> Option<ColorGlyph> {
         let (face, glyph) = self.resolve(ch, px);
-        if FALLBACKS.get(face.wrapping_sub(1)) != Some(&EMOJI) {
+        if FALLBACKS.get(face.wrapping_sub(self.main)) != Some(&EMOJI) {
             return None;
         }
         self.select(face, px);
@@ -348,6 +387,17 @@ mod tests {
         let m = r.rasterize(ch, 32, &mut coverage);
         r.set_font(Font::default());
         (m, coverage)
+    }
+
+    #[test]
+    fn prose_takes_the_families_once_they_are_set() {
+        let mut r = raster();
+        let both = |r: &mut GdiRasterizer| [Font::default(), Font::SANS].map(|font| drawn(r, font, 'a').1);
+        let [words, prose] = both(&mut r);
+        assert_ne!(words, prose);
+        assert!(r.set_families(&["Consolas".to_owned()], &[]));
+        let [words, prose] = both(&mut r);
+        assert_eq!(words, prose);
     }
 
     #[test]

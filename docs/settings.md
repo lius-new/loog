@@ -90,6 +90,20 @@ The same setting is available in the user `settings.json` as `"ui_scale": 120`.
 Remove it or set it to `null` to restore automatic scaling. Like other appearance
 preferences, it cannot be overridden by project settings.
 
+## Interface font
+
+Settings → Appearance → **Interface font** chooses the font of everything but
+the editor and the terminal: tabs, sidebars, menus, status bar, panels, and the
+prose of the Markdown preview and of documentation cards. It is an ordered list
+like the editor's **Font family**. While **Same as editor font** is on, or the
+list is empty, the editor's fonts are used. Every list ends in the editor's
+built-in fonts, which are used alone when the editor names none. Code shown in
+cards and previews always uses the editor's fonts, and size follows **Interface
+scale**.
+
+The user `settings.json` accepts it as `"ui_font_family": "Segoe UI"`. Project
+settings cannot override it.
+
 ## Display language
 
 Loog's text is English. Installing an extension that offers a display language

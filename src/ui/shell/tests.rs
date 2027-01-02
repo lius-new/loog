@@ -2887,6 +2887,35 @@ fn the_terminal_follows_the_editor_font_and_weights_are_drawn() {
 }
 
 #[test]
+fn the_interface_font_follows_the_editor_font_until_it_names_its_own() {
+    let folder = Folder::new("interface-font");
+    let mut shell = shell();
+    shell.settings_file = Some(folder.0.join("settings.json"));
+    let mut view = Offscreen::new(WIDTH, HEIGHT, 1.0, GpuPreference::default()).unwrap();
+    shell.run(Command::Do(Action::OpenSettings));
+    shell.pages.settings.search.set("font");
+    frame(&mut view, &mut shell);
+    let built_in = view.pixels().unwrap();
+
+    let mut settings = shell.settings.clone();
+    settings.editor_font.family = "Consolas".into();
+    shell.apply_settings(&settings);
+    frame(&mut view, &mut shell);
+    let first = |shell: &Shell| (shell.families.0[0].clone(), shell.families.1[0].clone());
+    assert_eq!(first(&shell), ("Consolas".to_owned(), "Consolas".to_owned()));
+    let followed = view.pixels().unwrap();
+    assert!(followed != built_in);
+
+    settings.ui_font_family = "Segoe UI".into();
+    shell.apply_settings(&settings);
+    // `frame` also checks that nothing of the old face is left on screen.
+    frame(&mut view, &mut shell);
+    assert_eq!(first(&shell), ("Segoe UI".to_owned(), "Consolas".to_owned()));
+    assert!(view.pixels().unwrap() != followed);
+    shot(&view, "interface-font");
+}
+
+#[test]
 fn a_long_line_has_a_scrollbar_across() {
     let folder = Folder::new("across");
     let long = format!("short\nlet line = \"{}\";\n", "abcdefghij".repeat(40));
